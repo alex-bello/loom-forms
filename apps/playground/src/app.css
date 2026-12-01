@@ -129,3 +129,32 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Storage panel and submission view */
+.storage { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.storage-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.storage-header h3 { margin: 0; font-size: 0.875rem; }
+.storage button {
+  font: inherit;
+  font-size: 0.8125rem;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.storage .storage-save { background: #1f2328; border-color: #1f2328; color: #fff; }
+.storage button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.storage-status { margin: 0; font-size: 0.8125rem; }
+.storage-ok { color: var(--ok); }
+.storage-error { color: var(--error); }
+.storage-empty { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.storage-versions { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 0.8125rem; }
+.storage-versions li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+.storage-versions li[data-current] span { font-weight: 600; }
+.storage-versions time { color: var(--muted); }
+.submission-view { display: grid; gap: 8px; }
+.submission-mode { display: flex; gap: 8px; align-items: center; font-size: 0.8125rem; color: var(--muted); }
+.submission-mode select { font: inherit; font-size: 0.8125rem; }
+.submission-display { padding: 10px; border-radius: 6px; background: #f3f4f6; }

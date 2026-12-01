@@ -1,5 +1,7 @@
 import {
   checkDefinition,
+  createLocalStorageStore,
+  createSubmission,
   defaultRegistry,
   Form,
   LoomFormsProvider,
@@ -10,11 +12,17 @@ import {
   type DefinitionIssue,
   type FormDef,
   type FormValues,
+  type Submission,
 } from '@loom-forms/react';
 import { useMemo, useState } from 'react';
 import { baseUiComponents, baseUiRegistry } from './adapters/baseui';
 import { ratingField } from './ratingField';
 import sampleForm from './sample-form.json';
+import { StoragePanel } from './StoragePanel';
+import { SubmissionView } from './SubmissionView';
+
+/** Saved definitions survive reloads; the prefix keeps them apart from other apps on localhost. */
+const store = createLocalStorageStore({ prefix: 'loom-forms-playground' });
 
 type Renderer = 'default' | 'baseui';
 type View = 'edit' | 'display' | 'text' | 'markdown';
@@ -70,7 +78,8 @@ export function App() {
   // The last valid definition keeps rendering while the JSON is mid-edit.
   const [preview, setPreview] = useState(() => ({ definition: parseOrThrow(initialJson), revision: 0 }));
   const [values, setValues] = useState<FormValues | null>(null);
-  const [submitted, setSubmitted] = useState<FormValues | null>(null);
+  const [submitted, setSubmitted] = useState<Submission | null>(null);
+  const [latestStored, setLatestStored] = useState<number | null>(null);
 
   const registry = registries[renderer];
   const registryIssues = useMemo(() => checkDefinition(preview.definition, registry), [preview.definition, registry]);
@@ -94,7 +103,8 @@ export function App() {
 
   async function handleSubmit(next: FormValues) {
     await new Promise((resolve) => setTimeout(resolve, 600));
-    setSubmitted(next);
+    // Recorded against the definition version it was collected with.
+    setSubmitted(createSubmission(preview.definition, next));
   }
 
   // All three views render the same definition and values. Leaving edit view
@@ -128,7 +138,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–5: one JSON definition with sections, columns and conditional fields, and one values object, rendered as a form, a read-only view, plain text and markdown.</p>
+          <p>Stages 1–5 and 7a: one JSON definition with sections, columns and conditional fields, rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage.</p>
         </div>
         <Segmented<Renderer>
           label="Renderer"
@@ -165,6 +175,12 @@ export function App() {
               ))}
             </ul>
           )}
+          <StoragePanel
+            store={store}
+            definition={preview.definition}
+            onLoad={(definition) => handleJsonChange(JSON.stringify(definition, null, 2))}
+            onVersionsChange={setLatestStored}
+          />
         </section>
 
         <section className="panel">
@@ -200,7 +216,7 @@ export function App() {
             </div>
             <div>
               <h3>Last submission (onSubmit, visible fields only)</h3>
-              <pre>{submitted ? JSON.stringify(submitted, null, 2) : 'Nothing submitted yet.'}</pre>
+              <SubmissionView store={store} registry={registry} submission={submitted} latestVersion={latestStored} />
             </div>
           </div>
         </section>

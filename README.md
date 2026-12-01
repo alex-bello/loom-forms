@@ -1,12 +1,12 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns) and **Stage 7a** (versioned storage and migrations).
 
 ## Packages
 
 | Path | Package | What it is |
 | --- | --- | --- |
-| `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry, dot-path values, validation, `renderText` / `renderMarkdown`. No React. |
+| `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry, dot-path values, validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
 | `packages/react` | `@loom-forms/react` | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
 | `apps/playground` | — | Vite app: live JSON editor, Edit / Display / Text / Markdown views, plus an example Base UI adapter. |
 
@@ -171,6 +171,61 @@ const csv: Formatter = {
 };
 renderWith(csv, def, values, registry);
 ```
+
+## Storing definitions and versions
+
+A `StorageAdapter` stores definitions with an **immutable version history**: every save appends a new version and keeps the old ones, so a submission can always be shown against the exact definition it was collected with.
+
+```ts
+import { createLocalStorageStore, createMemoryStore, StorageError } from '@loom-forms/core';
+
+const store = createLocalStorageStore({ prefix: 'my-app' }); // or createMemoryStore()
+
+const v1 = await store.save(definition, { expectedVersion: null }); // new form → version 1
+const v2 = await store.save(edited, { expectedVersion: 1 });        // based on v1 → version 2
+
+await store.load('event');      // latest (v2)
+await store.load('event', 1);   // exactly v1
+await store.load('missing');    // undefined
+await store.list();             // [{ id, title, latestVersion, updatedAt }]
+await store.listVersions('event'); // [{ version: 1, savedAt }, { version: 2, savedAt }]
+```
+
+- `save` stores the definition as `expectedVersion + 1` (1 for a new form), whatever its own `version` says, and returns the stored copy.
+- **Conflicts:** `expectedVersion` is the version the edit started from. If someone saved in between, `save` rejects with `StorageError` code `conflict` and `actualVersion`, and writes nothing, so concurrent edits are never silently overwritten.
+- **Errors** are typed and never swallowed: `conflict`, `invalid` (the definition fails validation; see `issues`), `corrupt` (stored data no longer parses; stored data is treated as untrusted and re-validated on every load) and `unavailable` (quota, access denied). A missing form or version resolves to `undefined`.
+- The localStorage store keeps one key per version plus an index under its prefix. Two tabs saving at the same moment can both pass the version check; use a server-backed store when that matters.
+
+### Submissions and migrations
+
+Store submissions yourself (`createSubmission(definition, values)` gives `{ formId, definitionVersion, values }`), then:
+
+```tsx
+const definition = await loadSubmissionDefinition(store, submission); // the version it was collected with
+<Form mode="display" definition={definition} values={submission.values} />;
+
+const { definition: latest, values } = await migrateSubmission(store, submission); // migrated to the latest version
+```
+
+A definition version can carry `migrations`: the steps that turn values collected with the **previous** version into values for this one. They are JSON, stored with the definition, applied in order across every version in between:
+
+```json
+"migrations": [
+  { "op": "rename", "from": "phone", "to": "contact.phone" },
+  { "op": "drop", "field": "fax" },
+  { "op": "mapValues", "field": "ticket", "map": { "gold": "vip" } },
+  { "op": "setDefault", "field": "guests", "value": 0 }
+]
+```
+
+| Step | Effect |
+| --- | --- |
+| `rename` | Moves the value at `from` to `to`, overwriting `to`. Nothing happens if `from` has no value. |
+| `drop` | Removes the value at `field`. |
+| `mapValues` | If the value at `field` is a string that is a key of `map`, replaces it with the mapped value. |
+| `setDefault` | Sets `value` at `field` only if it has no value. |
+
+Keys no step mentions are kept. `applyMigrations(values, steps)` and `migrateValues(values, laterVersions)` are exported for servers; a backend that migrates stored submissions must implement the table above exactly. `checkDefinition` warns about steps that write to a field the version doesn't have, or remove or move a field it still has.
 
 ## Using your own design system
 

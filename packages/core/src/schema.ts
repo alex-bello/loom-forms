@@ -166,6 +166,24 @@ export const sectionDefSchema = z.strictObject({
   },
 });
 
+/**
+ * One step that turns values collected with the previous definition version
+ * into values for this one. Steps are data, so they can be stored with the
+ * definition and re-implemented by a backend; see `applyMigrations`.
+ */
+export const migrationStepSchema = z.discriminatedUnion('op', [
+  /** Moves the value at `from` to `to` (overwriting `to`). */
+  z.strictObject({ op: z.literal('rename'), from: fieldIdSchema, to: fieldIdSchema }),
+  /** Removes the value at `field`. */
+  z.strictObject({ op: z.literal('drop'), field: fieldIdSchema }),
+  /** Replaces a string value at `field` that is a key of `map` with the mapped value. */
+  z.strictObject({ op: z.literal('mapValues'), field: fieldIdSchema, map: z.record(z.string(), z.json()) }),
+  /** Sets `value` at `field` when it has no value. */
+  z.strictObject({ op: z.literal('setDefault'), field: fieldIdSchema, value: z.json() }),
+]);
+
+export type MigrationStep = z.infer<typeof migrationStepSchema>;
+
 /** An entry in a `fields` array: a field, or a section holding more entries. */
 export const formItemSchema: z.ZodUnion<[typeof sectionDefSchema, typeof fieldDefSchema]> = z.union([
   sectionDefSchema,
@@ -183,6 +201,11 @@ export const formDefSchema = z
     description: z.string().optional(),
     /** Fields and sections, in display order. Use `formFields(def)` for the flat list of fields. */
     fields: z.array(formItemSchema),
+    /**
+     * Steps that turn values collected with version `version - 1` into values
+     * for this version, applied in order. See `migrateValues`.
+     */
+    migrations: z.array(migrationStepSchema).optional(),
   })
   .superRefine((def, ctx) => {
     const tooDeep = (showIf: Condition | undefined) => showIf !== undefined && conditionDepth(showIf) > MAX_CONDITION_DEPTH;
