@@ -1,8 +1,12 @@
 import { StorageError, type FormDef, type StorageAdapter, type VersionSummary } from '@loom-forms/react';
 import { useCallback, useEffect, useState } from 'react';
 
-interface StoragePanelProps {
+interface StoragePanelProps<B extends string> {
   store: StorageAdapter;
+  /** The backends to choose from, as `[value, label]`; the switch is hidden when there is only one. */
+  backends: ReadonlyArray<readonly [B, string]>;
+  backend: B;
+  onBackendChange(backend: B): void;
   /** The definition currently in the editor (last valid version). */
   definition: FormDef;
   /** Puts a stored definition into the editor. */
@@ -20,7 +24,9 @@ function describeError(error: unknown): string {
     case 'conflict':
       return error.actualVersion === null
         ? `Conflict: "${error.formId}" is not stored yet.`
-        : `Conflict: "${error.formId}" is now at version ${error.actualVersion}, so this save was based on an outdated version. Reload the list and save again.`;
+        : error.actualVersion === undefined
+          ? `Conflict: "${error.formId}" changed elsewhere. Reload the list and save again.`
+          : `Conflict: "${error.formId}" is now at version ${error.actualVersion}, so this save was based on an outdated version. Reload the list and save again.`;
     case 'invalid':
       return `Not saved, the definition is invalid: ${error.issues.map((issue) => `${issue.path || '(root)'} ${issue.message}`).join('; ')}`;
     case 'corrupt':
@@ -31,13 +37,27 @@ function describeError(error: unknown): string {
 }
 
 /**
- * Saves the editor's definition as a new version in localStorage and lists the
- * stored versions. Saves are based on the latest version this panel has seen,
- * so saving from a second tab that is behind produces a conflict.
+ * Saves the editor's definition as a new version in the chosen store and lists
+ * the stored versions. Saves are based on the latest version this panel has
+ * seen, so saving from a second tab that is behind produces a conflict.
  */
-export function StoragePanel({ store, definition, onLoad, onVersionsChange }: StoragePanelProps) {
+export function StoragePanel<B extends string>({
+  store,
+  backends,
+  backend,
+  onBackendChange,
+  definition,
+  onLoad,
+  onVersionsChange,
+}: StoragePanelProps<B>) {
   const [versions, setVersions] = useState<VersionSummary[]>([]);
   const [status, setStatus] = useState<Status>(null);
+
+  // A different store has a different history: forget what the previous one said.
+  useEffect(() => {
+    setVersions([]);
+    setStatus(null);
+  }, [store]);
 
   const refresh = useCallback(async () => {
     try {
@@ -83,7 +103,19 @@ export function StoragePanel({ store, definition, onLoad, onVersionsChange }: St
   return (
     <div className="storage">
       <div className="storage-header">
-        <h3>Storage (localStorage)</h3>
+        <h3>Storage</h3>
+        {backends.length > 1 && (
+          <label className="storage-backend">
+            Backend
+            <select value={backend} onChange={(event) => onBackendChange(event.target.value as B)}>
+              {backends.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="button" className="storage-save" onClick={() => void save()}>
           {latest === null ? `Save "${definition.id}" as version 1` : `Save as version ${latest + 1}`}
         </button>

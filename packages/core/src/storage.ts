@@ -59,7 +59,17 @@ export interface VersionSummary {
   savedAt: string;
 }
 
-export interface SaveOptions {
+/** Options every storage operation accepts. */
+export interface CallOptions {
+  /**
+   * Cancels the operation: it rejects with the signal's reason (an
+   * `AbortError` by default) instead of a `StorageError`. Stores that do no
+   * I/O only check it before they start.
+   */
+  signal?: AbortSignal;
+}
+
+export interface SaveOptions extends CallOptions {
   /**
    * The version this definition was edited from: the latest version when it
    * was loaded, or `null` for a new form. The save fails with a `conflict` if
@@ -76,16 +86,16 @@ export interface SaveOptions {
  */
 export interface StorageAdapter {
   /** The latest version, or the given one. Resolves to `undefined` if it does not exist. */
-  load(formId: string, version?: number): Promise<FormDef | undefined>;
+  load(formId: string, version?: number, options?: CallOptions): Promise<FormDef | undefined>;
   /**
    * Stores `definition` as version `expectedVersion + 1` (or 1 for a new form),
    * whatever its own `version` says, and resolves to the stored definition.
    */
   save(definition: FormDef, options: SaveOptions): Promise<FormDef>;
   /** Every stored form, by ID. */
-  list(): Promise<FormSummary[]>;
+  list(options?: CallOptions): Promise<FormSummary[]>;
   /** A form's versions, oldest first; empty if the form does not exist. */
-  listVersions(formId: string): Promise<VersionSummary[]>;
+  listVersions(formId: string, options?: CallOptions): Promise<VersionSummary[]>;
 }
 
 /** The part of the Web Storage API the key-value stores need. */
@@ -122,7 +132,8 @@ function createKeyValueStore(getStorage: () => KeyValueStorage, options: KeyValu
   const indexKey = `${prefix}:index`;
   const versionKey = (formId: string, version: number) => `${prefix}:form:${encodeURIComponent(formId)}:v${version}`;
 
-  const access = <T>(operation: string, run: (storage: KeyValueStorage) => T): T => {
+  const access = <T>(operation: string, signal: AbortSignal | undefined, run: (storage: KeyValueStorage) => T): T => {
+    signal?.throwIfAborted();
     let storage: KeyValueStorage;
     try {
       storage = getStorage();
@@ -187,8 +198,8 @@ function createKeyValueStore(getStorage: () => KeyValueStorage, options: KeyValu
   };
 
   return {
-    load: async (formId, version) =>
-      access('load', (storage) => {
+    load: async (formId, version, options) =>
+      access('load', options?.signal, (storage) => {
         const entry = readIndex(storage).forms[formId];
         if (!entry) return undefined;
         const target = version ?? entry.versions.at(-1)!.version;
@@ -196,8 +207,8 @@ function createKeyValueStore(getStorage: () => KeyValueStorage, options: KeyValu
         return readDefinition(storage, formId, target);
       }),
 
-    save: async (definition, { expectedVersion }) =>
-      access('save', (storage) => {
+    save: async (definition, { expectedVersion, signal }) =>
+      access('save', signal, (storage) => {
         const formId = definition.id;
         const index = readIndex(storage);
         const entry = index.forms[formId];
@@ -231,8 +242,8 @@ function createKeyValueStore(getStorage: () => KeyValueStorage, options: KeyValu
         return structuredClone(result.data);
       }),
 
-    list: async () =>
-      access('list', (storage) =>
+    list: async (options) =>
+      access('list', options?.signal, (storage) =>
         Object.entries(readIndex(storage).forms)
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
           .map(([id, entry]) => {
@@ -246,8 +257,8 @@ function createKeyValueStore(getStorage: () => KeyValueStorage, options: KeyValu
           }),
       ),
 
-    listVersions: async (formId) =>
-      access('listVersions', (storage) => (readIndex(storage).forms[formId]?.versions ?? []).map((item) => ({ ...item }))),
+    listVersions: async (formId, options) =>
+      access('listVersions', options?.signal, (storage) => (readIndex(storage).forms[formId]?.versions ?? []).map((item) => ({ ...item }))),
   };
 }
 

@@ -10,4 +10,6 @@ export * from './text';
 export * from './markdown';
 export * from './migrations';
 export * from './storage';
+export * from './http';
+export * from './contract';
 export * from './submissions';

@@ -1,6 +1,6 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns) and **Stage 7a** (versioned storage and migrations).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns) and **Stage 7** (versioned storage, migrations and the HTTP storage contract).
 
 ## Packages
 
@@ -195,6 +195,25 @@ await store.listVersions('event'); // [{ version: 1, savedAt }, { version: 2, sa
 - **Conflicts:** `expectedVersion` is the version the edit started from. If someone saved in between, `save` rejects with `StorageError` code `conflict` and `actualVersion`, and writes nothing, so concurrent edits are never silently overwritten.
 - **Errors** are typed and never swallowed: `conflict`, `invalid` (the definition fails validation; see `issues`), `corrupt` (stored data no longer parses; stored data is treated as untrusted and re-validated on every load) and `unavailable` (quota, access denied). A missing form or version resolves to `undefined`.
 - The localStorage store keeps one key per version plus an index under its prefix. Two tabs saving at the same moment can both pass the version check; use a server-backed store when that matters.
+- **Cancellation:** every operation takes an optional `signal` (`store.list({ signal })`, `store.load(id, undefined, { signal })`, `store.save(def, { expectedVersion, signal })`). An aborted call rejects with the signal's reason, not a `StorageError`.
+
+### Storing definitions on a server
+
+`createHttpStore` is the same `StorageAdapter` over a REST backend. The backend implements the [storage HTTP contract](docs/storage-http-contract.md): five routes, `409` for conflicts, `422` for invalid definitions, and an **atomic** version check.
+
+```ts
+import { createHttpStore } from '@loom-forms/core';
+
+const store = createHttpStore({
+  baseUrl: '/api', // routes: /api/forms, /api/forms/{id}, /api/forms/{id}/versions[/{version}]
+  headers: async () => ({ Authorization: `Bearer ${await getToken()}` }), // or a plain object
+  // fetch: customFetch, // defaults to globalThis.fetch
+});
+```
+
+- **Headers:** `headers` is called and awaited before every request, so tokens can be refreshed. The library never stores or logs them.
+- **Validation and errors:** every definition the server returns is validated again. Malformed responses reject as `corrupt`; network failures and unexpected statuses reject as `unavailable`, with `status`. There are no retries or caching. The [contract](docs/storage-http-contract.md#error-mapping-in-the-client) has the full mapping.
+- **Reference backend:** `createContractHandler(store, { basePath })` turns any `StorageAdapter` into a web-standard `(Request) => Promise<Response>` handler that implements the contract. It is the reference for backend implementations, and works anywhere `Request` and `Response` exist (Node 18+, Deno, Bun, workers). It does no authentication or CORS. The playground mounts it, backed by `createMemoryStore()`, on its dev server ([apps/playground/devStorageApi.ts](apps/playground/devStorageApi.ts)).
 
 ### Submissions and migrations
 

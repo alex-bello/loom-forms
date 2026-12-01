@@ -1,5 +1,6 @@
 import {
   checkDefinition,
+  createHttpStore,
   createLocalStorageStore,
   createSubmission,
   defaultRegistry,
@@ -12,6 +13,7 @@ import {
   type DefinitionIssue,
   type FormDef,
   type FormValues,
+  type StorageAdapter,
   type Submission,
 } from '@loom-forms/react';
 import { useMemo, useState } from 'react';
@@ -21,8 +23,21 @@ import sampleForm from './sample-form.json';
 import { StoragePanel } from './StoragePanel';
 import { SubmissionView } from './SubmissionView';
 
-/** Saved definitions survive reloads; the prefix keeps them apart from other apps on localhost. */
-const store = createLocalStorageStore({ prefix: 'loom-forms-playground' });
+type Backend = 'local' | 'http';
+
+const stores: Record<Backend, StorageAdapter | undefined> = {
+  /** Saved definitions survive reloads; the prefix keeps them apart from other apps on localhost. */
+  local: createLocalStorageStore({ prefix: 'loom-forms-playground' }),
+  /** The dev server's in-memory reference backend (devStorageApi.ts); production builds have no backend. */
+  http: import.meta.env.DEV ? createHttpStore({ baseUrl: '/api' }) : undefined,
+};
+
+const backends: ReadonlyArray<readonly [Backend, string]> = import.meta.env.DEV
+  ? [
+      ['local', 'localStorage'],
+      ['http', 'HTTP (dev server)'],
+    ]
+  : [['local', 'localStorage']];
 
 type Renderer = 'default' | 'baseui';
 type View = 'edit' | 'display' | 'text' | 'markdown';
@@ -80,6 +95,8 @@ export function App() {
   const [values, setValues] = useState<FormValues | null>(null);
   const [submitted, setSubmitted] = useState<Submission | null>(null);
   const [latestStored, setLatestStored] = useState<number | null>(null);
+  const [backend, setBackend] = useState<Backend>('local');
+  const store = stores[backend] ?? stores.local!;
 
   const registry = registries[renderer];
   const registryIssues = useMemo(() => checkDefinition(preview.definition, registry), [preview.definition, registry]);
@@ -138,7 +155,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–5 and 7a: one JSON definition with sections, columns and conditional fields, rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage.</p>
+          <p>Stages 1–5 and 7: one JSON definition with sections, columns and conditional fields, rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract.</p>
         </div>
         <Segmented<Renderer>
           label="Renderer"
@@ -175,8 +192,11 @@ export function App() {
               ))}
             </ul>
           )}
-          <StoragePanel
+          <StoragePanel<Backend>
             store={store}
+            backends={backends}
+            backend={backend}
+            onBackendChange={setBackend}
             definition={preview.definition}
             onLoad={(definition) => handleJsonChange(JSON.stringify(definition, null, 2))}
             onVersionsChange={setLatestStored}

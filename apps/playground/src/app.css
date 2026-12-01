@@ -158,3 +158,4 @@ body {
 .submission-mode { display: flex; gap: 8px; align-items: center; font-size: 0.8125rem; color: var(--muted); }
 .submission-mode select { font: inherit; font-size: 0.8125rem; }
 .submission-display { padding: 10px; border-radius: 6px; background: #f3f4f6; }
+.storage-backend { display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--muted); margin-right: auto; }
