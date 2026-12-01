@@ -108,3 +108,26 @@
 .bui-button:hover { background: #27272a; }
 .bui-button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--bui-ring); }
 .bui-button[data-disabled] { opacity: 0.6; cursor: not-allowed; }
+
+/* Sections: a card with a column grid that collapses on narrow containers. */
+.bui-section {
+  container-type: inline-size;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--bui-border);
+  border-radius: calc(var(--bui-radius) + 2px);
+  background: #fff;
+}
+.bui-section-plain { padding: 0; border: 0; background: none; }
+.bui-section-title { font-size: 0.9375rem; font-weight: 600; color: #09090b; }
+.bui-section-description { margin: -6px 0 0; font-size: 0.8125rem; color: var(--bui-muted-fg); }
+.bui-section-body { display: grid; gap: 16px; grid-template-columns: repeat(var(--bui-columns, 1), minmax(0, 1fr)); }
+.bui-section-body > * { grid-column: span var(--bui-span, 1); }
+.bui-section-body > .bui-section { grid-column: 1 / -1; }
+@container (max-width: 30rem) {
+  .bui-section-body { grid-template-columns: minmax(0, 1fr); }
+  .bui-section-body > * { grid-column: auto; }
+}

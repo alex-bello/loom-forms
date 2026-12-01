@@ -1,6 +1,6 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–4** (schema + registry, edit-mode renderer, read-only, text and markdown output) and **Stage 5a** (conditional fields).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns).
 
 ## Packages
 
@@ -59,6 +59,26 @@ A definition:
 - Value precedence: `initialValues` > field `defaultValue` > the type's empty value.
 - Unknown types render a placeholder; `checkDefinition(def, registry)` reports them, and invalid `props`, ahead of time.
 
+## Sections and columns
+
+Group fields into sections by putting a `"kind": "section"` entry in any `fields` array. Sections can nest (up to 4 levels), lay out their direct children in `columns` (1–4), and take a `showIf` condition that hides everything inside them:
+
+```json
+{ "kind": "section", "id": "contactDetails", "title": "Contact details", "columns": 2,
+  "fields": [
+    { "id": "contact.email", "type": "text", "label": "Email", "span": 2 },
+    { "id": "contact.byPhone", "type": "checkbox", "label": "Call me" },
+    { "id": "contact.phone", "type": "text", "label": "Phone",
+      "showIf": { "field": "contact.byPhone", "equals": true } }
+  ] }
+```
+
+- A section holds no value: values are still keyed by field `id` (`contact.email` → `values.contact.email`), wherever the field sits. A section `id` must be unique among sections and must not equal a field ID.
+- A field's `span` (1–4) is how many of its section's columns it takes, clamped to `columns`. Outside sections, fields take the full width.
+- Untitled sections only group fields for layout. Titled sections render as `<fieldset>` and `<legend>` in edit mode and get a heading in display, text and markdown output.
+- With `@loom-forms/react/styles.css`, a section's grid collapses to one column when the section is narrower than 30rem (a container query, so it works in sidebars too). Without it, `--lf-columns` and `--lf-span` are exposed as CSS custom properties for your own styles.
+- **Breaking:** `FormDef.fields` now holds fields *and* sections. Use `formFields(def)` for the flat list of fields (depth-first, in order), and `formSections(def)` for the sections with their enclosing sections and paths.
+
 ## Conditional fields
 
 A field with `showIf` is shown only while its condition holds. Conditions are JSON data, never code:
@@ -111,7 +131,8 @@ renderText(def, submission.values, registry); // "Name: Ada\nEmail: ada@example.
 - Each field's text comes from its type's `toText`. A field is empty when that text is `''`: the view shows `emptyText` (default "—") and `renderText` leaves it out. An unchecked checkbox prints "No", so it still counts as an answer.
 - In display mode, a type's `Display` component is used when it has one (see the playground's rating field).
 - Values spanning several lines are indented under their label in text output. Fields without a label use their ID. Unregistered types fall back to generic text, so no stored answer is dropped.
-- `getTextEntries(def, values, registry)` returns `{ field, label, text, empty }` for every field.
+- `getTextEntries(def, values, registry)` returns `{ field, label, text, empty, sections }` for every visible field, where `sections` lists its enclosing sections.
+- With sections, `renderText` puts each titled section's title on its own line before its fields, with a blank line between groups. Sections with nothing answered are left out.
 - `<Form>`'s props are typed per mode: `onSubmit`, `initialValues` and `onChange` are rejected with `mode="display"`, and `values` without it. Switching `mode` on one element resets edit state, so keep values in your own state.
 
 ## Markdown output
@@ -132,6 +153,7 @@ renderMarkdown(def, values, registry, { title: true });   // with "## Title" and
 ```
 
 - One `- **Label:** value` item per answered field. Empty fields are left out by the same rule as `renderText`.
+- Each titled section becomes a heading (`###` at the top level, one level deeper per nesting, at most `######`) followed by its own list. A list that follows another without a heading in between switches to `*` bullets, so the two don't merge into one list.
 - A value spanning several lines goes under its label with hard breaks (`\`); blank lines become paragraphs within the item.
 - **Every label, value, title and description is escaped** with `escapeMd`, so input like `*bold*`, `# heading`, `<script>`, `[link](javascript:…)` or `| a | b |` renders as literal text. Bare URLs and email addresses are escaped too, so they are not auto-linked. This is tested by rendering hostile input through a CommonMark + GFM parser; renderers outside those specs may differ.
 - Each line's leading and trailing whitespace is trimmed in markdown (leading spaces would start a code block).
@@ -158,7 +180,7 @@ There are two override points, and both can be set once with `<LoomFormsProvider
    ```tsx
    const registry = defaultRegistry.with({ ...textField, Edit: MyTextInput }, ratingField);
    ```
-2. **Layout components**: `Root`, `FieldWrapper` (label, description, error), `SubmitButton`, `UnknownField`, and for display mode `DisplayRoot` and `DisplayField` (label and value).
+2. **Layout components**: `Root`, `FieldWrapper` (label, description, error; gets the field's `span`), `SubmitButton`, `UnknownField` and `Section` (a `<fieldset>` with a column grid); for display mode `DisplayRoot`, `DisplaySection`, `DisplayList` (wraps each run of consecutive fields, a `<dl>` by default) and `DisplayField` (label and value). **Breaking:** `DisplayRoot` no longer renders the `<dl>` itself; `DisplayList` does, so `dt`/`dd` stay inside a `dl` next to sections.
 
 ```tsx
 <LoomFormsProvider registry={registry} components={{ FieldWrapper: MyField, SubmitButton: MyButton }}>

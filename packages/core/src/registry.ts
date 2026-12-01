@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { checkConditions } from './conditions';
 import type { DefinitionIssue, FieldDef, FormDef } from './schema';
 import { formatIssuePath } from './schema';
+import { locateFields } from './tree';
 
 /**
  * The framework-agnostic half of a field type: everything needed to validate a
@@ -102,27 +103,27 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
  */
 export function checkDefinition(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
-  def.fields.forEach((field, index) => {
+  for (const { field, path } of locateFields(def)) {
     const fieldType = registry.get(field.type);
     if (!fieldType) {
       issues.push({
-        path: formatIssuePath(['fields', index, 'type']),
+        path: formatIssuePath([...path, 'type']),
         message: `Unknown field type "${field.type}"`,
         severity: 'warning',
       });
-      return;
+      continue;
     }
-    if (!fieldType.propsSchema) return;
+    if (!fieldType.propsSchema) continue;
     const result = fieldType.propsSchema.safeParse(resolveFieldProps(fieldType, field));
-    if (result.success) return;
+    if (result.success) continue;
     for (const issue of result.error.issues) {
       issues.push({
-        path: formatIssuePath(['fields', index, 'props', ...issue.path]),
+        path: formatIssuePath([...path, 'props', ...issue.path]),
         message: issue.message,
         severity: 'error',
       });
     }
-  });
+  }
   issues.push(...checkConditions(def, registry));
   return issues;
 }

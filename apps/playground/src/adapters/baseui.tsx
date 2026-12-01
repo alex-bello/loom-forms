@@ -10,6 +10,7 @@
 import { Button } from '@base-ui/react/button';
 import { Checkbox } from '@base-ui/react/checkbox';
 import { Field } from '@base-ui/react/field';
+import { Fieldset } from '@base-ui/react/fieldset';
 import { Input } from '@base-ui/react/input';
 import { NumberField } from '@base-ui/react/number-field';
 import { Select } from '@base-ui/react/select';
@@ -25,14 +26,27 @@ import {
   type FieldEditProps,
   type FieldWrapperProps,
   type FormComponents,
+  type SectionProps,
   type SubmitButtonProps,
 } from '@loom-forms/react';
+import type { CSSProperties } from 'react';
 import './baseui.css';
 
 /** Field types whose control is a button/group, so the label must not be a native <label>. */
 const NON_NATIVE_LABEL_TYPES = new Set(['select', 'rating']);
 
-function BaseUiFieldWrapper({ field, label, description, error, labelPlacement, invalid, required, disabled, children }: FieldWrapperProps) {
+function BaseUiFieldWrapper({
+  field,
+  label,
+  description,
+  error,
+  labelPlacement,
+  invalid,
+  required,
+  disabled,
+  span,
+  children,
+}: FieldWrapperProps) {
   const requiredMark = required ? (
     <span className="bui-required" aria-hidden="true">
       *
@@ -67,7 +81,14 @@ function BaseUiFieldWrapper({ field, label, description, error, labelPlacement, 
   }
 
   return (
-    <Field.Root name={field.id} invalid={invalid} disabled={disabled} className="bui-field" data-field-type={field.type}>
+    <Field.Root
+      name={field.id}
+      invalid={invalid}
+      disabled={disabled}
+      className="bui-field"
+      data-field-type={field.type}
+      style={span > 1 ? ({ '--bui-span': span } as CSSProperties) : undefined}
+    >
       {body}
       {description && <Field.Description className="bui-description">{description}</Field.Description>}
       <Field.Error className="bui-error" match={invalid}>
@@ -222,7 +243,31 @@ export const baseUiFieldTypes = [
 
 export const baseUiRegistry = defaultRegistry.with(...baseUiFieldTypes);
 
+/** Titled sections use Base UI's Fieldset (the legend is linked by aria-labelledby). */
+function BaseUiSection({ section, title, description, columns, children }: SectionProps) {
+  const body = (
+    <div className="bui-section-body" style={{ '--bui-columns': columns } as CSSProperties}>
+      {children}
+    </div>
+  );
+  if (!title) {
+    return (
+      <div className="bui-section bui-section-plain" data-section={section.id}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <Fieldset.Root className="bui-section" data-section={section.id}>
+      <Fieldset.Legend className="bui-section-title">{title}</Fieldset.Legend>
+      {description && <p className="bui-section-description">{description}</p>}
+      {body}
+    </Fieldset.Root>
+  );
+}
+
 export const baseUiComponents: Partial<FormComponents> = {
   FieldWrapper: BaseUiFieldWrapper,
   SubmitButton: BaseUiSubmitButton,
+  Section: BaseUiSection,
 };

@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`text output with sections > prints section headings in markdown, one list per group 1`] = `
+"- **Name:** Ada
+
+### Contact
+
+- **Email:** ada\\@example.com
+- **Call me:** Yes
+
+#### Phone details
+
+- **Phone:** 555
+
+* **Guests:** 2
+* **Terms:** Yes"
+`;

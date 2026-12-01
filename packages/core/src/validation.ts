@@ -2,6 +2,7 @@ import { getVisibleFieldIds, isFieldEmpty } from './conditions';
 import { getPath } from './paths';
 import type { FieldRegistry } from './registry';
 import type { FieldDef, FormDef, FormValues } from './schema';
+import { formFields } from './tree';
 
 /** Error messages for the generic rules; override for i18n. */
 export interface ValidationMessages {
@@ -64,7 +65,7 @@ export function validateForm(
 ): FieldErrors {
   const errors: FieldErrors = {};
   const visible = getVisibleFieldIds(def, values, registry);
-  for (const field of def.fields) {
+  for (const field of formFields(def)) {
     // Hidden fields are never validated, so a hidden `required` field cannot block submit.
     if (!visible.has(field.id)) continue;
     const error = validateField(field, getPath(values, field.id), registry, messages);

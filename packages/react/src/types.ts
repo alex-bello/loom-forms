@@ -1,4 +1,4 @@
-import type { FieldDef, FieldRegistry, FieldTypeCore, FormDef } from '@loom-forms/core';
+import type { FieldDef, FieldRegistry, FieldTypeCore, FormDef, SectionDef } from '@loom-forms/core';
 import type { ComponentType, FormEvent, ReactNode } from 'react';
 
 /**
@@ -81,6 +81,11 @@ export interface FieldWrapperProps {
   invalid: boolean;
   required: boolean;
   disabled: boolean;
+  /**
+   * Grid columns to span in the enclosing section: the field's `span`, clamped
+   * to the section's `columns` (always 1 outside sections).
+   */
+  span: number;
   /** The field's `Edit` component. */
   children: ReactNode;
 }
@@ -93,12 +98,43 @@ export interface SubmitButtonProps {
 
 export interface UnknownFieldProps {
   field: FieldDef;
+  /** As in `FieldWrapperProps`. */
+  span: number;
+}
+
+/** Edit mode: a section of the form, laying its children out in `columns`. */
+export interface SectionProps {
+  section: SectionDef;
+  title: string | undefined;
+  description: string | undefined;
+  /** The section's `columns`, 1–4 (default 1). Children carry their own `span`. */
+  columns: number;
+  /** Nesting level: 1 for a top-level section. */
+  depth: number;
+  /** Its visible fields and nested sections. */
+  children: ReactNode;
+}
+
+/** Display mode: a section of the read-only view. */
+export interface DisplaySectionProps {
+  section: SectionDef;
+  title: string | undefined;
+  description: string | undefined;
+  /** Nesting level: 1 for a top-level section. */
+  depth: number;
+  /** `DisplayList`s and nested `DisplaySection`s. */
+  children: ReactNode;
+}
+
+/** Display mode: wraps each run of consecutive `DisplayField`s (a `<dl>` by default). */
+export interface DisplayListProps {
+  children: ReactNode;
 }
 
 /** Wraps the read-only view (`<Form mode="display">`). */
 export interface DisplayRootProps {
   definition: FormDef;
-  /** One `DisplayField` per field. */
+  /** `DisplayList`s of fields and `DisplaySection`s, in definition order. */
   children: ReactNode;
 }
 
@@ -130,8 +166,14 @@ export interface FormComponents {
   SubmitButton: ComponentType<SubmitButtonProps>;
   /** Edit mode: placeholder for a field whose type is not registered. */
   UnknownField: ComponentType<UnknownFieldProps>;
+  /** Edit mode: a section (`<fieldset>` with a column grid by default). */
+  Section: ComponentType<SectionProps>;
   /** Display mode: the container of the read-only view. */
   DisplayRoot: ComponentType<DisplayRootProps>;
-  /** Display mode: one label and value pair. */
+  /** Display mode: a run of consecutive fields (`<dl>` by default). */
+  DisplayList: ComponentType<DisplayListProps>;
+  /** Display mode: one label and value pair (`<dt>` and `<dd>` by default). */
   DisplayField: ComponentType<DisplayFieldProps>;
+  /** Display mode: a section with its heading. */
+  DisplaySection: ComponentType<DisplaySectionProps>;
 }

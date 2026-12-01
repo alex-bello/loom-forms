@@ -1,6 +1,7 @@
 import { getPath, setPath } from './paths';
 import type { FieldRegistry } from './registry';
 import type { FormDef, FormValues } from './schema';
+import { formFields } from './tree';
 
 /**
  * Builds the starting values for a form. Precedence per field:
@@ -11,7 +12,7 @@ import type { FormDef, FormValues } from './schema';
  */
 export function resolveInitialValues(def: FormDef, registry: FieldRegistry, initialValues: FormValues = {}): FormValues {
   let values: FormValues = initialValues;
-  for (const field of def.fields) {
+  for (const field of formFields(def)) {
     const provided = getPath(initialValues, field.id);
     if (provided !== undefined) continue;
     if (field.defaultValue !== undefined) {

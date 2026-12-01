@@ -12,28 +12,38 @@
       "validation": { "minLength": 2 }
     },
     {
-      "id": "contact.email",
-      "type": "text",
-      "label": "Email",
-      "required": true,
-      "props": { "inputType": "email" },
-      "validation": {
-        "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
-        "patternMessage": "Enter a valid email address"
-      }
-    },
-    {
-      "id": "contact.byPhone",
-      "type": "checkbox",
-      "label": "Call me if the event is cancelled"
-    },
-    {
-      "id": "contact.phone",
-      "type": "text",
-      "label": "Phone",
-      "required": true,
-      "props": { "inputType": "tel" },
-      "showIf": { "field": "contact.byPhone", "equals": true }
+      "kind": "section",
+      "id": "contactDetails",
+      "title": "Contact details",
+      "description": "Two columns on wide screens, one on phones.",
+      "columns": 2,
+      "fields": [
+        {
+          "id": "contact.email",
+          "type": "text",
+          "label": "Email",
+          "required": true,
+          "props": { "inputType": "email" },
+          "validation": {
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "patternMessage": "Enter a valid email address"
+          },
+          "span": 2
+        },
+        {
+          "id": "contact.byPhone",
+          "type": "checkbox",
+          "label": "Call me if the event is cancelled"
+        },
+        {
+          "id": "contact.phone",
+          "type": "text",
+          "label": "Phone",
+          "required": true,
+          "props": { "inputType": "tel" },
+          "showIf": { "field": "contact.byPhone", "equals": true }
+        }
+      ]
     },
     {
       "id": "ticket",
@@ -64,20 +74,27 @@
       "showIf": { "field": "ticket", "in": ["vip"] }
     },
     {
-      "id": "guests",
-      "type": "number",
-      "label": "Additional guests",
-      "defaultValue": 0,
-      "validation": { "min": 0, "max": 5 }
-    },
-    {
-      "id": "guestNames",
-      "type": "textarea",
-      "label": "Guest names",
-      "description": "One per line.",
-      "required": true,
-      "props": { "rows": 3 },
-      "showIf": { "field": "guests", "gt": 0 }
+      "kind": "section",
+      "id": "guestDetails",
+      "title": "Guests",
+      "fields": [
+        {
+          "id": "guests",
+          "type": "number",
+          "label": "Additional guests",
+          "defaultValue": 0,
+          "validation": { "min": 0, "max": 5 }
+        },
+        {
+          "id": "guestNames",
+          "type": "textarea",
+          "label": "Guest names",
+          "description": "One per line.",
+          "required": true,
+          "props": { "rows": 3 },
+          "showIf": { "field": "guests", "gt": 0 }
+        }
+      ]
     },
     {
       "id": "excitement",

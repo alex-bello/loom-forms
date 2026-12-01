@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formSections, locateFields } from './tree';
 
 /**
  * Field IDs are the keys used in the values object, so they must be stable and
@@ -140,7 +141,36 @@ export const fieldDefSchema = z.strictObject({
   props: z.record(z.string(), z.unknown()).optional(),
   /** Show the field only while this condition holds; see `getVisibleFieldIds`. */
   showIf: conditionSchema.optional(),
+  /** Columns this field spans in its section's grid (clamped to the section's `columns`). */
+  span: z.number().int().min(1).max(4).optional(),
 });
+
+/** How deeply sections may nest inside each other. */
+export const MAX_SECTION_DEPTH = 4;
+
+/**
+ * A titled group of fields and sections. It holds no value of its own: its
+ * `id` names it for keys, DOM ids and conditions' error paths, and must not
+ * equal a field ID. A hidden section (`showIf`) hides everything inside it.
+ */
+export const sectionDefSchema = z.strictObject({
+  kind: z.literal('section'),
+  id: fieldIdSchema,
+  title: z.string().optional(),
+  description: z.string().optional(),
+  /** Grid columns for the section's direct children, 1–4. Defaults to 1. */
+  columns: z.number().int().min(1).max(4).optional(),
+  showIf: conditionSchema.optional(),
+  get fields(): z.ZodArray<typeof formItemSchema> {
+    return z.array(formItemSchema);
+  },
+});
+
+/** An entry in a `fields` array: a field, or a section holding more entries. */
+export const formItemSchema: z.ZodUnion<[typeof sectionDefSchema, typeof fieldDefSchema]> = z.union([
+  sectionDefSchema,
+  fieldDefSchema,
+]);
 
 export const formDefSchema = z
   .strictObject({
@@ -151,45 +181,62 @@ export const formDefSchema = z
     version: z.number().int().positive(),
     title: z.string().optional(),
     description: z.string().optional(),
-    fields: z.array(fieldDefSchema),
+    /** Fields and sections, in display order. Use `formFields(def)` for the flat list of fields. */
+    fields: z.array(formItemSchema),
   })
   .superRefine((def, ctx) => {
-    const seen = new Map<string, number>();
-    def.fields.forEach((field, index) => {
+    const tooDeep = (showIf: Condition | undefined) => showIf !== undefined && conditionDepth(showIf) > MAX_CONDITION_DEPTH;
+    const depthMessage = `Conditions may nest at most ${MAX_CONDITION_DEPTH} levels deep`;
+
+    const fields = locateFields(def);
+    const seen = new Map<string, Array<string | number>>();
+    for (const { field, path } of fields) {
       if (seen.has(field.id)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['fields', index, 'id'],
-          message: `Duplicate field id "${field.id}"`,
-        });
+        ctx.addIssue({ code: 'custom', path: [...path, 'id'], message: `Duplicate field id "${field.id}"` });
+      } else {
+        seen.set(field.id, path);
       }
-      seen.set(field.id, index);
-      if (field.showIf && conditionDepth(field.showIf) > MAX_CONDITION_DEPTH) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['fields', index, 'showIf'],
-          message: `Conditions may nest at most ${MAX_CONDITION_DEPTH} levels deep`,
-        });
-      }
-    });
+      if (tooDeep(field.showIf)) ctx.addIssue({ code: 'custom', path: [...path, 'showIf'], message: depthMessage });
+    }
 
     // "address" and "address.city" cannot both be fields: one would overwrite
     // the other in the values object.
     const ids = [...seen.keys()];
-    for (const [id, index] of seen) {
+    for (const [id, path] of seen) {
       const parent = ids.find((other) => id.startsWith(`${other}.`));
       if (parent !== undefined) {
         ctx.addIssue({
           code: 'custom',
-          path: ['fields', index, 'id'],
+          path: [...path, 'id'],
           message: `Field id "${id}" is nested under field "${parent}", which already holds a value`,
         });
       }
+    }
+
+    const sectionIds = new Set<string>();
+    for (const { section, path, sections } of formSections(def)) {
+      if (sectionIds.has(section.id)) {
+        ctx.addIssue({ code: 'custom', path: [...path, 'id'], message: `Duplicate section id "${section.id}"` });
+      }
+      sectionIds.add(section.id);
+      if (seen.has(section.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'id'],
+          message: `Section id "${section.id}" is also a field id; section and field ids must differ`,
+        });
+      }
+      if (sections.length + 1 > MAX_SECTION_DEPTH) {
+        ctx.addIssue({ code: 'custom', path, message: `Sections may nest at most ${MAX_SECTION_DEPTH} levels deep` });
+      }
+      if (tooDeep(section.showIf)) ctx.addIssue({ code: 'custom', path: [...path, 'showIf'], message: depthMessage });
     }
   });
 
 export type ValidationRules = z.infer<typeof validationRulesSchema>;
 export type FieldDef = z.infer<typeof fieldDefSchema>;
+export type SectionDef = z.infer<typeof sectionDefSchema>;
+export type FormItem = z.infer<typeof formItemSchema>;
 export type FormDef = z.infer<typeof formDefSchema>;
 
 /** A plain values object keyed by field ID (nested for dotted IDs). */
@@ -246,12 +293,42 @@ export function parseFormDef(input: unknown): ParseResult<FormDef> {
   if (result.success) return { success: true, data: result.data, issues: [] };
   return {
     success: false,
-    issues: result.error.issues.map((issue) => ({
+    issues: expandItemUnionIssues(result.error.issues, [], input).map((issue) => ({
       path: formatIssuePath(issue.path),
       message: issue.message,
       severity: 'error',
     })),
   };
+}
+
+/** The value at `path` inside parsed JSON input, or `undefined`. */
+function valueAt(input: unknown, path: ReadonlyArray<PropertyKey>): unknown {
+  let current = input;
+  for (const segment of path) {
+    if (typeof current !== 'object' || current === null || !Object.hasOwn(current, segment)) return undefined;
+    current = (current as Record<PropertyKey, unknown>)[segment];
+  }
+  return current;
+}
+
+type ParseIssue = z.core.$ZodIssue;
+
+/**
+ * Zod reports a failed field-or-section union as one "Invalid input" at the
+ * entry. Report the issues of the branch the author meant instead (a `kind`
+ * key means a section, anything else a field), at their full paths, so a typo
+ * deep inside a section points at `fields[2].fields[0].type`.
+ */
+function expandItemUnionIssues(issues: readonly ParseIssue[], base: PropertyKey[], input: unknown): Array<{ path: PropertyKey[]; message: string }> {
+  return issues.flatMap((issue) => {
+    const path = [...base, ...issue.path];
+    const isItemUnion =
+      issue.code === 'invalid_union' && issue.errors.length === 2 && path.at(-2) === 'fields' && typeof path.at(-1) === 'number';
+    if (!isItemUnion) return [{ path, message: issue.message }];
+    const value = valueAt(input, path);
+    const meantSection = typeof value === 'object' && value !== null && Object.hasOwn(value, 'kind');
+    return expandItemUnionIssues(issue.errors[meantSection ? 0 : 1]!, path, input);
+  });
 }
 
 /** Parses JSON text and validates it as a form definition. */

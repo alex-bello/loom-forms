@@ -1,8 +1,13 @@
 import {
+  formFields,
   getPath,
   getSubmittedValues,
   getTextEntries,
   getVisibleFieldIds,
+  getVisibleSectionIds,
+  isSection,
+  type FormItem,
+  type TextEntry,
   resolveFieldProps,
   type FieldDef,
   type FormDef,
@@ -87,27 +92,52 @@ function useFormConfig(registryProp: ReactFieldRegistry | undefined, componentsP
 
 function DisplayForm({ definition, values, emptyText = '—', registry: registryProp, components: componentsProp }: DisplayFormProps) {
   const { registry, components } = useFormConfig(registryProp, componentsProp);
-  const { DisplayRoot, DisplayField } = components;
-  return (
-    <DisplayRoot definition={definition}>
-      {getTextEntries(definition, values, registry).map(({ field, label, text, empty }) => {
-        const fieldType = registry.get(field.type);
-        let content: ReactNode = text;
-        if (empty) {
-          content = emptyText;
-        } else if (fieldType?.Display) {
-          content = (
-            <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, field.id)} />
-          );
-        }
-        return (
-          <DisplayField key={field.id} field={field} fieldType={fieldType} label={label} text={text} empty={empty}>
-            {content}
-          </DisplayField>
-        );
-      })}
-    </DisplayRoot>
-  );
+  const { DisplayRoot, DisplayList, DisplayField, DisplaySection } = components;
+  // Hidden fields have no entry, so they and sections without entries are skipped.
+  const entries = new Map(getTextEntries(definition, values, registry).map((entry) => [entry.field.id, entry]));
+
+  const renderField = ({ field, label, text, empty }: TextEntry) => {
+    const fieldType = registry.get(field.type);
+    let content: ReactNode = text;
+    if (empty) {
+      content = emptyText;
+    } else if (fieldType?.Display) {
+      content = <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, field.id)} />;
+    }
+    return (
+      <DisplayField key={field.id} field={field} fieldType={fieldType} label={label} text={text} empty={empty}>
+        {content}
+      </DisplayField>
+    );
+  };
+
+  /** Runs of consecutive fields go in one `DisplayList`, so `dt`/`dd` always sit inside a `dl`. */
+  const renderItems = (items: readonly FormItem[], depth: number): ReactNode[] => {
+    const out: ReactNode[] = [];
+    let run: TextEntry[] = [];
+    const flush = () => {
+      if (run.length > 0) out.push(<DisplayList key={`list-${run[0]!.field.id}`}>{run.map(renderField)}</DisplayList>);
+      run = [];
+    };
+    for (const item of items) {
+      if (!isSection(item)) {
+        const entry = entries.get(item.id);
+        if (entry) run.push(entry);
+        continue;
+      }
+      if (!formFields(item).some((field) => entries.has(field.id))) continue;
+      flush();
+      out.push(
+        <DisplaySection key={`section-${item.id}`} section={item} title={item.title} description={item.description} depth={depth}>
+          {renderItems(item.fields, depth + 1)}
+        </DisplaySection>,
+      );
+    }
+    flush();
+    return out;
+  };
+
+  return <DisplayRoot definition={definition}>{renderItems(definition.fields, 1)}</DisplayRoot>;
 }
 
 function EditForm({
@@ -122,8 +152,12 @@ function EditForm({
 }: EditFormProps) {
   const { registry, components } = useFormConfig(registryProp, componentsProp);
   const state = useFormState(definition, registry, initialValues, onChange);
-  // Hidden fields are not rendered; their values stay in state (D15).
+  // Hidden fields and sections are not rendered; field values stay in state (D15).
   const visible = useMemo(() => getVisibleFieldIds(definition, state.values, registry), [definition, state.values, registry]);
+  const visibleSections = useMemo(
+    () => getVisibleSectionIds(definition, state.values, registry),
+    [definition, state.values, registry],
+  );
   const idPrefix = useId();
   const controlId = (field: FieldDef) => `${idPrefix}-${field.id}`;
 
@@ -131,7 +165,7 @@ function EditForm({
     event.preventDefault();
     if (state.isSubmitting) return;
     const { values, errors } = state.attemptSubmit();
-    const firstInvalid = definition.fields.find((field) => errors[field.id] !== undefined);
+    const firstInvalid = formFields(definition).find((field) => errors[field.id] !== undefined);
     if (firstInvalid) {
       document.getElementById(controlId(firstInvalid))?.focus();
       return;
@@ -145,22 +179,45 @@ function EditForm({
     }
   }
 
+  /** Fields and sections at one level; `columns` is the enclosing section's (1 at the top). */
+  const renderItems = (items: readonly FormItem[], columns: number, depth: number): ReactNode[] =>
+    items.map((item) => {
+      if (isSection(item)) {
+        const hasContent = formFields(item).some((field) => visible.has(field.id));
+        if (!visibleSections.has(item.id) || !hasContent) return null;
+        const sectionColumns = item.columns ?? 1;
+        return (
+          <components.Section
+            key={`section-${item.id}`}
+            section={item}
+            title={item.title}
+            description={item.description}
+            columns={sectionColumns}
+            depth={depth}
+          >
+            {renderItems(item.fields, sectionColumns, depth + 1)}
+          </components.Section>
+        );
+      }
+      if (!visible.has(item.id)) return null;
+      return (
+        <FieldSlot
+          key={item.id}
+          field={item}
+          registry={registry}
+          components={components}
+          state={state}
+          controlId={controlId(item)}
+          formDisabled={disabled}
+          span={Math.min(Math.max(item.span ?? 1, 1), columns)}
+        />
+      );
+    });
+
   const { Root, SubmitButton } = components;
   return (
     <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
-      {definition.fields
-        .filter((field) => visible.has(field.id))
-        .map((field) => (
-          <FieldSlot
-            key={field.id}
-            field={field}
-            registry={registry}
-            components={components}
-            state={state}
-            controlId={controlId(field)}
-            formDisabled={disabled}
-          />
-        ))}
+      {renderItems(definition.fields, 1, 1)}
       <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
         {submitLabel}
       </SubmitButton>
@@ -175,12 +232,13 @@ interface FieldSlotProps {
   state: FormState;
   controlId: string;
   formDisabled: boolean;
+  span: number;
 }
 
 /** Looks up the field's type and renders its `Edit` inside the wrapper. */
-function FieldSlot({ field, registry, components, state, controlId, formDisabled }: FieldSlotProps) {
+function FieldSlot({ field, registry, components, state, controlId, formDisabled, span }: FieldSlotProps) {
   const fieldType = registry.get(field.type);
-  if (!fieldType) return <components.UnknownField field={field} />;
+  if (!fieldType) return <components.UnknownField field={field} span={span} />;
 
   const error = state.visibleError(field.id);
   const descriptionId = `${controlId}-description`;
@@ -207,6 +265,7 @@ function FieldSlot({ field, registry, components, state, controlId, formDisabled
       invalid={invalid}
       required={required}
       disabled={disabled}
+      span={span}
     >
       <Edit
         field={field}

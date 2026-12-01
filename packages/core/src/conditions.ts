@@ -1,6 +1,7 @@
 import { deletePath, getPath } from './paths';
 import type { AnyFieldTypeCore, FieldRegistry } from './registry';
-import { formatIssuePath, type Condition, type DefinitionIssue, type FieldDef, type FormDef, type FormValues } from './schema';
+import { formatIssuePath, type Condition, type DefinitionIssue, type FormDef, type FormValues, type SectionDef } from './schema';
+import { formFields, formSections, locateFields, type FieldLocation, type SectionLocation } from './tree';
 
 /** Default emptiness check: null, undefined, '' and []. */
 export function isEmptyValue(value: unknown): boolean {
@@ -30,45 +31,61 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
+/** A node in the visibility graph: a field or a section, which live in separate ID namespaces. */
+type NodeKey = `field:${string}` | `section:${string}`;
+const fieldKey = (id: string): NodeKey => `field:${id}`;
+const sectionKey = (id: string): NodeKey => `section:${id}`;
+
 /**
- * Visibility for one set of values. A field is visible when it has no `showIf`
- * or its condition holds. Conditions read hidden fields as missing, so a chain
- * A → B → C hides C once A hides B. Results are memoized per field; a field in
- * a reference cycle is hidden (fail closed), which `checkDefinition` reports.
+ * Visibility for one set of values. A field or section is visible when its
+ * enclosing section is visible and its own `showIf` (if any) holds. Conditions
+ * read hidden fields as missing, so a chain A → B → C hides C once A hides B.
+ * Results are memoized; anything on a reference cycle is hidden (fail closed),
+ * which `checkDefinition` reports.
  */
 class Visibility {
-  private readonly fields = new Map<string, FieldDef>();
-  private readonly memo = new Map<string, boolean>();
-  /** Fields currently being evaluated, outermost first. */
-  private readonly path: string[] = [];
-  /** Fields found on a reference cycle; always hidden. */
-  private readonly cyclic = new Set<string>();
+  private readonly fields = new Map<string, FieldLocation>();
+  private readonly sections = new Map<string, SectionLocation>();
+  private readonly memo = new Map<NodeKey, boolean>();
+  /** Nodes currently being evaluated, outermost first. */
+  private readonly path: NodeKey[] = [];
+  /** Nodes found on a reference cycle; always hidden. */
+  private readonly cyclic = new Set<NodeKey>();
 
   constructor(
     def: FormDef,
     private readonly values: FormValues,
     private readonly registry: FieldRegistry,
   ) {
-    for (const field of def.fields) this.fields.set(field.id, field);
+    for (const location of locateFields(def)) this.fields.set(location.field.id, location);
+    for (const location of formSections(def)) this.sections.set(location.section.id, location);
   }
 
   isVisible(id: string): boolean {
-    const known = this.memo.get(id);
+    const location = this.fields.get(id);
+    return location ? this.node(fieldKey(id), location.field.showIf, location.sections.at(-1)) : false;
+  }
+
+  isSectionVisible(id: string): boolean {
+    const location = this.sections.get(id);
+    return location ? this.node(sectionKey(id), location.section.showIf, location.sections.at(-1)) : false;
+  }
+
+  private node(key: NodeKey, showIf: Condition | undefined, parent: SectionDef | undefined): boolean {
+    const known = this.memo.get(key);
     if (known !== undefined) return known;
-    const field = this.fields.get(id);
-    if (!field) return false;
-    if (!field.showIf) return true;
-    const onPath = this.path.indexOf(id);
+    if (!showIf && !parent) return true;
+    const onPath = this.path.indexOf(key);
     if (onPath !== -1) {
-      // Re-entered: every field from here to the top of the path is on the cycle.
+      // Re-entered: every node from here to the top of the path is on the cycle.
       for (const member of this.path.slice(onPath)) this.cyclic.add(member);
       return false;
     }
-    this.path.push(id);
-    const holds = this.evaluate(field.showIf);
+    this.path.push(key);
+    const holds = (parent === undefined || this.isSectionVisible(parent.id)) && (showIf === undefined || this.evaluate(showIf));
     this.path.pop();
-    const visible = holds && !this.cyclic.has(id);
-    this.memo.set(id, visible);
+    const visible = holds && !this.cyclic.has(key);
+    this.memo.set(key, visible);
     return visible;
   }
 
@@ -93,7 +110,7 @@ class Visibility {
     if (condition.lt !== undefined) return isFiniteNumber(value) && value < condition.lt;
     if (condition.lte !== undefined) return isFiniteNumber(value) && value <= condition.lte;
 
-    const fieldType = this.registry.get(this.fields.get(condition.field)?.type ?? '');
+    const fieldType = this.registry.get(this.fields.get(condition.field)?.field.type ?? '');
     const empty = isFieldEmpty(fieldType, value);
     if (condition.isEmpty) return empty;
     if (condition.isNotEmpty) return !empty;
@@ -109,10 +126,26 @@ export function evaluateCondition(condition: Condition, values: FormValues, def:
   return new Visibility(def, values, registry).evaluate(condition);
 }
 
-/** IDs of the fields whose `showIf` currently holds (all fields without one). */
+/**
+ * IDs of the visible fields: those whose enclosing sections are all visible
+ * and whose own `showIf` (if any) holds.
+ */
 export function getVisibleFieldIds(def: FormDef, values: FormValues, registry: FieldRegistry): ReadonlySet<string> {
   const visibility = new Visibility(def, values, registry);
-  return new Set(def.fields.filter((field) => visibility.isVisible(field.id)).map((field) => field.id));
+  return new Set(formFields(def).filter((field) => visibility.isVisible(field.id)).map((field) => field.id));
+}
+
+/**
+ * IDs of the visible sections. A visible section may still have no visible
+ * fields; renderers skip sections with nothing to show.
+ */
+export function getVisibleSectionIds(def: FormDef, values: FormValues, registry: FieldRegistry): ReadonlySet<string> {
+  const visibility = new Visibility(def, values, registry);
+  return new Set(
+    formSections(def)
+      .filter(({ section }) => visibility.isSectionVisible(section.id))
+      .map(({ section }) => section.id),
+  );
 }
 
 /**
@@ -121,7 +154,7 @@ export function getVisibleFieldIds(def: FormDef, values: FormValues, registry: F
  */
 export function getSubmittedValues(def: FormDef, values: FormValues, registry: FieldRegistry): FormValues {
   const visible = getVisibleFieldIds(def, values, registry);
-  return def.fields.reduce((result, field) => (visible.has(field.id) ? result : deletePath(result, field.id)), values);
+  return formFields(def).reduce((result, field) => (visible.has(field.id) ? result : deletePath(result, field.id)), values);
 }
 
 /** Built-in types whose values are never numbers, so `gt` / `gte` / `lt` / `lte` on them is a mistake. */
@@ -148,60 +181,87 @@ function collectReferences(condition: Condition, path: PropertyKey[], out: Condi
   }
 }
 
+/** A field or section as a node of the dependency graph. */
+interface GraphNode {
+  key: NodeKey;
+  label: string;
+  /** Where to report a problem: its `showIf` if it has one, else the item itself. */
+  reportPath: PropertyKey[];
+  /** Fields its condition reads, and its enclosing section. */
+  dependsOn: Set<NodeKey>;
+}
+
 /**
  * Problems with `showIf` conditions that the schema cannot see: references to
- * unknown fields, a field depending on itself, and reference cycles (errors);
- * numeric comparisons on built-in text, checkbox or select fields (warnings).
+ * unknown fields, a field depending on itself, and reference cycles, including
+ * through enclosing sections (errors); numeric comparisons on built-in text,
+ * checkbox or select fields (warnings).
  */
 export function checkConditions(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
-  const indexById = new Map(def.fields.map((field, index) => [field.id, index] as const));
-  const edges = new Map<string, Set<string>>();
+  const fieldsById = new Map(locateFields(def).map((location) => [location.field.id, location] as const));
+  const nodes = new Map<NodeKey, GraphNode>();
 
-  def.fields.forEach((field, index) => {
-    if (!field.showIf) return;
-    const references: ConditionReference[] = [];
-    collectReferences(field.showIf, ['fields', index, 'showIf'], references);
-    const targets = new Set<string>();
-    for (const reference of references) {
-      const target = def.fields[indexById.get(reference.field) ?? -1];
-      const at = formatIssuePath([...reference.path, 'field']);
-      if (!target) {
-        issues.push({ path: at, message: `Condition references unknown field "${reference.field}"`, severity: 'error' });
-        continue;
-      }
-      if (target.id === field.id) {
-        issues.push({ path: at, message: `Field "${field.id}" cannot depend on itself`, severity: 'error' });
-        continue;
-      }
-      targets.add(target.id);
-      if (reference.numericOperator && NON_NUMERIC_TYPES.has(target.type) && registry.has(target.type)) {
-        issues.push({
-          path: formatIssuePath([...reference.path, reference.numericOperator]),
-          message: `"${reference.numericOperator}" compares numbers, but "${target.id}" is a ${target.type} field`,
-          severity: 'warning',
-        });
+  const addNode = (
+    key: NodeKey,
+    label: string,
+    path: PropertyKey[],
+    showIf: Condition | undefined,
+    parent: SectionDef | undefined,
+    selfFieldId: string | undefined,
+  ) => {
+    const dependsOn = new Set<NodeKey>(parent ? [sectionKey(parent.id)] : []);
+    if (showIf) {
+      const references: ConditionReference[] = [];
+      collectReferences(showIf, [...path, 'showIf'], references);
+      for (const reference of references) {
+        const target = fieldsById.get(reference.field)?.field;
+        const at = formatIssuePath([...reference.path, 'field']);
+        if (!target) {
+          issues.push({ path: at, message: `Condition references unknown field "${reference.field}"`, severity: 'error' });
+          continue;
+        }
+        if (target.id === selfFieldId) {
+          issues.push({ path: at, message: `Field "${target.id}" cannot depend on itself`, severity: 'error' });
+          continue;
+        }
+        dependsOn.add(fieldKey(target.id));
+        if (reference.numericOperator && NON_NUMERIC_TYPES.has(target.type) && registry.has(target.type)) {
+          issues.push({
+            path: formatIssuePath([...reference.path, reference.numericOperator]),
+            message: `"${reference.numericOperator}" compares numbers, but "${target.id}" is a ${target.type} field`,
+            severity: 'warning',
+          });
+        }
       }
     }
-    edges.set(field.id, targets);
-  });
+    nodes.set(key, { key, label, reportPath: showIf ? [...path, 'showIf'] : path, dependsOn });
+  };
 
-  // Depth-first search for cycles; each field in a cycle is reported once.
-  const state = new Map<string, 'active' | 'done'>();
-  const reported = new Set<string>();
-  const stack: string[] = [];
-  const visit = (id: string): void => {
-    state.set(id, 'active');
-    stack.push(id);
-    for (const next of edges.get(id) ?? []) {
+  for (const { section, path, sections } of formSections(def)) {
+    addNode(sectionKey(section.id), `section "${section.id}"`, path, section.showIf, sections.at(-1), undefined);
+  }
+  for (const { field, path, sections } of fieldsById.values()) {
+    addNode(fieldKey(field.id), field.id, path, field.showIf, sections.at(-1), field.id);
+  }
+
+  // Depth-first search for cycles; each node on a cycle is reported once.
+  const state = new Map<NodeKey, 'active' | 'done'>();
+  const reported = new Set<NodeKey>();
+  const stack: NodeKey[] = [];
+  const visit = (key: NodeKey): void => {
+    state.set(key, 'active');
+    stack.push(key);
+    for (const next of nodes.get(key)?.dependsOn ?? []) {
       if (state.get(next) === 'active') {
         const cycle = [...stack.slice(stack.indexOf(next)), next];
+        const description = cycle.map((member) => nodes.get(member)!.label).join(' → ');
         for (const member of cycle.slice(0, -1)) {
           if (reported.has(member)) continue;
           reported.add(member);
           issues.push({
-            path: formatIssuePath(['fields', indexById.get(member)!, 'showIf']),
-            message: `Condition is part of a reference cycle: ${cycle.join(' → ')}`,
+            path: formatIssuePath(nodes.get(member)!.reportPath),
+            message: `Condition is part of a reference cycle: ${description}`,
             severity: 'error',
           });
         }
@@ -210,9 +270,9 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
       }
     }
     stack.pop();
-    state.set(id, 'done');
+    state.set(key, 'done');
   };
-  for (const id of edges.keys()) if (!state.has(id)) visit(id);
+  for (const key of nodes.keys()) if (!state.has(key)) visit(key);
 
   return issues;
 }

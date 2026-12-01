@@ -128,7 +128,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–5a: one JSON definition with conditional fields, and one values object, rendered as a form, a read-only view, plain text and markdown.</p>
+          <p>Stages 1–5: one JSON definition with sections, columns and conditional fields, and one values object, rendered as a form, a read-only view, plain text and markdown.</p>
         </div>
         <Segmented<Renderer>
           label="Renderer"

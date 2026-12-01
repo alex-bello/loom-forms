@@ -17,7 +17,9 @@ export {
   defineFieldType,
   type AnyFieldType,
   type DisplayFieldProps,
+  type DisplayListProps,
   type DisplayRootProps,
+  type DisplaySectionProps,
   type FieldDisplayProps,
   type FieldEditProps,
   type FieldType,
@@ -25,6 +27,7 @@ export {
   type FormComponents,
   type FormRootProps,
   type ReactFieldRegistry,
+  type SectionProps,
   type SubmitButtonProps,
   type UnknownFieldProps,
 } from './types';

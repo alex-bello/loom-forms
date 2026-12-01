@@ -1,6 +1,6 @@
 import type { FieldRegistry } from './registry';
 import type { FormDef, FormValues } from './schema';
-import { renderWith, type Formatter, type TextEntry } from './text';
+import { groupTextEntries, renderWith, type Formatter, type TextEntry } from './text';
 
 /**
  * Characters escaped wherever they appear: backslash itself; code (`);
@@ -70,8 +70,8 @@ function paragraphs(text: string): string[][] {
  * indented two spaces so it stays inside the list item, with a hard break
  * (`\`) at the end of each line and blank lines between paragraphs.
  */
-function formatEntry({ label, text }: TextEntry): string {
-  const head = `- **${escapeInline(label)}:**`;
+function formatEntry({ label, text }: TextEntry, marker: '-' | '*'): string {
+  const head = `${marker} **${escapeInline(label)}:**`;
   const blocks = paragraphs(text);
   if (blocks.length === 0) return head;
   if (blocks.length === 1 && blocks[0]!.length === 1) return `${head} ${blocks[0]![0]}`;
@@ -84,7 +84,12 @@ export interface MarkdownOptions {
   title?: boolean;
 }
 
-/** Markdown: a bulleted list with one item per answered field. Every label and value is escaped. */
+/**
+ * Markdown: a bulleted list with one item per answered field. Titled sections
+ * become headings (`###` for top-level sections, one level deeper per nesting,
+ * at most `######`), each followed by its own list. Every label, value and
+ * title is escaped.
+ */
 export function markdownFormatter(options: MarkdownOptions = {}): Formatter {
   return {
     format(entries, definition) {
@@ -95,7 +100,17 @@ export function markdownFormatter(options: MarkdownOptions = {}): Formatter {
           blocks.push(...paragraphs(definition.description).map((lines) => lines.join('\\\n')));
         }
       }
-      if (entries.length > 0) blocks.push(entries.map(formatEntry).join('\n'));
+      // Two lists separated only by a blank line would merge into one, so a
+      // group without a heading of its own switches the bullet character,
+      // which CommonMark treats as the start of a new list.
+      let marker: '-' | '*' = '*';
+      groupTextEntries(entries).forEach(({ headings, entries: group }, index) => {
+        for (const { section, level } of headings) {
+          blocks.push(`${'#'.repeat(Math.min(2 + level, 6))} ${escapeInline(section.title!)}`);
+        }
+        marker = headings.length > 0 || index === 0 ? '-' : marker === '-' ? '*' : '-';
+        blocks.push(group.map((entry) => formatEntry(entry, marker)).join('\n'));
+      });
       return blocks.join('\n\n');
     },
   };

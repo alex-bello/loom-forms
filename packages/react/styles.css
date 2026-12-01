@@ -67,3 +67,35 @@
 /* pre-wrap keeps the line breaks of multi-line answers. */
 .lf-display-value { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lf-display-field[data-empty] .lf-display-value { color: var(--lf-muted); }
+
+/*
+ * Sections. The body is a grid of --lf-columns columns (set per section);
+ * fields span --lf-span of them. Nested sections take a full row. Narrow
+ * sections (a phone, a sidebar) collapse to a single column.
+ */
+.lf-section {
+  container-type: inline-size;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lf-section-title { padding: 0; font-weight: 600; font-size: 1rem; }
+.lf-section-description { margin: 0; font-size: 0.85rem; color: var(--lf-muted); }
+.lf-section-body {
+  display: grid;
+  gap: var(--lf-gap);
+  grid-template-columns: repeat(var(--lf-columns, 1), minmax(0, 1fr));
+}
+.lf-section-body > * { grid-column: span var(--lf-span, 1); }
+.lf-section-body > .lf-section { grid-column: 1 / -1; }
+@container (max-width: 30rem) {
+  .lf-section-body { grid-template-columns: minmax(0, 1fr); }
+  .lf-section-body > * { grid-column: auto; }
+}
+
+/* Sections in the read-only view */
+.lf-display-section { display: grid; gap: 0.5rem; }
+.lf-display-section .lf-section-title { margin: 0; }
