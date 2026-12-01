@@ -17,6 +17,8 @@ import { useId, useMemo, type FormEvent, type ReactNode } from 'react';
 import { defaultComponents } from './components';
 import { useLoomFormsContext } from './context';
 import { defaultRegistry } from './fields/builtins';
+import type { MessageOverrides } from '@loom-forms/core';
+import { FormMessagesProvider, useResolvedMessages, type FormMessages } from './messages';
 import type { FormComponents, ReactFieldRegistry } from './types';
 import { useFormState, type FormState } from './useFormState';
 
@@ -27,6 +29,12 @@ interface CommonFormProps {
   registry?: ReactFieldRegistry;
   /** Layout overrides, merged over the provider's and the defaults. */
   components?: Partial<FormComponents>;
+  /**
+   * Message overrides for this form, merged over the provider's and the
+   * English defaults (see `FormMessages`). Keep the object stable (a constant
+   * or `useMemo`) so validation isn't recomputed on every render.
+   */
+  messages?: MessageOverrides<FormMessages>;
 }
 
 /** An editable form. `mode` defaults to `"edit"`. */
@@ -44,6 +52,7 @@ export interface EditFormProps extends CommonFormProps {
    * fields only (see `getSubmittedValues`). May return a promise.
    */
   onSubmit?(values: FormValues): void | Promise<void>;
+  /** The submit button's label; defaults to `messages.submit` ("Submit"). */
   submitLabel?: string;
   /** Disables every field and the submit button. */
   disabled?: boolean;
@@ -56,7 +65,7 @@ export interface DisplayFormProps extends CommonFormProps {
   mode: 'display';
   /** The values to show, exactly as given: defaults are not filled in, and a missing value is empty. */
   values: FormValues;
-  /** Shown for unanswered fields. Defaults to "—". */
+  /** Shown for unanswered fields. Defaults to `messages.emptyValue` ("—"). */
   emptyText?: ReactNode;
   initialValues?: never;
   onChange?: never;
@@ -90,17 +99,18 @@ function useFormConfig(registryProp: ReactFieldRegistry | undefined, componentsP
   return { registry, components };
 }
 
-function DisplayForm({ definition, values, emptyText = '—', registry: registryProp, components: componentsProp }: DisplayFormProps) {
+function DisplayForm({ definition, values, emptyText, registry: registryProp, components: componentsProp, messages: ownMessages }: DisplayFormProps) {
   const { registry, components } = useFormConfig(registryProp, componentsProp);
+  const messages = useResolvedMessages(ownMessages);
   const { DisplayRoot, DisplayList, DisplayField, DisplaySection } = components;
   // Hidden fields have no entry, so they and sections without entries are skipped.
-  const entries = new Map(getTextEntries(definition, values, registry).map((entry) => [entry.field.id, entry]));
+  const entries = new Map(getTextEntries(definition, values, registry, { messages }).map((entry) => [entry.field.id, entry]));
 
   const renderField = ({ field, label, text, empty }: TextEntry) => {
     const fieldType = registry.get(field.type);
     let content: ReactNode = text;
     if (empty) {
-      content = emptyText;
+      content = emptyText ?? messages.emptyValue;
     } else if (fieldType?.Display) {
       content = <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, field.id)} />;
     }
@@ -137,7 +147,11 @@ function DisplayForm({ definition, values, emptyText = '—', registry: registry
     return out;
   };
 
-  return <DisplayRoot definition={definition}>{renderItems(definition.fields, 1)}</DisplayRoot>;
+  return (
+    <FormMessagesProvider messages={messages}>
+      <DisplayRoot definition={definition}>{renderItems(definition.fields, 1)}</DisplayRoot>
+    </FormMessagesProvider>
+  );
 }
 
 function EditForm({
@@ -147,11 +161,13 @@ function EditForm({
   components: componentsProp,
   onChange,
   onSubmit,
-  submitLabel = 'Submit',
+  submitLabel,
   disabled = false,
+  messages: ownMessages,
 }: EditFormProps) {
   const { registry, components } = useFormConfig(registryProp, componentsProp);
-  const state = useFormState(definition, registry, initialValues, onChange);
+  const messages = useResolvedMessages(ownMessages);
+  const state = useFormState(definition, registry, initialValues, onChange, messages);
   // Hidden fields and sections are not rendered; field values stay in state (D15).
   const visible = useMemo(() => getVisibleFieldIds(definition, state.values, registry), [definition, state.values, registry]);
   const visibleSections = useMemo(
@@ -216,12 +232,14 @@ function EditForm({
 
   const { Root, SubmitButton } = components;
   return (
-    <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
-      {renderItems(definition.fields, 1, 1)}
-      <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
-        {submitLabel}
-      </SubmitButton>
-    </Root>
+    <FormMessagesProvider messages={messages}>
+      <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
+        {renderItems(definition.fields, 1, 1)}
+        <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
+          {submitLabel ?? messages.submit}
+        </SubmitButton>
+      </Root>
+    </FormMessagesProvider>
   );
 }
 

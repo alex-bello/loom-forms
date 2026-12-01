@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defaultCoreMessages } from './messages';
 import { createRegistry, type FieldTypeCore } from './registry';
 import type { FieldDef } from './schema';
 
@@ -65,9 +66,10 @@ export const numberFieldType: FieldTypeCore<number | null> = {
   label: 'Number',
   emptyValue: null,
   propsSchema: z.strictObject({ step: z.number().positive().optional() }),
-  // Locale-neutral on purpose: locale formatting arrives with i18n.
+  // Locale-neutral on purpose; replace `toText` for locale formatting.
   toText: valueToText,
-  validate: (value) => (typeof value === 'number' && Number.isFinite(value) ? undefined : 'Must be a number'),
+  validate: (value, field, context) =>
+    typeof value === 'number' && Number.isFinite(value) ? undefined : (context?.messages ?? defaultCoreMessages).notANumber(field),
 };
 
 export const checkboxFieldType: FieldTypeCore<boolean> = {
@@ -77,7 +79,10 @@ export const checkboxFieldType: FieldTypeCore<boolean> = {
   // A required checkbox (e.g. "I accept the terms") must be checked.
   isEmpty: (value) => value !== true,
   // `false` is an answer ("No"); a missing value is not, so it stays empty.
-  toText: (value) => (value === true ? 'Yes' : value === false ? 'No' : valueToText(value)),
+  toText: (value, _field, context) => {
+    const messages = context?.messages ?? defaultCoreMessages;
+    return value === true ? messages.yes : value === false ? messages.no : valueToText(value);
+  },
 };
 
 export const selectFieldType: FieldTypeCore<string | null> = {
@@ -91,8 +96,10 @@ export const selectFieldType: FieldTypeCore<string | null> = {
   // The option's label; a value no longer in the options shows as-is.
   toText: (value, field: FieldDef) =>
     getSelectOptions(field.props).find((option) => option.value === value)?.label ?? valueToText(value),
-  validate: (value, field) =>
-    getSelectOptions(field.props).some((option) => option.value === value) ? undefined : 'Choose one of the listed options',
+  validate: (value, field, context) =>
+    getSelectOptions(field.props).some((option) => option.value === value)
+      ? undefined
+      : (context?.messages ?? defaultCoreMessages).invalidOption(field),
 };
 
 /** The built-in field types, without any UI. */

@@ -25,13 +25,86 @@ export type ParentId = string | null;
 
 export type BuilderErrorCode = 'unknown-item' | 'not-a-section' | 'into-itself' | 'too-deep' | 'invalid-id' | 'duplicate-id';
 
+/**
+ * Why the model refused an edit or a drop, with the details a message needs.
+ * The builder turns it into text through its message catalog
+ * (`BuilderMessages.problem`); `describeProblem` gives the English text.
+ */
+export type BuilderProblem =
+  | { kind: 'no-item'; id: string }
+  | { kind: 'no-section'; id: string }
+  | { kind: 'not-a-section'; id: string }
+  /** Moving a section into itself. */
+  | { kind: 'into-itself' }
+  /** Moving a section into a section inside it. */
+  | { kind: 'into-descendant' }
+  /** Dropping a section onto itself or anything inside it. */
+  | { kind: 'into-own-tree' }
+  | { kind: 'too-deep'; max: number }
+  | { kind: 'duplicate-id'; id: string }
+  | { kind: 'id-format'; id: string }
+  | { kind: 'id-reserved'; id: string }
+  | { kind: 'form-needs-id' }
+  | { kind: 'nowhere' };
+
+const PROBLEM_CODES: Record<BuilderProblem['kind'], BuilderErrorCode> = {
+  'no-item': 'unknown-item',
+  'no-section': 'unknown-item',
+  nowhere: 'unknown-item',
+  'not-a-section': 'not-a-section',
+  'into-itself': 'into-itself',
+  'into-descendant': 'into-itself',
+  'into-own-tree': 'into-itself',
+  'too-deep': 'too-deep',
+  'duplicate-id': 'duplicate-id',
+  'id-format': 'invalid-id',
+  'id-reserved': 'invalid-id',
+  'form-needs-id': 'invalid-id',
+};
+
+/** The coarse code for a problem, as `BuilderError.code` and drop refusals report it. */
+export const problemCode = (problem: BuilderProblem): BuilderErrorCode => PROBLEM_CODES[problem.kind];
+
+/** The English text for a problem, as used by `BuilderError.message` and drop refusals' `reason`. */
+export function describeProblem(problem: BuilderProblem): string {
+  switch (problem.kind) {
+    case 'no-item':
+      return `No item "${problem.id}"`;
+    case 'no-section':
+      return `No section "${problem.id}"`;
+    case 'not-a-section':
+      return `"${problem.id}" is a field, not a section`;
+    case 'into-itself':
+      return 'A section cannot be moved into itself';
+    case 'into-descendant':
+      return 'A section cannot be moved into a section inside it';
+    case 'into-own-tree':
+      return 'A section cannot go inside itself or a section inside it';
+    case 'too-deep':
+      return `Sections may nest at most ${problem.max} levels deep`;
+    case 'duplicate-id':
+      return `The id "${problem.id}" is already used`;
+    case 'id-format':
+      return 'Use letters, digits and underscores, optionally dot-separated (e.g. "address.city")';
+    case 'id-reserved':
+      return 'The segments "__proto__", "prototype" and "constructor" are not allowed';
+    case 'form-needs-id':
+      return 'A form needs an id';
+    case 'nowhere':
+      return 'There is nowhere to drop it here';
+  }
+}
+
 /** An edit the model refuses; the definition is left unchanged. */
 export class BuilderError extends Error {
   readonly code: BuilderErrorCode;
-  constructor(code: BuilderErrorCode, message: string) {
-    super(message);
+  /** What went wrong, for translated messages. */
+  readonly problem: BuilderProblem;
+  constructor(problem: BuilderProblem) {
+    super(describeProblem(problem));
     this.name = 'BuilderError';
-    this.code = code;
+    this.code = problemCode(problem);
+    this.problem = problem;
   }
 }
 
@@ -91,8 +164,8 @@ export function sectionHeight(item: FormItem): number {
 function childrenOf(def: FormDef, parent: ParentId): FormItem[] {
   if (parent === null) return def.fields;
   const location = findItem(def, parent);
-  if (!location) throw new BuilderError('unknown-item', `No section "${parent}"`);
-  if (!isSection(location.item)) throw new BuilderError('not-a-section', `"${parent}" is a field, not a section`);
+  if (!location) throw new BuilderError({ kind: 'no-section', id: parent });
+  if (!isSection(location.item)) throw new BuilderError({ kind: 'not-a-section', id: parent });
   return location.item.fields;
 }
 
@@ -102,19 +175,23 @@ function parentDepth(def: FormDef, parent: ParentId): number {
 
 function requireItem(def: FormDef, id: string): ItemLocation {
   const location = findItem(def, id);
-  if (!location) throw new BuilderError('unknown-item', `No item "${id}"`);
+  if (!location) throw new BuilderError({ kind: 'no-item', id });
   return location;
 }
 
 const clampIndex = (index: number, length: number) => Math.max(0, Math.min(Number.isFinite(index) ? Math.trunc(index) : length, length));
 
 /** Why `id` cannot be used, or `undefined` if it is a well-formed ID. */
-export function idProblem(id: string): string | undefined {
-  if (!FIELD_ID_PATTERN.test(id)) return 'Use letters, digits and underscores, optionally dot-separated (e.g. "address.city")';
-  if (id.split('.').some((segment) => FORBIDDEN_PATH_SEGMENTS.has(segment))) {
-    return 'The segments "__proto__", "prototype" and "constructor" are not allowed';
-  }
+export function idProblemOf(id: string): BuilderProblem | undefined {
+  if (!FIELD_ID_PATTERN.test(id)) return { kind: 'id-format', id };
+  if (id.split('.').some((segment) => FORBIDDEN_PATH_SEGMENTS.has(segment))) return { kind: 'id-reserved', id };
   return undefined;
+}
+
+/** Why `id` cannot be used, in English, or `undefined` if it is a well-formed ID. */
+export function idProblem(id: string): string | undefined {
+  const problem = idProblemOf(id);
+  return problem && describeProblem(problem);
 }
 
 /** Whether `id` would clash with an existing ID, including nesting under or over a field ("a" and "a.b"). */
@@ -139,11 +216,11 @@ export function insertItem(def: FormDef, item: FormItem, parent: ParentId, index
   const next = clone(def);
   const siblings = childrenOf(next, parent);
   if (parentDepth(next, parent) + sectionHeight(item) > MAX_SECTION_DEPTH) {
-    throw new BuilderError('too-deep', `Sections may nest at most ${MAX_SECTION_DEPTH} levels deep`);
+    throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
   }
   const taken = itemIds(next);
   for (const { item: inner } of [{ item }, ...listItems(isSection(item) ? item : { fields: [] })]) {
-    if (clashes(inner.id, taken)) throw new BuilderError('duplicate-id', `The id "${inner.id}" is already used`);
+    if (clashes(inner.id, taken)) throw new BuilderError({ kind: 'duplicate-id', id: inner.id });
     taken.add(inner.id);
   }
   siblings.splice(clampIndex(index, siblings.length), 0, clone(item));
@@ -158,15 +235,13 @@ export function moveItem(def: FormDef, id: string, parent: ParentId, index: numb
   const next = clone(def);
   const location = requireItem(next, id);
   if (parent !== null) {
-    if (parent === id) throw new BuilderError('into-itself', 'A section cannot be moved into itself');
-    if (isSection(location.item) && findItem(location.item, parent)) {
-      throw new BuilderError('into-itself', 'A section cannot be moved into a section inside it');
-    }
+    if (parent === id) throw new BuilderError({ kind: 'into-itself' });
+    if (isSection(location.item) && findItem(location.item, parent)) throw new BuilderError({ kind: 'into-descendant' });
   }
   const target = childrenOf(next, parent);
   const depthAfterRemoval = parentDepth(next, parent);
   if (depthAfterRemoval + sectionHeight(location.item) > MAX_SECTION_DEPTH) {
-    throw new BuilderError('too-deep', `Sections may nest at most ${MAX_SECTION_DEPTH} levels deep`);
+    throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
   }
   const source = childrenOf(next, location.parent);
   const [moved] = source.splice(location.index, 1);
@@ -230,7 +305,7 @@ export function updateItem(def: FormDef, id: string, patch: FieldPatch | Section
 export function updateForm(def: FormDef, patch: FormPatch): FormDef {
   const next: Record<string, unknown> = clone(def);
   for (const [key, value] of Object.entries(patch)) {
-    if (key === 'id' && (typeof value !== 'string' || value === '')) throw new BuilderError('invalid-id', 'A form needs an id');
+    if (key === 'id' && (typeof value !== 'string' || value === '')) throw new BuilderError({ kind: 'form-needs-id' });
     if (value === undefined) delete next[key];
     else next[key] = value;
   }
@@ -254,11 +329,11 @@ function renameInCondition(condition: Condition, from: string, to: string): Cond
 export function renameItem(def: FormDef, id: string, newId: string): FormDef {
   const location = requireItem(def, id);
   if (newId === id) return clone(def);
-  const problem = idProblem(newId);
-  if (problem) throw new BuilderError('invalid-id', problem);
+  const problem = idProblemOf(newId);
+  if (problem) throw new BuilderError(problem);
   const others = itemIds(def);
   others.delete(id);
-  if (clashes(newId, others)) throw new BuilderError('duplicate-id', `The id "${newId}" is already used`);
+  if (clashes(newId, others)) throw new BuilderError({ kind: 'duplicate-id', id: newId });
 
   const next = clone(def);
   const renamed = findItem(next, id)!;
@@ -276,6 +351,8 @@ export function renameItem(def: FormDef, id: string, newId: string): FormDef {
 export interface CreateFieldOptions {
   /** Props a new field starts with, e.g. one option for a select. */
   initialProps?: Record<string, unknown>;
+  /** The new field's label; defaults to the type's label. */
+  label?: string;
 }
 
 /** A new field of `type` with an unused ID and the type's label. */
@@ -289,12 +366,12 @@ export function createField(
   return {
     id: uniqueId(def, type),
     type,
-    label: fieldType?.label ?? type,
+    label: options.label ?? fieldType?.label ?? type,
     ...(options.initialProps ? { props: clone(options.initialProps) } : {}),
   };
 }
 
-/** A new, empty section with an unused ID. */
-export function createSection(def: Pick<FormDef, 'fields'>): SectionDef {
-  return { kind: 'section', id: uniqueId(def, 'section'), title: 'Section', fields: [] };
+/** A new, empty section with an unused ID, titled `title`. */
+export function createSection(def: Pick<FormDef, 'fields'>, title = 'Section'): SectionDef {
+  return { kind: 'section', id: uniqueId(def, 'section'), title, fields: [] };
 }

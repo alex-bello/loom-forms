@@ -1,6 +1,6 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract) and **Stage 8** (custom field types: registration checks and a recipe).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract) **Stage 8** (custom field types: registration checks and a recipe) and the first part of **Stage 9** (translatable built-in text, and light, dark, high-contrast and right-to-left styles).
 
 ## Packages
 
@@ -318,3 +318,32 @@ There are two override points, and both can be set once with `<LoomFormsProvider
 ```
 
 `Edit` components receive `id`, `name`, `invalid`, `required`, `disabled` and `describedBy`. Put `id` on the focusable element, because the form focuses it when submit fails. Libraries that link labels and errors themselves (like Base UI's `Field`) can ignore `describedBy`. See [apps/playground/src/adapters/baseui.tsx](apps/playground/src/adapters/baseui.tsx) for a complete Base UI adapter.
+
+## Translations and theming
+
+**Every built-in string is replaceable.** Each package has a typed message catalog with English defaults, and you pass only the entries you want to change:
+
+```tsx
+<LoomFormsProvider messages={{ required: () => 'Pflichtfeld', submit: 'Absenden', yes: 'Ja', no: 'Nein' }}>
+  <Form definition={def} />
+</LoomFormsProvider>;
+
+renderText(def, values, registry, { messages: { yes: 'Ja', no: 'Nein' } });
+<FormBuilder definition={def} onChange={setDef} messages={{ undo: 'Rückgängig', redo: 'Wiederholen' }} />;
+```
+
+- **`CoreMessages`:** validation messages and the words in text output.
+- **`FormMessages`:** core's, plus the submit label, empty value and placeholders.
+- **`BuilderMessages`:** every label, hint and screen-reader announcement in the builder.
+- **Custom types** read their own keys from `context.messages` in `toText` and `validate`, or from `useFormMessages()` in components.
+
+See **[docs/i18n.md](docs/i18n.md)** for the catalogs, a complete German example, and what stays untranslated (the author's content and diagnostics).
+
+**The optional stylesheets:**
+- **Light and dark:** they follow the page's `color-scheme`, so a page with `color-scheme: light dark` gets dark forms when the system is dark, and `data-lf-theme="light"` or `"dark"` on any ancestor forces one.
+- **Forced colors:** every state stays visible in high-contrast modes.
+- **Reduced motion** is respected.
+- **Right to left:** layouts mirror under `dir="rtl"`.
+
+**[docs/theming.md](docs/theming.md)** lists every custom property, class name and data attribute. The playground has switches for the theme, text direction and a pseudo-locale that marks every built-in string as `⟦…⟧`.
+

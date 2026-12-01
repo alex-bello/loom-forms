@@ -7,6 +7,7 @@ import {
   textFieldType,
 } from '@loom-forms/core';
 import { useState } from 'react';
+import { useFormMessages } from '../messages';
 import { createFieldRegistry } from '../registry';
 import { defineFieldType, type AnyFieldType, type FieldEditProps } from '../types';
 
@@ -101,6 +102,7 @@ function CheckboxEdit(p: FieldEditProps<boolean>) {
 
 function SelectEdit(p: FieldEditProps<string | null>) {
   const options = getSelectOptions(p.props);
+  const messages = useFormMessages();
   return (
     <select
       {...controlAttributes(p)}
@@ -108,7 +110,7 @@ function SelectEdit(p: FieldEditProps<string | null>) {
       value={p.value ?? ''}
       onChange={(event) => p.onChange(event.target.value === '' ? null : event.target.value)}
     >
-      <option value="">{p.field.placeholder ?? 'Select…'}</option>
+      <option value="">{p.field.placeholder ?? messages.selectPlaceholder}</option>
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}

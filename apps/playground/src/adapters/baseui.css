@@ -1,17 +1,20 @@
-/* shadcn-style tokens for the Base UI adapter demo. */
-.renderer-baseui {
-  --bui-border: #e4e4e7;
-  --bui-input: #d4d4d8;
-  --bui-ring: rgb(24 24 27 / 0.18);
-  --bui-primary: #18181b;
-  --bui-primary-fg: #fafafa;
-  --bui-muted: #f4f4f5;
-  --bui-muted-fg: #71717a;
-  --bui-destructive: #dc2626;
+/* shadcn-style tokens for the Base UI adapter demo; on :root so the builder's panel forms get them too. */
+:root {
+  --bui-border: light-dark(#e4e4e7, #3f3f46);
+  --bui-input: light-dark(#d4d4d8, #52525b);
+  --bui-ring: light-dark(rgb(24 24 27 / 0.18), rgb(244 244 245 / 0.25));
+  --bui-primary: light-dark(#18181b, #fafafa);
+  --bui-primary-fg: light-dark(#fafafa, #18181b);
+  --bui-muted: light-dark(#f4f4f5, #27272a);
+  --bui-muted-fg: light-dark(#71717a, #a1a1aa);
+  --bui-destructive: light-dark(#dc2626, #f87171);
+  --bui-fg: light-dark(#09090b, #fafafa);
+  --bui-bg: light-dark(#ffffff, #18181b);
+  --bui-hover: light-dark(#27272a, #e4e4e7);
   --bui-radius: 8px;
 }
 .bui-field { display: grid; gap: 6px; }
-.bui-label { font-size: 0.875rem; font-weight: 500; color: #09090b; }
+.bui-label { font-size: 0.875rem; font-weight: 500; color: var(--bui-fg); }
 .bui-label-inline { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .bui-required { color: var(--bui-destructive); margin-inline-start: 2px; }
 .bui-description { margin: 0; font-size: 0.8125rem; color: var(--bui-muted-fg); }
@@ -24,14 +27,14 @@
   font: inherit;
   font-size: 0.875rem;
   color: inherit;
-  background: #fff;
+  background: var(--bui-bg);
   border: 1px solid var(--bui-input);
   border-radius: var(--bui-radius);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   transition: box-shadow 120ms, border-color 120ms;
 }
 .bui-input::placeholder { color: var(--bui-muted-fg); }
-.bui-input:focus-visible { outline: none; border-color: #a1a1aa; box-shadow: 0 0 0 3px var(--bui-ring); }
+.bui-input:focus-visible { outline: none; border-color: var(--bui-muted-fg); box-shadow: 0 0 0 3px var(--bui-ring); }
 .bui-input[data-invalid] { border-color: var(--bui-destructive); }
 .bui-input[data-invalid]:focus-visible { box-shadow: 0 0 0 3px rgb(220 38 38 / 0.2); }
 .bui-textarea { min-height: 88px; resize: vertical; }
@@ -45,8 +48,8 @@
   background: var(--bui-muted);
   cursor: pointer;
 }
-.bui-number-button:first-child { border-radius: var(--bui-radius) 0 0 var(--bui-radius); border-right: 0; }
-.bui-number-button:last-child { border-radius: 0 var(--bui-radius) var(--bui-radius) 0; border-left: 0; }
+.bui-number-button:first-child { border-start-start-radius: var(--bui-radius); border-end-start-radius: var(--bui-radius); border-inline-end: 0; }
+.bui-number-button:last-child { border-start-end-radius: var(--bui-radius); border-end-end-radius: var(--bui-radius); border-inline-start: 0; }
 
 .bui-checkbox {
   display: inline-flex;
@@ -57,7 +60,7 @@
   flex: none;
   border: 1px solid var(--bui-input);
   border-radius: 4px;
-  background: #fff;
+  background: var(--bui-bg);
 }
 .bui-checkbox[data-checked] { background: var(--bui-primary); border-color: var(--bui-primary); color: var(--bui-primary-fg); }
 .bui-checkbox[data-invalid] { border-color: var(--bui-destructive); }
@@ -71,7 +74,7 @@
 .bui-select-popup {
   min-width: var(--anchor-width);
   padding: 4px;
-  background: #fff;
+  background: var(--bui-bg);
   border: 1px solid var(--bui-border);
   border-radius: var(--bui-radius);
   box-shadow: 0 10px 24px -6px rgb(0 0 0 / 0.16);
@@ -105,7 +108,7 @@
   border-radius: var(--bui-radius);
   cursor: pointer;
 }
-.bui-button:hover { background: #27272a; }
+.bui-button:hover { background: var(--bui-hover); }
 .bui-button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--bui-ring); }
 .bui-button[data-disabled] { opacity: 0.6; cursor: not-allowed; }
 
@@ -119,10 +122,10 @@
   padding: 14px 16px 16px;
   border: 1px solid var(--bui-border);
   border-radius: calc(var(--bui-radius) + 2px);
-  background: #fff;
+  background: var(--bui-bg);
 }
 .bui-section-plain { padding: 0; border: 0; background: none; }
-.bui-section-title { font-size: 0.9375rem; font-weight: 600; color: #09090b; }
+.bui-section-title { font-size: 0.9375rem; font-weight: 600; color: var(--bui-fg); }
 .bui-section-description { margin: -6px 0 0; font-size: 0.8125rem; color: var(--bui-muted-fg); }
 .bui-section-body { display: grid; gap: 16px; grid-template-columns: repeat(var(--bui-columns, 1), minmax(0, 1fr)); }
 .bui-section-body > * { grid-column: span var(--bui-span, 1); }

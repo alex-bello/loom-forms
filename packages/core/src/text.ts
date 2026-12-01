@@ -1,9 +1,16 @@
 import { coreRegistry, valueToText } from './builtins';
 import { getVisibleFieldIds } from './conditions';
 import { getPath } from './paths';
+import { fieldTypeContext, type CoreMessages, type MessageOverrides } from './messages';
 import type { FieldRegistry } from './registry';
 import type { FieldDef, FormDef, FormValues, SectionDef } from './schema';
 import { locateFields } from './tree';
+
+/** Options shared by the text outputs. */
+export interface TextOptions {
+  /** Overrides of the core catalog, for words the built-ins write (such as "Yes"). */
+  messages?: MessageOverrides<CoreMessages>;
+}
 
 /** One field of a definition, rendered as text. */
 export interface TextEntry {
@@ -31,14 +38,16 @@ export function getTextEntries(
   def: FormDef,
   values: FormValues,
   registry: FieldRegistry = coreRegistry,
+  options: TextOptions = {},
 ): TextEntry[] {
   const visible = getVisibleFieldIds(def, values, registry);
+  const context = fieldTypeContext(options.messages);
   return locateFields(def)
     .filter(({ field }) => visible.has(field.id))
     .map(({ field, sections }) => {
       const value = getPath(values, field.id);
       const fieldType = registry.get(field.type);
-      const text = fieldType ? fieldType.toText(value, field) : valueToText(value);
+      const text = fieldType ? fieldType.toText(value, field, context) : valueToText(value);
       return { field, label: field.label ?? field.id, text, empty: text === '', sections };
     });
 }
@@ -97,8 +106,9 @@ export function renderWith(
   def: FormDef,
   values: FormValues,
   registry: FieldRegistry = coreRegistry,
+  options: TextOptions = {},
 ): string {
-  const answered = getTextEntries(def, values, registry).filter((entry) => !entry.empty);
+  const answered = getTextEntries(def, values, registry, options).filter((entry) => !entry.empty);
   return formatter.format(answered, def);
 }
 
@@ -127,6 +137,6 @@ export const textFormatter: Formatter = {
  * servers, emails and PDF input. Empty fields are left out and the form title
  * is not included. See `textFormatter` for the layout.
  */
-export function renderText(def: FormDef, values: FormValues, registry: FieldRegistry = coreRegistry): string {
-  return renderWith(textFormatter, def, values, registry);
+export function renderText(def: FormDef, values: FormValues, registry: FieldRegistry = coreRegistry, options: TextOptions = {}): string {
+  return renderWith(textFormatter, def, values, registry, options);
 }

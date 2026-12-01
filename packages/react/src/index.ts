@@ -3,6 +3,7 @@ export * from '@loom-forms/core';
 
 export { Form, type DisplayFormProps, type EditFormProps, type FormProps } from './Form';
 export { LoomFormsProvider, useLoomFormsContext, type LoomFormsProviderProps } from './context';
+export { defaultFormMessages, useFormMessages, type FormMessages } from './messages';
 export { defaultComponents } from './components';
 export { createFieldRegistry } from './registry';
 export {

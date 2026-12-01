@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type Pointer
 import type { DragData, DragState, DropData } from './dnd';
 import type { ItemIssue } from './issues';
 import { findItem, listItems, sectionHeight, type ParentId } from './model';
+import { useBuilderMessages, type BuilderMessages } from './messages';
 import { itemName, parentName } from './names';
 
 export type CanvasAction =
@@ -27,14 +28,17 @@ export interface CanvasProps {
   dropStatus?: { text: string; refused: boolean };
 }
 
-type OutlineContext = Pick<CanvasProps, 'definition' | 'registry' | 'selectedId' | 'issues' | 'onSelect' | 'onAction' | 'drag'> & { moveLabel: string };
+type OutlineContext = Pick<CanvasProps, 'definition' | 'registry' | 'selectedId' | 'issues' | 'onSelect' | 'onAction' | 'drag'> & {
+  moveLabel: string;
+  messages: BuilderMessages;
+};
 
 /** Sections (and the root) an item can be moved into: not itself, not inside itself, not too deep. */
-function moveTargets(definition: FormDef, id: string): Array<{ parent: ParentId; label: string }> {
+function moveTargets(definition: FormDef, id: string, topLevel: string): Array<{ parent: ParentId; label: string }> {
   const location = findItem(definition, id)!;
   const height = sectionHeight(location.item);
   const inside = isSection(location.item) ? new Set(listItems(location.item).map(({ item }) => item.id)) : new Set<string>();
-  const targets: Array<{ parent: ParentId; label: string }> = [{ parent: null, label: 'Form (top level)' }];
+  const targets: Array<{ parent: ParentId; label: string }> = [{ parent: null, label: topLevel }];
   for (const { item, depth } of listItems(definition)) {
     if (!isSection(item) || item.id === id || inside.has(item.id)) continue;
     if (depth + 1 + height > MAX_SECTION_DEPTH) continue;
@@ -72,23 +76,27 @@ function OutlineList({ items, parent, ctx }: { items: readonly FormItem[]; paren
       {items.map((item, index) => (
         <OutlineItem key={item.id} item={item} parent={parent} index={index} count={items.length} ctx={ctx} />
       ))}
-      <EndZone as="li" parent={parent} label={`End of ${parentName(ctx.definition, parent)}`} ctx={ctx} />
+      <EndZone as="li" parent={parent} label={ctx.messages.endOf(parentName(ctx.definition, parent, ctx.messages))} ctx={ctx} />
     </ol>
   );
 }
 
 function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; parent: ParentId; index: number; count: number; ctx: OutlineContext }) {
-  const { definition, registry, selectedId, issues, onSelect, onAction, moveLabel } = ctx;
+  const { definition, registry, selectedId, issues, onSelect, onAction, moveLabel, messages } = ctx;
   const selected = item.id === selectedId;
   const itemIssues = issues.get(item.id) ?? [];
   const errors = itemIssues.filter((issue) => issue.severity === 'error').length;
   const fieldType = isSection(item) ? undefined : registry.get(item.type);
-  const kind = isSection(item) ? 'Section' : (fieldType?.label ?? `Unknown type "${item.type}"`);
+  const kind = isSection(item) ? messages.section : fieldType ? messages.typeLabel(fieldType.type, fieldType.label) : messages.unknownType(item.type);
   const name = itemName(item);
 
   const dragData: DragData = { source: { kind: 'item', id: item.id }, name };
   const dropData: DropData = { over: { kind: 'item', id: item.id }, section: isSection(item) };
-  const { attributes, listeners, setNodeRef: setDragRef, setActivatorNodeRef, isDragging } = useDraggable({ id: `item:${item.id}`, data: dragData });
+  const { attributes, listeners, setNodeRef: setDragRef, setActivatorNodeRef, isDragging } = useDraggable({
+    id: `item:${item.id}`,
+    data: dragData,
+    attributes: { roleDescription: messages.draggable },
+  });
   const { setNodeRef: setDropRef } = useDroppable({ id: `item:${item.id}`, data: dropData });
   const rowRef = useCallback(
     (node: HTMLElement | null) => {
@@ -110,7 +118,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
   return (
     <li className="lf-builder-item" data-kind={isSection(item) ? 'section' : 'field'} data-selected={selected || undefined} data-dragging={isDragging || undefined}>
       <div className="lf-builder-row" ref={rowRef} data-drop={here ? target.placement : undefined} data-drop-refused={(here && !target.result.ok) || undefined}>
-        <button type="button" className="lf-builder-handle" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Drag ${name}`}>
+        <button type="button" className="lf-builder-handle" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={messages.drag(name)}>
           <span aria-hidden="true">⠿</span>
         </button>
         <button
@@ -130,7 +138,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
             <span
               className="lf-builder-badge"
               data-severity={errors > 0 ? 'error' : 'warning'}
-              aria-label={`${itemIssues.length} ${itemIssues.length === 1 ? 'problem' : 'problems'}`}
+              aria-label={messages.problems(itemIssues.length)}
             >
               {itemIssues.length}
             </span>
@@ -138,15 +146,15 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
           {!fieldType && !isSection(item) && <span className="lf-builder-badge" data-severity="warning">?</span>}
         </button>
         {selected && (
-          <div className="lf-builder-row-actions" role="toolbar" aria-label={`Actions for ${name}`}>
-            <button type="button" aria-label={`Move ${name} up`} disabled={index === 0} onClick={() => onAction({ kind: 'move', id: item.id, parent, index: index - 1 })}>
+          <div className="lf-builder-row-actions" role="toolbar" aria-label={messages.itemActions(name)}>
+            <button type="button" aria-label={messages.moveUp(name)} disabled={index === 0} onClick={() => onAction({ kind: 'move', id: item.id, parent, index: index - 1 })}>
               ↑
             </button>
-            <button type="button" aria-label={`Move ${name} down`} disabled={index === count - 1} onClick={() => onAction({ kind: 'move', id: item.id, parent, index: index + 1 })}>
+            <button type="button" aria-label={messages.moveDown(name)} disabled={index === count - 1} onClick={() => onAction({ kind: 'move', id: item.id, parent, index: index + 1 })}>
               ↓
             </button>
             <label className="lf-builder-move" htmlFor={moveLabel}>
-              <span className="lf-builder-sr">Move {name} to</span>
+              <span className="lf-builder-sr">{messages.moveTo(name)}</span>
               <select
                 id={moveLabel}
                 value=""
@@ -158,8 +166,8 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
                   onAction({ kind: 'move', id: item.id, parent: destination, index: length });
                 }}
               >
-                <option value="">Move to…</option>
-                {moveTargets(definition, item.id)
+                <option value="">{messages.moveToPlaceholder}</option>
+                {moveTargets(definition, item.id, messages.topLevel)
                   .filter((option) => option.parent !== parent)
                   .map((option) => (
                     <option key={option.parent ?? '\u0000root'} value={option.parent ?? '\u0000root'}>
@@ -168,11 +176,11 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
                   ))}
               </select>
             </label>
-            <button type="button" aria-label={`Duplicate ${name}`} onClick={() => onAction({ kind: 'duplicate', id: item.id })}>
-              Duplicate
+            <button type="button" aria-label={messages.duplicateItem(name)} onClick={() => onAction({ kind: 'duplicate', id: item.id })}>
+              {messages.duplicate}
             </button>
-            <button type="button" aria-label={`Delete ${name}`} onClick={() => onAction({ kind: 'remove', id: item.id })}>
-              Delete
+            <button type="button" aria-label={messages.deleteItem(name)} onClick={() => onAction({ kind: 'remove', id: item.id })}>
+              {messages.delete}
             </button>
           </div>
         )}
@@ -181,7 +189,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
         (item.fields.length > 0 ? (
           <OutlineList items={item.fields} parent={item.id} ctx={ctx} />
         ) : (
-          <EndZone as="p" parent={item.id} label="Empty section: drag items here, or select it and add from the palette." ctx={ctx} />
+          <EndZone as="p" parent={item.id} label={messages.emptySection} ctx={ctx} />
         ))}
     </li>
   );
@@ -197,6 +205,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
 export function Canvas({ definition, registry, selectedId, issues, focusId, onSelect, onAction, drag, dropStatus }: CanvasProps) {
   const root = useRef<HTMLDivElement>(null);
   const moveLabel = useId();
+  const messages = useBuilderMessages();
 
   useEffect(() => {
     if (!focusId) return;
@@ -206,7 +215,7 @@ export function Canvas({ definition, registry, selectedId, issues, focusId, onSe
     target?.focus();
   }, [focusId]);
 
-  const ctx: OutlineContext = { definition, registry, selectedId, issues, onSelect, onAction, drag, moveLabel };
+  const ctx: OutlineContext = { definition, registry, selectedId, issues, onSelect, onAction, drag, moveLabel, messages };
   const formIssues = issues.get('') ?? [];
   return (
     <div className="lf-builder-canvas" ref={root} data-dragging={drag ? true : undefined}>
@@ -218,9 +227,9 @@ export function Canvas({ definition, registry, selectedId, issues, focusId, onSe
         onClick={() => onSelect(null)}
       >
         <span className="lf-builder-name">{definition.title || definition.id}</span>{' '}
-        <span className="lf-builder-meta">Form settings</span>
+        <span className="lf-builder-meta">{messages.formSettings}</span>
         {formIssues.length > 0 && (
-          <span className="lf-builder-badge" data-severity="error" aria-label={`${formIssues.length} ${formIssues.length === 1 ? 'problem' : 'problems'}`}>
+          <span className="lf-builder-badge" data-severity="error" aria-label={messages.problems(formIssues.length)}>
             {formIssues.length}
           </span>
         )}
@@ -228,7 +237,7 @@ export function Canvas({ definition, registry, selectedId, issues, focusId, onSe
       {definition.fields.length > 0 ? (
         <OutlineList items={definition.fields} parent={null} ctx={ctx} />
       ) : (
-        <EndZone as="p" parent={null} label="No fields yet: drag one here from the palette, or click one to add it." ctx={ctx} />
+        <EndZone as="p" parent={null} label={messages.emptyForm} ctx={ctx} />
       )}
       {/* Below the outline, so it appearing doesn't move any drop area. */}
       {dropStatus && (

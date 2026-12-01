@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { useBuilderMessages } from './messages';
 
 export interface JsonBoxProps {
   label: string;
@@ -25,6 +26,7 @@ const format = (value: unknown) => (value === undefined ? '' : JSON.stringify(va
  */
 export function JsonBox({ label, value, onChange, validate, description, rows = 4 }: JsonBoxProps) {
   const id = useId();
+  const messages = useBuilderMessages();
   const [text, setText] = useState(() => format(value));
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -39,7 +41,7 @@ export function JsonBox({ label, value, onChange, validate, description, rows = 
     try {
       parsed = JSON.parse(next);
     } catch (error) {
-      setErrors([`Not valid JSON: ${error instanceof Error ? error.message : String(error)}`]);
+      setErrors([messages.notValidJson(error instanceof Error ? error.message : String(error))]);
       return;
     }
     const problems = validate?.(parsed) ?? [];

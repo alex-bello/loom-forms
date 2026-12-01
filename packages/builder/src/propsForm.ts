@@ -16,6 +16,14 @@ export interface PropsForm {
   wholeJson: boolean;
 }
 
+/** How generated settings are labelled; by default the readable key and the raw enum values. */
+export interface PropsFormNames {
+  label(key: string, fallback: string): string;
+  option(key: string, value: string): string;
+}
+
+const plainNames: PropsFormNames = { label: (_key, fallback) => fallback, option: (_key, value) => value };
+
 interface JsonSchemaProperty {
   type?: string | string[];
   enum?: unknown[];
@@ -42,7 +50,7 @@ const PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Bounds beyond this are just "any integer", not a limit an author sets. */
 const UNBOUNDED = Number.MAX_SAFE_INTEGER;
 
-function numberField(key: string, property: JsonSchemaProperty, integer: boolean): FieldDef {
+function numberField(key: string, property: JsonSchemaProperty, integer: boolean, names: PropsFormNames): FieldDef {
   let min = property.minimum;
   if (min === undefined && property.exclusiveMinimum !== undefined && integer) min = Math.floor(property.exclusiveMinimum) + 1;
   let max = property.maximum !== undefined && Math.abs(property.maximum) < UNBOUNDED ? property.maximum : undefined;
@@ -51,23 +59,23 @@ function numberField(key: string, property: JsonSchemaProperty, integer: boolean
   return {
     id: key,
     type: 'number',
-    label: humanize(key),
+    label: names.label(key, humanize(key)),
     ...(property.description ? { description: property.description } : {}),
     ...(Object.keys(validation).length > 0 ? { validation } : {}),
     ...(integer ? { props: { step: 1 } } : {}),
   };
 }
 
-function fieldFor(key: string, property: JsonSchemaProperty): FieldDef | undefined {
+function fieldFor(key: string, property: JsonSchemaProperty, names: PropsFormNames): FieldDef | undefined {
   if (!PLAIN_KEY.test(key)) return undefined;
   const type = Array.isArray(property.type) ? undefined : property.type;
-  const common = { id: key, label: humanize(key), ...(property.description ? { description: property.description } : {}) };
+  const common = { id: key, label: names.label(key, humanize(key)), ...(property.description ? { description: property.description } : {}) };
   if (type === 'string' && property.enum?.every((option) => typeof option === 'string')) {
-    const options = (property.enum as string[]).map((value) => ({ value, label: value }));
+    const options = (property.enum as string[]).map((value) => ({ value, label: names.option(key, value) }));
     return options.length > 0 ? { ...common, type: 'select', props: { options } } : undefined;
   }
   if (type === 'string' && property.enum === undefined) return { ...common, type: 'text' };
-  if (type === 'number' || type === 'integer') return numberField(key, property, type === 'integer');
+  if (type === 'number' || type === 'integer') return numberField(key, property, type === 'integer', names);
   if (type === 'boolean') return { ...common, type: 'checkbox' };
   return undefined;
 }
@@ -78,7 +86,7 @@ function fieldFor(key: string, property: JsonSchemaProperty): FieldDef | undefin
  * string enum → select, number and integer → number with bounds, boolean →
  * checkbox) and a list of the rest, which are edited as JSON.
  */
-export function propsFormFromSchema(propsSchema: z.ZodType | undefined): PropsForm {
+export function propsFormFromSchema(propsSchema: z.ZodType | undefined, names: PropsFormNames = plainNames): PropsForm {
   const empty: PropsForm = { definition: { id: 'props', version: 1, fields: [] }, jsonKeys: [], required: new Set(), wholeJson: true };
   if (!propsSchema) return empty;
   let schema: { type?: unknown; properties?: Record<string, JsonSchemaProperty>; required?: string[] };
@@ -92,7 +100,7 @@ export function propsFormFromSchema(propsSchema: z.ZodType | undefined): PropsFo
   const fields: FieldDef[] = [];
   const jsonKeys: string[] = [];
   for (const [key, property] of Object.entries(schema.properties)) {
-    const field = fieldFor(key, property);
+    const field = fieldFor(key, property, names);
     if (field) fields.push(field);
     else jsonKeys.push(key);
   }

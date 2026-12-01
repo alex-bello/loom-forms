@@ -1,17 +1,30 @@
 /*
  * Optional minimal theme for the default loom-forms components.
- * Every value is a custom property, so apps can retheme without overriding rules.
+ * Every value is a custom property, so apps can retheme without overriding
+ * rules; see docs/theming.md.
+ *
+ * Light and dark: each colour is `light-dark(light, dark)`, so forms follow the
+ * page's `color-scheme`. A page that declares `color-scheme: light dark` gets
+ * the dark colours when the system is dark; a page that declares nothing stays
+ * light. `data-lf-theme="light"` or `"dark"` on any ancestor (or the form's
+ * container) forces one scheme.
  */
+/* `:root[…]` outweighs a page's own `:root { color-scheme: … }`, wherever it is loaded. */
+:root[data-lf-theme='light'], [data-lf-theme='light'] { color-scheme: light; }
+:root[data-lf-theme='dark'], [data-lf-theme='dark'] { color-scheme: dark; }
+
 .lf-form,
 .lf-display {
   --lf-gap: 1rem;
   --lf-radius: 6px;
-  --lf-border: #c9ccd1;
-  --lf-text: #1f2328;
-  --lf-muted: #59636e;
-  --lf-accent: #2563eb;
-  --lf-danger: #c62828;
-  --lf-surface: #ffffff;
+  --lf-border: light-dark(#c9ccd1, #4b525c);
+  --lf-text: light-dark(#1f2328, #e6e8eb);
+  --lf-muted: light-dark(#59636e, #a3acb9);
+  --lf-accent: light-dark(#2563eb, #7aa7ff);
+  /* Text on the accent colour (the submit button). */
+  --lf-on-accent: light-dark(#ffffff, #0b1220);
+  --lf-danger: light-dark(#c62828, #ff8f87);
+  --lf-surface: light-dark(#ffffff, #16191d);
 
   display: grid;
   gap: var(--lf-gap);
@@ -55,7 +68,7 @@
   border: 0;
   border-radius: var(--lf-radius);
   background: var(--lf-accent);
-  color: #fff;
+  color: var(--lf-on-accent);
   cursor: pointer;
 }
 .lf-submit:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -99,3 +112,19 @@
 /* Sections in the read-only view */
 .lf-display-section { display: grid; gap: 0.5rem; }
 .lf-display-section .lf-section-title { margin: 0; }
+
+/*
+ * Forced colors (Windows High Contrast and similar): the system replaces the
+ * colours above, so anything drawn only with a background or colour gets a
+ * border or outline in a system colour instead.
+ */
+@media (forced-colors: active) {
+  .lf-submit { border: 1px solid ButtonText; }
+  .lf-submit:disabled { color: GrayText; border-color: GrayText; }
+  .lf-field[data-invalid] .lf-input { border-style: dashed; border-width: 2px; }
+  .lf-unknown { border-color: CanvasText; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lf-form *, .lf-display * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

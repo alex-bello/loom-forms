@@ -155,3 +155,31 @@ describe('the address field in the builder', () => {
     expect(checkDefinition(latest!, registries.default)).toEqual([]);
   });
 });
+
+describe('the address field in another language', () => {
+  const german = { addressStreet: 'Straße', addressCity: 'Ort', addressCountry: 'Land', addressMissing: () => 'Bitte Straße und Ort angeben' };
+
+  it('labels its parts and reports its error from the catalog in use', async () => {
+    const user = userEvent.setup();
+    render(
+      <LoomFormsProvider messages={german}>
+        <Form definition={form} registry={registries.default} />
+      </LoomFormsProvider>,
+    );
+    const group = screen.getByRole('group', { name: 'Delivery address' });
+    expect(within(group).getByRole('textbox', { name: 'Ort' })).toBeInTheDocument();
+    await user.type(within(group).getByRole('textbox', { name: 'Land' }), 'DE');
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+    expect(await screen.findByText('Bitte Straße und Ort angeben')).toBeInTheDocument();
+  });
+
+  it('falls back to English for keys the catalog lacks', () => {
+    render(
+      <LoomFormsProvider messages={{ addressCity: 'Ort' }}>
+        <Form definition={form} registry={registries.default} />
+      </LoomFormsProvider>,
+    );
+    expect(screen.getByRole('textbox', { name: 'Street' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Ort' })).toBeInTheDocument();
+  });
+});

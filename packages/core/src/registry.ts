@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { checkConditions } from './conditions';
+import type { FieldTypeContext } from './messages';
 import { checkMigrations } from './migrations';
 import type { DefinitionIssue, FieldDef, FormDef } from './schema';
 import { formatIssuePath } from './schema';
@@ -27,10 +28,16 @@ export interface FieldTypeCore<V = unknown> {
   propsSchema?: z.ZodType;
   /** Whether a value counts as "not filled in" for `required`. Defaults to `isEmptyValue`. */
   isEmpty?(value: V): boolean;
-  /** Plain-text rendering of a value; required so every type works in text outputs. */
-  toText(value: V, field: FieldDef): string;
-  /** Type-specific validation, run after the generic rules pass. */
-  validate?(value: V, field: FieldDef): string | undefined;
+  /**
+   * Plain-text rendering of a value; required so every type works in text
+   * outputs. `context.messages` is the catalog in use, for words like "Yes".
+   */
+  toText(value: V, field: FieldDef, context?: FieldTypeContext): string;
+  /**
+   * Type-specific validation, run after the generic rules pass. Read messages
+   * from `context.messages` so they can be translated.
+   */
+  validate?(value: V, field: FieldDef, context?: FieldTypeContext): string | undefined;
 }
 
 /**

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeDrop } from './dnd';
 import { resolveDrop } from './drop';
 import { FormBuilder } from './FormBuilder';
+import { defaultBuilderMessages, type BuilderMessages } from './messages';
+import { pseudo } from './test/pseudo';
 
 /**
  * jsdom has no layout, so rows and drop areas are given one: stacked top to
@@ -45,7 +47,7 @@ const start: FormDef = {
   fields: [field('name', 'Name'), { kind: 'section', id: 'contact', title: 'Contact', columns: 2, fields: [field('email', 'Email'), field('phone', 'Phone')] }, field('notes', 'Notes')],
 };
 
-function setup(initial: FormDef = start, registry?: ReactFieldRegistry) {
+function setup(initial: FormDef = start, registry?: ReactFieldRegistry, messages?: Partial<BuilderMessages>) {
   const emitted: FormDef[] = [];
   let current = initial;
   function Harness() {
@@ -55,6 +57,7 @@ function setup(initial: FormDef = start, registry?: ReactFieldRegistry) {
       <FormBuilder
         definition={definition}
         registry={registry}
+        messages={messages}
         onChange={(next) => {
           emitted.push(next);
           setDefinition(next);
@@ -101,6 +104,32 @@ async function keyboardDrag(user: ReturnType<typeof userEvent.setup>, name: stri
 }
 
 describe('keyboard drag-and-drop', () => {
+  it('announces every step from the message catalog', async () => {
+    const messages = pseudo(defaultBuilderMessages);
+    const { user, announcement } = setup(start, undefined, messages);
+    const step = async (keys: string, expected: string) => {
+      await user.keyboard(keys);
+      await waitFor(() => expect(announcement()).toBe(expected));
+    };
+    const nameHandle = () => screen.getByRole('button', { name: '⟦Drag Name⟧' });
+    expect(nameHandle()).toHaveAttribute('aria-roledescription', '⟦draggable⟧');
+    expect(screen.getByText(messages.dragInstructions)).toBeInTheDocument();
+
+    act(() => nameHandle().focus());
+    await step('[Space]', '⟦Name would stay where it is.⟧');
+    await step('[ArrowDown]', '⟦Name: position 1 of 3 in ⟦section Contact⟧.⟧');
+    expect(document.querySelector('.lf-builder-drop-status')).toHaveTextContent('⟦Name: position 1 of 3 in ⟦section Contact⟧.⟧');
+    expect(document.querySelector('.lf-builder-drop-end')).toHaveTextContent(/^⟦End of /);
+    await step('[Space]', '⟦Moved Name to position 1 in ⟦section Contact⟧.⟧');
+    await waitFor(() => expect(nameHandle()).toHaveFocus());
+
+    // A refused drop: Contact onto its own Email row.
+    act(() => screen.getByRole('button', { name: '⟦Drag Contact⟧' }).focus());
+    await step('[Space]', '⟦Contact would stay where it is.⟧');
+    await step('[ArrowDown]', '⟦Contact cannot go here: ⟦A section cannot go inside itself or a section inside it⟧.⟧');
+    await step('[Escape]', '⟦Cancelled. Contact stays where it was.⟧');
+  });
+
   it('moves a field into, within and out of a section, one undo step per drop', async () => {
     const { user, emitted, definition, announcement } = setup();
 

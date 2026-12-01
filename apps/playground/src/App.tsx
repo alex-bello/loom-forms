@@ -3,6 +3,7 @@ import {
   createHttpStore,
   createLocalStorageStore,
   createSubmission,
+  defaultFormMessages,
   Form,
   LoomFormsProvider,
   parseFormDefJson,
@@ -15,9 +16,11 @@ import {
   type StorageAdapter,
   type Submission,
 } from '@loom-forms/react';
-import { FormBuilder } from '@loom-forms/builder';
-import { useMemo, useState } from 'react';
+import { defaultBuilderMessages, FormBuilder } from '@loom-forms/builder';
+import { useEffect, useMemo, useState } from 'react';
 import { baseUiComponents } from './adapters/baseui';
+import { defaultAddressMessages } from './fields/address';
+import { pseudo } from './pseudoLocale';
 import { registries } from './registries';
 import sampleForm from './sample-form.json';
 import { StoragePanel } from './StoragePanel';
@@ -40,6 +43,13 @@ const backends: ReadonlyArray<readonly [Backend, string]> = import.meta.env.DEV
   : [['local', 'localStorage']];
 
 type Renderer = 'default' | 'baseui';
+type Theme = 'system' | 'light' | 'dark';
+type Direction = 'ltr' | 'rtl';
+type Locale = 'en' | 'pseudo';
+
+/** Every catalog in the pseudo-locale, including the address field's own keys. */
+const pseudoFormMessages = pseudo({ ...defaultFormMessages, ...defaultAddressMessages });
+const pseudoBuilderMessages = pseudo(defaultBuilderMessages);
 type View = 'edit' | 'display' | 'text' | 'markdown';
 type Editor = 'json' | 'builder';
 
@@ -93,7 +103,17 @@ export function App() {
   const [latestStored, setLatestStored] = useState<number | null>(null);
   const [backend, setBackend] = useState<Backend>('local');
   const [editor, setEditor] = useState<Editor>('json');
+  const [theme, setTheme] = useState<Theme>('system');
+  const [direction, setDirection] = useState<Direction>('ltr');
+  const [locale, setLocale] = useState<Locale>('en');
   const store = stores[backend] ?? stores.local!;
+  const formMessages = locale === 'pseudo' ? pseudoFormMessages : undefined;
+
+  // The library's stylesheets read `data-lf-theme` from any ancestor; on <html> it also themes the playground.
+  useEffect(() => {
+    if (theme === 'system') delete document.documentElement.dataset.lfTheme;
+    else document.documentElement.dataset.lfTheme = theme;
+  }, [theme]);
 
   const registry = registries[renderer];
   const registryIssues = useMemo(() => checkDefinition(preview.definition, registry), [preview.definition, registry]);
@@ -146,12 +166,12 @@ export function App() {
       <Form mode="display" definition={preview.definition} values={currentValues} />
     ) : view === 'text' ? (
       <pre className="text-output" aria-label="renderText output">
-        {renderText(preview.definition, currentValues, registry) || '(No answers yet.)'}
+        {renderText(preview.definition, currentValues, registry, { messages: formMessages }) || '(No answers yet.)'}
       </pre>
     ) : (
       // The markdown source, not a rendered preview: the playground never injects HTML.
       <pre className="text-output" aria-label="renderMarkdown output">
-        {renderMarkdown(preview.definition, currentValues, registry, { title: true })}
+        {renderMarkdown(preview.definition, currentValues, registry, { title: true, messages: formMessages })}
       </pre>
     );
 
@@ -160,112 +180,145 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–8: one JSON definition, written by hand or in the builder, with sections, columns, conditional fields and custom field types (address, rating), rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract.</p>
+          <p>Stages 1–8 and part of 9: one JSON definition, written by hand or in the builder, with sections, columns, conditional fields and custom field types (address, rating), rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract. The switches above change the renderer, the colour scheme, the text direction and the built-in text.</p>
         </div>
-        <Segmented<Renderer>
-          label="Renderer"
-          options={[
-            ['default', 'Unstyled defaults'],
-            ['baseui', 'Base UI adapter'],
-          ]}
-          value={renderer}
-          onChange={setRenderer}
-        />
+        <div className="app-controls">
+          <Segmented<Renderer>
+            label="Renderer"
+            options={[
+              ['default', 'Unstyled defaults'],
+              ['baseui', 'Base UI adapter'],
+            ]}
+            value={renderer}
+            onChange={setRenderer}
+          />
+          <Segmented<Theme>
+            label="Theme"
+            options={[
+              ['system', 'System'],
+              ['light', 'Light'],
+              ['dark', 'Dark'],
+            ]}
+            value={theme}
+            onChange={setTheme}
+          />
+          <Segmented<Direction>
+            label="Text direction"
+            options={[
+              ['ltr', 'LTR'],
+              ['rtl', 'RTL'],
+            ]}
+            value={direction}
+            onChange={setDirection}
+          />
+          <Segmented<Locale>
+            label="Built-in text"
+            options={[
+              ['en', 'English'],
+              ['pseudo', '⟦Pseudo⟧'],
+            ]}
+            value={locale}
+            onChange={setLocale}
+          />
+        </div>
       </header>
 
-      <main className="app-grid" data-editor={editor}>
-        <section className="panel">
-          <div className="panel-header">
-            <h2>Definition</h2>
-            <Segmented<Editor>
-              label="Editor"
-              options={[
-                ['json', 'JSON'],
-                ['builder', 'Builder'],
-              ]}
-              value={editor}
-              onChange={setEditor}
-            />
-            <span className={`status ${parseIssues.length > 0 ? 'status-error' : 'status-ok'}`}>
-              {parseIssues.length > 0 ? 'Invalid — showing last valid version' : 'Valid'}
-            </span>
-          </div>
-          {editor === 'builder' ? (
-            <FormBuilder
-              definition={preview.definition}
-              onChange={handleBuilderChange}
-              registry={registry}
-              components={renderer === 'baseui' ? baseUiComponents : undefined}
-            />
-          ) : (
-            <>
-            <textarea
-              className="json-editor"
-              aria-label="Form definition JSON"
-              spellCheck={false}
-              value={json}
-              onChange={(event) => handleJsonChange(event.target.value)}
-            />
-            {issues.length > 0 && (
-              <ul className="issues">
-                {issues.map((issue, index) => (
-                  <li key={index} data-severity={issue.severity}>
-                    <code>{issue.path || '(root)'}</code> {issue.message}
-                  </li>
-                ))}
-              </ul>
-            )}
-            </>
-          )}
-          <StoragePanel<Backend>
-            store={store}
-            backends={backends}
-            backend={backend}
-            onBackendChange={setBackend}
-            definition={preview.definition}
-            onLoad={(definition) => handleJsonChange(JSON.stringify(definition, null, 2))}
-            onVersionsChange={setLatestStored}
-          />
-        </section>
-
-        <section className="panel">
-          <div className="panel-header">
-            <h2>Output</h2>
-            <span className="status">{renderer === 'baseui' ? 'via <LoomFormsProvider>' : 'built-in registry'}</span>
-          </div>
-          <Segmented<View>
-            label="View"
-            className="view-switch"
-            options={[
-              ['edit', 'Edit'],
-              ['display', 'Display'],
-              ['text', 'Text'],
-              ['markdown', 'Markdown'],
-            ]}
-            value={view}
-            onChange={setView}
-          />
-          <div className={`form-surface renderer-${renderer}`}>
-            {renderer === 'baseui' ? (
-              <LoomFormsProvider registry={registry} components={baseUiComponents}>
-                {output}
-              </LoomFormsProvider>
+      <LoomFormsProvider messages={formMessages}>
+        <main className="app-grid" data-editor={editor} dir={direction}>
+          <section className="panel">
+            <div className="panel-header">
+              <h2>Definition</h2>
+              <Segmented<Editor>
+                label="Editor"
+                options={[
+                  ['json', 'JSON'],
+                  ['builder', 'Builder'],
+                ]}
+                value={editor}
+                onChange={setEditor}
+              />
+              <span className={`status ${parseIssues.length > 0 ? 'status-error' : 'status-ok'}`}>
+                {parseIssues.length > 0 ? 'Invalid — showing last valid version' : 'Valid'}
+              </span>
+            </div>
+            {editor === 'builder' ? (
+              <FormBuilder
+                definition={preview.definition}
+                onChange={handleBuilderChange}
+                registry={registry}
+                components={renderer === 'baseui' ? baseUiComponents : undefined}
+                messages={locale === 'pseudo' ? pseudoBuilderMessages : undefined}
+              />
             ) : (
-              <LoomFormsProvider registry={registry}>{output}</LoomFormsProvider>
+              <>
+              <textarea
+                className="json-editor"
+                aria-label="Form definition JSON"
+                spellCheck={false}
+                value={json}
+                onChange={(event) => handleJsonChange(event.target.value)}
+              />
+              {issues.length > 0 && (
+                <ul className="issues">
+                  {issues.map((issue, index) => (
+                    <li key={index} data-severity={issue.severity}>
+                      <code>{issue.path || '(root)'}</code> {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              </>
             )}
-          </div>
-          <div className="output-grid">
-            <div>
-              <h3>Live values (onChange, includes hidden fields)</h3>
-              <pre>{values ? JSON.stringify(values, null, 2) : 'Edit a field to see values.'}</pre>
+            <StoragePanel<Backend>
+              store={store}
+              backends={backends}
+              backend={backend}
+              onBackendChange={setBackend}
+              definition={preview.definition}
+              onLoad={(definition) => handleJsonChange(JSON.stringify(definition, null, 2))}
+              onVersionsChange={setLatestStored}
+            />
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2>Output</h2>
+              <span className="status">{renderer === 'baseui' ? 'via <LoomFormsProvider>' : 'built-in registry'}</span>
             </div>
-            <div>
-              <h3>Last submission (onSubmit, visible fields only)</h3>
-              <SubmissionView store={store} registry={registry} submission={submitted} latestVersion={latestStored} />
+            <Segmented<View>
+              label="View"
+              className="view-switch"
+              options={[
+                ['edit', 'Edit'],
+                ['display', 'Display'],
+                ['text', 'Text'],
+                ['markdown', 'Markdown'],
+              ]}
+              value={view}
+              onChange={setView}
+            />
+            <div className={`form-surface renderer-${renderer}`}>
+              {renderer === 'baseui' ? (
+                <LoomFormsProvider registry={registry} components={baseUiComponents}>
+                  {output}
+                </LoomFormsProvider>
+              ) : (
+                <LoomFormsProvider registry={registry}>{output}</LoomFormsProvider>
+              )}
             </div>
-          </div>
-        </section>
-      </main>
+            <div className="output-grid">
+              <div>
+                <h3>Live values (onChange, includes hidden fields)</h3>
+                <pre>{values ? JSON.stringify(values, null, 2) : 'Edit a field to see values.'}</pre>
+              </div>
+              <div>
+                <h3>Last submission (onSubmit, visible fields only)</h3>
+                <SubmissionView store={store} registry={registry} submission={submitted} latestVersion={latestStored} />
+              </div>
+            </div>
+          </section>
+        </main>
+      </LoomFormsProvider>
     </div>
   );
 }

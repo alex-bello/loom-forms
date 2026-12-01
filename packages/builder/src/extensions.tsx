@@ -1,6 +1,7 @@
 import type { FieldDef } from '@loom-forms/core';
 import type { AnyFieldType } from '@loom-forms/react';
 import { useId, type ComponentType } from 'react';
+import { useBuilderMessages, type BuilderMessages } from './messages';
 
 /** Props of a field type's custom property editor. */
 export interface PropsEditorProps {
@@ -19,8 +20,11 @@ export interface PropsEditorProps {
 export interface BuilderExtension {
   /** Replaces the property form generated from `propsSchema`. */
   PropsEditor?: ComponentType<PropsEditorProps>;
-  /** Props a new field of this type starts with (for example one option for a select). */
-  initialProps?: Record<string, unknown>;
+  /**
+   * Props a new field of this type starts with (for example one option for a
+   * select). A function receives the builder's catalog, for props that hold text.
+   */
+  initialProps?: Record<string, unknown> | ((messages: BuilderMessages) => Record<string, unknown>);
 }
 
 export type BuilderExtensions = Readonly<Record<string, BuilderExtension>>;
@@ -42,6 +46,7 @@ function readOptions(props: Record<string, unknown>): Option[] {
 /** The built-in select's property editor: a list of options with value and label. */
 export function SelectOptionsEditor({ field, props, onChange }: PropsEditorProps) {
   const id = useId();
+  const messages = useBuilderMessages();
   const options = readOptions(props);
   const update = (next: Option[]) => onChange({ ...props, options: next });
   const set = (index: number, patch: Partial<Option>) => update(options.map((option, i) => (i === index ? { ...option, ...patch } : option)));
@@ -55,30 +60,30 @@ export function SelectOptionsEditor({ field, props, onChange }: PropsEditorProps
     const used = new Set(options.map((option) => option.value));
     let n = options.length + 1;
     while (used.has(`option${n}`)) n += 1;
-    update([...options, { value: `option${n}`, label: `Option ${n}` }]);
+    update([...options, { value: `option${n}`, label: messages.newOption(n) }]);
   };
 
   return (
     <fieldset className="lf-builder-options">
-      <legend>Options</legend>
-      {options.length === 0 && <p className="lf-builder-hint">A dropdown needs at least one option.</p>}
+      <legend>{messages.options}</legend>
+      {options.length === 0 && <p className="lf-builder-hint">{messages.optionsEmpty}</p>}
       <ol>
         {options.map((option, index) => {
-          const name = option.label || option.value || `option ${index + 1}`;
+          const name = option.label || option.value || messages.optionFallback(index + 1);
           return (
             <li key={index}>
-              <label htmlFor={`${id}-${index}-label`}>Label</label>
+              <label htmlFor={`${id}-${index}-label`}>{messages.optionLabel}</label>
               <input id={`${id}-${index}-label`} value={option.label} onChange={(event) => set(index, { label: event.target.value })} />
-              <label htmlFor={`${id}-${index}-value`}>Value</label>
+              <label htmlFor={`${id}-${index}-value`}>{messages.optionValue}</label>
               <input id={`${id}-${index}-value`} value={option.value} onChange={(event) => set(index, { value: event.target.value })} />
               <span className="lf-builder-row-actions">
-                <button type="button" aria-label={`Move ${name} up`} disabled={index === 0} onClick={() => move(index, -1)}>
+                <button type="button" aria-label={messages.moveOptionUp(name)} disabled={index === 0} onClick={() => move(index, -1)}>
                   ↑
                 </button>
-                <button type="button" aria-label={`Move ${name} down`} disabled={index === options.length - 1} onClick={() => move(index, 1)}>
+                <button type="button" aria-label={messages.moveOptionDown(name)} disabled={index === options.length - 1} onClick={() => move(index, 1)}>
                   ↓
                 </button>
-                <button type="button" aria-label={`Remove ${name}`} onClick={() => update(options.filter((_, i) => i !== index))}>
+                <button type="button" aria-label={messages.removeOption(name)} onClick={() => update(options.filter((_, i) => i !== index))}>
                   ✕
                 </button>
               </span>
@@ -86,8 +91,8 @@ export function SelectOptionsEditor({ field, props, onChange }: PropsEditorProps
           );
         })}
       </ol>
-      <button type="button" onClick={add} aria-label={`Add an option to ${field.label ?? field.id}`}>
-        Add option
+      <button type="button" onClick={add} aria-label={messages.addOptionTo(field.label ?? field.id)}>
+        {messages.addOption}
       </button>
     </fieldset>
   );
@@ -97,6 +102,6 @@ export function SelectOptionsEditor({ field, props, onChange }: PropsEditorProps
 export const defaultExtensions: BuilderExtensions = {
   select: {
     PropsEditor: SelectOptionsEditor,
-    initialProps: { options: [{ value: 'option1', label: 'Option 1' }] },
+    initialProps: (messages) => ({ options: [{ value: 'option1', label: messages.newOption(1) }] }),
   },
 };

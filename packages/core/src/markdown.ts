@@ -1,6 +1,6 @@
 import type { FieldRegistry } from './registry';
 import type { FormDef, FormValues } from './schema';
-import { groupTextEntries, renderWith, type Formatter, type TextEntry } from './text';
+import { groupTextEntries, renderWith, type Formatter, type TextEntry, type TextOptions } from './text';
 
 /**
  * Characters escaped wherever they appear: backslash itself; code (`);
@@ -79,7 +79,7 @@ function formatEntry({ label, text }: TextEntry, marker: '-' | '*'): string {
   return `${head}\\\n${body}`;
 }
 
-export interface MarkdownOptions {
+export interface MarkdownOptions extends TextOptions {
   /** Start with the form's title as `## Title`, then its description. Off by default. */
   title?: boolean;
 }
@@ -128,5 +128,5 @@ export function renderMarkdown(
   registry?: FieldRegistry,
   options?: MarkdownOptions,
 ): string {
-  return renderWith(markdownFormatter(options), def, values, registry);
+  return renderWith(markdownFormatter(options), def, values, registry, options);
 }

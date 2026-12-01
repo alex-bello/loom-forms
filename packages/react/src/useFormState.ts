@@ -5,6 +5,7 @@ import {
   type FieldErrors,
   type FormDef,
   type FormValues,
+  type CoreMessages,
 } from '@loom-forms/core';
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { ReactFieldRegistry } from './types';
@@ -59,6 +60,7 @@ export function useFormState(
   registry: ReactFieldRegistry,
   initialValues: FormValues | undefined,
   onChange: ((values: FormValues) => void) | undefined,
+  messages?: CoreMessages,
 ): FormState {
   const [state, dispatch] = useReducer(reducer, undefined, (): State => ({
     values: resolveInitialValues(definition, registry, initialValues),
@@ -77,8 +79,8 @@ export function useFormState(
   });
 
   const errors = useMemo(
-    () => validateForm(definition, state.values, registry),
-    [definition, state.values, registry],
+    () => validateForm(definition, state.values, registry, messages),
+    [definition, state.values, registry, messages],
   );
 
   const setValue = useCallback((id: string, value: unknown) => {
@@ -93,8 +95,8 @@ export function useFormState(
   const attemptSubmit = useCallback(() => {
     dispatch({ type: 'submitAttempt' });
     const values = valuesRef.current;
-    return { values, errors: validateForm(definition, values, registry) };
-  }, [definition, registry]);
+    return { values, errors: validateForm(definition, values, registry, messages) };
+  }, [definition, registry, messages]);
 
   const setSubmitting = useCallback((isSubmitting: boolean) => dispatch({ type: 'submitting', isSubmitting }), []);
 

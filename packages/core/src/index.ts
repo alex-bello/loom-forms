@@ -1,5 +1,6 @@
 export * from './schema';
 export * from './tree';
+export * from './messages';
 export * from './registry';
 export * from './paths';
 export * from './values';

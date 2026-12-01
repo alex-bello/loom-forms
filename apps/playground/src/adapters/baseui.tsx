@@ -23,6 +23,7 @@ import {
   selectField,
   textareaField,
   textField,
+  useFormMessages,
   type FieldEditProps,
   type FieldWrapperProps,
   type FormComponents,
@@ -99,9 +100,10 @@ function BaseUiFieldWrapper({
 }
 
 function BaseUiSubmitButton({ isSubmitting, disabled, children }: SubmitButtonProps) {
+  const messages = useFormMessages();
   return (
     <Button type="submit" className="bui-button" disabled={disabled || isSubmitting}>
-      {isSubmitting ? 'Submitting…' : children}
+      {isSubmitting ? messages.submitting : children}
     </Button>
   );
 }

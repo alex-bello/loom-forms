@@ -18,6 +18,7 @@ import type { FormDef, FormItem } from '@loom-forms/core';
 import { useCallback, useMemo, useRef, useState, type PointerEventHandler } from 'react';
 import { dropKey, dropStops, nearestRect, placementFor, resolveDrop, type DragSource, type DropOver, type DropPlacement, type DropRect, type DropResult, type Point } from './drop';
 import { findItem } from './model';
+import { defaultBuilderMessages, type BuilderMessages } from './messages';
 import { parentName } from './names';
 
 /** Data on every draggable: what it is and how to name it in announcements. */
@@ -45,8 +46,8 @@ export interface DragState {
   target?: DropTarget;
 }
 
-export const DRAG_INSTRUCTIONS =
-  'To pick up an item, press Space or Enter. Use the up and down arrow keys to choose where it goes, then press Space or Enter to drop it there, or Escape to cancel.';
+/** The English keyboard instructions for draggable items (`BuilderMessages.dragInstructions`). */
+export const DRAG_INSTRUCTIONS = defaultBuilderMessages.dragInstructions;
 
 /** The builder announces through its own live region, so dnd-kit's stays quiet. */
 const silent: Announcements = {
@@ -59,17 +60,19 @@ const silent: Announcements = {
 
 const overId = (over: DropOver | undefined) => (over === undefined ? '' : over.kind === 'item' ? `item:${over.id}` : `end:${over.parent ?? ''}`);
 
-/** Names like "new section" start a sentence with a capital. */
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
 /** The announcement for a drop target: the position it would take, or why it is refused. */
-export function describeDrop(def: Pick<FormDef, 'fields'>, data: DragData, result: DropResult): string {
-  if (!result.ok) return sentence(`${data.name} cannot go here: ${result.reason}.`);
-  if (result.unchanged) return sentence(`${data.name} would stay where it is.`);
+export function describeDrop(
+  def: Pick<FormDef, 'fields'>,
+  data: DragData,
+  result: DropResult,
+  messages: BuilderMessages = defaultBuilderMessages,
+): string {
+  if (!result.ok) return messages.dropRefused(data.name, messages.problem(result.problem));
+  if (result.unchanged) return messages.dropUnchanged(data.name);
   const siblings: readonly FormItem[] = result.parent === null ? def.fields : ((findItem(def, result.parent)?.item as { fields?: FormItem[] }).fields ?? []);
   const moving = data.source.kind === 'item' ? findItem(def, data.source.id) : undefined;
   const count = siblings.length + (moving?.parent === result.parent ? 0 : 1);
-  return sentence(`${data.name}: position ${result.index + 1} of ${count} in ${parentName(def, result.parent)}.`);
+  return messages.dropPosition(data.name, result.index + 1, count, parentName(def, result.parent, messages));
 }
 
 interface BuilderDndOptions {
@@ -77,6 +80,7 @@ interface BuilderDndOptions {
   /** A drop over a drop area, refused or not. Cancelled drags and drops elsewhere don't call it. */
   onDrop(data: DragData, result: DropResult): void;
   announce(message: string): void;
+  messages?: BuilderMessages;
 }
 
 /**
@@ -84,7 +88,7 @@ interface BuilderDndOptions {
  * outline. The pointer picks the drop area under it; the keyboard steps
  * through every distinct drop position. Both resolve through `resolveDrop`.
  */
-export function useBuilderDnd({ definition, onDrop, announce }: BuilderDndOptions) {
+export function useBuilderDnd({ definition, onDrop, announce, messages = defaultBuilderMessages }: BuilderDndOptions) {
   const definitionRef = useRef(definition);
   definitionRef.current = definition;
   const point = useRef<Point | undefined>(undefined);
@@ -154,7 +158,7 @@ export function useBuilderDnd({ definition, onDrop, announce }: BuilderDndOption
   const onDragStart = ({ active }: DragStartEvent) => {
     const data = active.data.current as DragData;
     update({ data });
-    announce(`Picked up ${data.name}.`);
+    announce(messages.pickedUp(data.name));
   };
 
   const onDragMove = ({ over }: DragMoveEvent) => {
@@ -164,8 +168,8 @@ export function useBuilderDnd({ definition, onDrop, announce }: BuilderDndOption
     const previous = state.target;
     if (target?.key === previous?.key && target?.placement === previous?.placement && overId(target?.over) === overId(previous?.over)) return;
     update({ ...state, target });
-    if (target && target.key !== previous?.key) announce(describeDrop(definitionRef.current, state.data, target.result));
-    else if (!target && previous) announce(sentence(`${state.data.name} is not over the structure.`));
+    if (target && target.key !== previous?.key) announce(describeDrop(definitionRef.current, state.data, target.result, messages));
+    else if (!target && previous) announce(messages.notOverStructure(state.data.name));
   };
 
   const onDragEnd = ({ over }: DragEndEvent) => {
@@ -174,7 +178,7 @@ export function useBuilderDnd({ definition, onDrop, announce }: BuilderDndOption
     if (!state) return;
     const target = targetFor(state.data, over?.data.current as DropData | undefined, over?.rect, point.current);
     if (!target) {
-      announce(`Not dropped: ${state.data.name} was not over the structure.`);
+      announce(messages.notDroppedOutside(state.data.name));
       return;
     }
     onDrop(state.data, target.result);
@@ -183,7 +187,7 @@ export function useBuilderDnd({ definition, onDrop, announce }: BuilderDndOption
   const onDragCancel = () => {
     const state = current.current;
     update(null);
-    if (state) announce(state.data.source.kind === 'item' ? `Cancelled. ${state.data.name} stays where it was.` : 'Cancelled. Nothing was added.');
+    if (state) announce(state.data.source.kind === 'item' ? messages.cancelledMove(state.data.name) : messages.cancelledAdd);
   };
 
   const context: DndContextProps = {
@@ -191,7 +195,7 @@ export function useBuilderDnd({ definition, onDrop, announce }: BuilderDndOption
     collisionDetection,
     // Drop areas at the end of each list appear while dragging, so keep measuring.
     measuring: { droppable: { strategy: MeasuringStrategy.Always } },
-    accessibility: { announcements: silent, screenReaderInstructions: { draggable: DRAG_INSTRUCTIONS } },
+    accessibility: { announcements: silent, screenReaderInstructions: { draggable: messages.dragInstructions } },
     onDragStart,
     onDragMove,
     onDragOver: onDragMove,
@@ -200,9 +204,9 @@ export function useBuilderDnd({ definition, onDrop, announce }: BuilderDndOption
   };
   const status = useMemo(() => {
     if (!drag) return undefined;
-    if (!drag.target) return { text: `Dragging ${drag.data.name}: move it over the structure.`, refused: false };
-    return { text: describeDrop(definition, drag.data, drag.target.result), refused: !drag.target.result.ok };
-  }, [definition, drag]);
+    if (!drag.target) return { text: messages.dragging(drag.data.name), refused: false };
+    return { text: describeDrop(definition, drag.data, drag.target.result, messages), refused: !drag.target.result.ok };
+  }, [definition, drag, messages]);
 
   return { drag, context, status };
 }

@@ -11,6 +11,7 @@ import type {
   SubmitButtonProps,
   UnknownFieldProps,
 } from './types';
+import { useFormMessages } from './messages';
 
 /** Exposes a grid span to stylesheets as `--lf-span`; nothing for the default of 1. */
 const spanStyle = (span: number): CSSProperties | undefined =>
@@ -104,9 +105,10 @@ function DefaultSubmitButton({ isSubmitting, disabled, children }: SubmitButtonP
 }
 
 function DefaultUnknownField({ field, span }: UnknownFieldProps) {
+  const messages = useFormMessages();
   return (
     <div className="lf-field lf-unknown" data-field-type={field.type} style={spanStyle(span)}>
-      Unknown field type “{field.type}” for field “{field.id}”
+      {messages.unknownField(field.type, field.id)}
     </div>
   );
 }

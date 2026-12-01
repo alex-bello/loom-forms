@@ -17,58 +17,65 @@ import type { BuilderExtensions } from './extensions';
 import type { ItemIssue } from './issues';
 import { JsonBox } from './JsonBox';
 import { BuilderError, findItem, renameItem, updateForm, updateItem } from './model';
+import { useBuilderMessages, type BuilderMessages } from './messages';
 import { applyPropChange, jsonEqual, propsFormFromSchema } from './propsForm';
 
-const FIELD_PANEL: FormDef = {
-  id: 'lf-builder-field',
-  version: 1,
-  fields: [
-    { id: 'id', type: 'text', label: 'ID', required: true, description: 'The key of this value in submitted data.' },
-    { id: 'label', type: 'text', label: 'Label' },
-    { id: 'description', type: 'textarea', label: 'Description', props: { rows: 2 } },
-    { id: 'placeholder', type: 'text', label: 'Placeholder' },
-    { id: 'required', type: 'checkbox', label: 'Required' },
-    { id: 'disabled', type: 'checkbox', label: 'Disabled' },
-    { id: 'span', type: 'number', label: 'Column span', description: 'Columns this field spans in its section (1–4).', validation: { min: 1, max: 4 }, props: { step: 1 } },
-    {
-      kind: 'section',
-      id: 'rules',
-      title: 'Validation',
-      columns: 2,
-      fields: [
-        { id: 'validation.min', type: 'number', label: 'Minimum value' },
-        { id: 'validation.max', type: 'number', label: 'Maximum value' },
-        { id: 'validation.minLength', type: 'number', label: 'Minimum length', validation: { min: 0 }, props: { step: 1 } },
-        { id: 'validation.maxLength', type: 'number', label: 'Maximum length', validation: { min: 0 }, props: { step: 1 } },
-        { id: 'validation.pattern', type: 'text', label: 'Pattern', description: 'A regular expression; use ^ and $ to match the whole value.' },
-        { id: 'validation.patternMessage', type: 'text', label: 'Pattern message' },
-      ],
-    },
-  ],
-};
+function fieldPanel(m: BuilderMessages): FormDef {
+  return {
+    id: 'lf-builder-field',
+    version: 1,
+    fields: [
+      { id: 'id', type: 'text', label: m.id, required: true, description: m.idDescription },
+      { id: 'label', type: 'text', label: m.label },
+      { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
+      { id: 'placeholder', type: 'text', label: m.placeholder },
+      { id: 'required', type: 'checkbox', label: m.required },
+      { id: 'disabled', type: 'checkbox', label: m.disabled },
+      { id: 'span', type: 'number', label: m.span, description: m.spanDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },
+      {
+        kind: 'section',
+        id: 'rules',
+        title: m.validation,
+        columns: 2,
+        fields: [
+          { id: 'validation.min', type: 'number', label: m.minValue },
+          { id: 'validation.max', type: 'number', label: m.maxValue },
+          { id: 'validation.minLength', type: 'number', label: m.minLength, validation: { min: 0 }, props: { step: 1 } },
+          { id: 'validation.maxLength', type: 'number', label: m.maxLength, validation: { min: 0 }, props: { step: 1 } },
+          { id: 'validation.pattern', type: 'text', label: m.pattern, description: m.patternDescription },
+          { id: 'validation.patternMessage', type: 'text', label: m.patternMessage },
+        ],
+      },
+    ],
+  };
+}
 const FIELD_KEYS = ['id', 'label', 'description', 'placeholder', 'required', 'disabled', 'span', 'validation'] as const;
 
-const SECTION_PANEL: FormDef = {
-  id: 'lf-builder-section',
-  version: 1,
-  fields: [
-    { id: 'id', type: 'text', label: 'ID', required: true },
-    { id: 'title', type: 'text', label: 'Title' },
-    { id: 'description', type: 'textarea', label: 'Description', props: { rows: 2 } },
-    { id: 'columns', type: 'number', label: 'Columns', description: 'Grid columns for this section (1–4).', validation: { min: 1, max: 4 }, props: { step: 1 } },
-  ],
-};
+function sectionPanel(m: BuilderMessages): FormDef {
+  return {
+    id: 'lf-builder-section',
+    version: 1,
+    fields: [
+      { id: 'id', type: 'text', label: m.id, required: true },
+      { id: 'title', type: 'text', label: m.title },
+      { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
+      { id: 'columns', type: 'number', label: m.columns, description: m.columnsDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },
+    ],
+  };
+}
 const SECTION_KEYS = ['id', 'title', 'description', 'columns'] as const;
 
-const FORM_PANEL: FormDef = {
-  id: 'lf-builder-form',
-  version: 1,
-  fields: [
-    { id: 'id', type: 'text', label: 'Form ID', required: true },
-    { id: 'title', type: 'text', label: 'Title' },
-    { id: 'description', type: 'textarea', label: 'Description', props: { rows: 2 } },
-  ],
-};
+function formPanel(m: BuilderMessages): FormDef {
+  return {
+    id: 'lf-builder-form',
+    version: 1,
+    fields: [
+      { id: 'id', type: 'text', label: m.formId, required: true },
+      { id: 'title', type: 'text', label: m.title },
+      { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
+    ],
+  };
+}
 const FORM_KEYS = ['id', 'title', 'description'] as const;
 
 /** Panel forms have no submit button: every change is applied as it happens. */
@@ -140,9 +147,10 @@ function PanelForm({
 }
 
 function IssueList({ issues }: { issues: readonly ItemIssue[] }) {
+  const messages = useBuilderMessages();
   if (issues.length === 0) return null;
   return (
-    <ul className="lf-builder-issues" aria-label="Problems">
+    <ul className="lf-builder-issues" aria-label={messages.problemsList} data-diagnostics="">
       {issues.map((issue, index) => (
         <li key={index} data-severity={issue.severity}>
           {issue.property && <code>{issue.property}</code>} {issue.message}
@@ -195,13 +203,15 @@ export function PropertyPanel(props: PropertyPanelProps) {
 
 function FormProperties({ definition, panelRegistry, issues, commit }: PropertyPanelProps) {
   const [error, setError] = useState<string>();
+  const messages = useBuilderMessages();
+  const panel = useMemo(() => formPanel(messages), [messages]);
   return (
     <div className="lf-builder-properties">
-      <h3>Form</h3>
+      <h3>{messages.formHeading}</h3>
       <IssueList issues={issues.get('') ?? []} />
       <PanelForm
-        label="Form properties"
-        definition={FORM_PANEL}
+        label={messages.formProperties}
+        definition={panel}
         initialValues={pick(definition, FORM_KEYS)}
         keys={FORM_KEYS}
         registry={panelRegistry}
@@ -210,14 +220,14 @@ function FormProperties({ definition, panelRegistry, issues, commit }: PropertyP
             commit(updateForm(definition, changes), `form:${Object.keys(changes).join(',')}`);
             setError(undefined);
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : String(cause));
+            setError(cause instanceof BuilderError ? messages.problem(cause.problem) : String(cause));
           }
         }}
       />
       {error && <p className="lf-builder-error" role="alert">{error}</p>}
       <p className="lf-builder-hint">
-        Version {definition.version}: assigned by the store when the definition is saved.
-        {definition.migrations && ` ${definition.migrations.length} migration step(s); edit them in the JSON view.`}
+        {messages.versionHint(definition.version)}
+        {definition.migrations && ` ${messages.migrationsHint(definition.migrations.length)}`}
       </p>
     </div>
   );
@@ -226,13 +236,14 @@ function FormProperties({ definition, panelRegistry, issues, commit }: PropertyP
 /** Applies a rename through the model, reporting a refusal instead of throwing. */
 function useRename(props: PropertyPanelProps, item: FormItem) {
   const [error, setError] = useState<string>();
+  const messages = useBuilderMessages();
   const rename = (definition: FormDef, newId: unknown): FormDef | undefined => {
     try {
       const next = renameItem(definition, item.id, typeof newId === 'string' ? newId : '');
       setError(undefined);
       return next;
     } catch (cause) {
-      setError(cause instanceof BuilderError ? `ID not changed: ${cause.message}` : String(cause));
+      setError(cause instanceof BuilderError ? messages.idNotChanged(messages.problem(cause.problem)) : String(cause));
       return undefined;
     }
   };
@@ -242,13 +253,15 @@ function useRename(props: PropertyPanelProps, item: FormItem) {
 function SectionProperties(props: PropertyPanelProps & { section: SectionDef }) {
   const { definition, section, panelRegistry, issues, commit, onRenamed, selectionToken } = props;
   const { rename, error } = useRename(props, section);
+  const messages = useBuilderMessages();
+  const panel = useMemo(() => sectionPanel(messages), [messages]);
   return (
     <div className="lf-builder-properties">
-      <h3>Section: {section.title ?? section.id}</h3>
+      <h3>{messages.sectionHeading(section.title ?? section.id)}</h3>
       <IssueList issues={issues.get(section.id) ?? []} />
       <PanelForm
-        label="Section properties"
-        definition={SECTION_PANEL}
+        label={messages.sectionProperties}
+        definition={panel}
         initialValues={pick(section, SECTION_KEYS)}
         keys={SECTION_KEYS}
         registry={panelRegistry}
@@ -273,11 +286,12 @@ function SectionProperties(props: PropertyPanelProps & { section: SectionDef }) 
 }
 
 function ShowIfEditor({ definition, item, commit, selectionToken }: PropertyPanelProps & { item: FormItem }) {
+  const messages = useBuilderMessages();
   return (
-    <Group title="Visibility">
+    <Group title={messages.visibility}>
       <JsonBox
-        label="Show only when (showIf)"
-        description='A condition as JSON, e.g. {"field": "attending", "equals": true}. Leave empty to always show.'
+        label={messages.showIf}
+        description={messages.showIfDescription}
         value={item.showIf}
         validate={conditionProblems}
         onChange={(showIf) => commit(updateItem(definition, item.id, { showIf: showIf as FieldDef['showIf'] }), `${selectionToken}:showIf`)}
@@ -291,16 +305,19 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
   const fieldType = registry.get(field.type);
   const { rename, error } = useRename(props, field);
   const renamedFrom = useRef(field.id).current;
+  const messages = useBuilderMessages();
+  const panel = useMemo(() => fieldPanel(messages), [messages]);
+  const typeLabel = fieldType ? messages.typeLabel(fieldType.type, fieldType.label) : undefined;
 
   return (
     <div className="lf-builder-properties">
       <h3>
-        Field: {field.label ?? field.id} <span className="lf-builder-type">{fieldType?.label ?? `Unknown type "${field.type}"`}</span>
+        {messages.fieldHeading(field.label ?? field.id)} <span className="lf-builder-type">{typeLabel ?? messages.unknownType(field.type)}</span>
       </h3>
       <IssueList issues={issues.get(field.id) ?? []} />
       <PanelForm
-        label="Field properties"
-        definition={FIELD_PANEL}
+        label={messages.fieldProperties}
+        definition={panel}
         initialValues={pick(field, FIELD_KEYS)}
         keys={FIELD_KEYS}
         registry={panelRegistry}
@@ -321,14 +338,13 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
       {error && <p className="lf-builder-error" role="alert">{error}</p>}
       {field.id !== renamedFrom && (
         <p className="lf-builder-hint" role="note">
-          Renamed from <code>{renamedFrom}</code>. Submissions already stored keep the old key: add{' '}
-          <code>{`{ "op": "rename", "from": "${renamedFrom}", "to": "${field.id}" }`}</code> to the next version's migrations.
+          {messages.renamedHint(<code>{renamedFrom}</code>, <code>{`{ "op": "rename", "from": "${renamedFrom}", "to": "${field.id}" }`}</code>)}
         </p>
       )}
-      <Group title="Default value">
+      <Group title={messages.defaultValue}>
         <DefaultValueEditor {...props} />
       </Group>
-      <Group title={`${fieldType?.label ?? field.type} settings`}>
+      <Group title={messages.typeSettings(typeLabel ?? field.type)}>
         <PropsEditor definition={definition} field={field} fieldType={fieldType} extensions={extensions} panelRegistry={panelRegistry} commit={commit} selectionToken={selectionToken} />
       </Group>
       <ShowIfEditor {...props} item={field} />
@@ -338,15 +354,16 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
 
 function DefaultValueEditor({ definition, field, registry, commit, selectionToken }: PropertyPanelProps & { field: FieldDef }) {
   const fieldType = registry.get(field.type);
+  const messages = useBuilderMessages();
   const apply = (value: unknown) => commit(updateItem(definition, field.id, { defaultValue: value }), `${selectionToken}:defaultValue`);
   if (!fieldType) {
-    return <JsonBox label="Default value (JSON)" value={field.defaultValue} onChange={apply} />;
+    return <JsonBox label={messages.defaultValueJson} value={field.defaultValue} onChange={apply} />;
   }
   // The field edits its own default, with its own control.
   const single: FormDef = {
     id: 'lf-builder-default',
     version: 1,
-    fields: [{ id: field.id, type: field.type, label: 'Default value', ...(field.props ? { props: field.props } : {}) }],
+    fields: [{ id: field.id, type: field.type, label: messages.defaultValue, ...(field.props ? { props: field.props } : {}) }],
   };
   return (
     <div className="lf-builder-panel-form">
@@ -385,7 +402,15 @@ function PropsEditor({
   fieldType: ReturnType<ReactFieldRegistry['get']>;
 }) {
   const resolved = resolveFieldProps(fieldType, field);
-  const form = useMemo(() => propsFormFromSchema(fieldType?.propsSchema), [fieldType]);
+  const messages = useBuilderMessages();
+  const form = useMemo(
+    () =>
+      propsFormFromSchema(fieldType?.propsSchema, {
+        label: (key, fallback) => messages.settingLabel(field.type, key, fallback),
+        option: (key, value) => messages.settingOption(field.type, key, value),
+      }),
+    [fieldType, field.type, messages],
+  );
   const defaults = fieldType?.defaultProps;
   const store = (props: Record<string, unknown> | undefined) =>
     commit(updateItem(definition, field.id, { props }), `${selectionToken}:props`);
@@ -416,10 +441,10 @@ function PropsEditor({
   if (!fieldType || form.wholeJson) {
     return (
       <JsonBox
-        label="Props (JSON)"
+        label={messages.propsJson}
         value={field.props}
         validate={(value) =>
-          typeof value !== 'object' || value === null || Array.isArray(value) ? ['Props must be a JSON object'] : validateWith({ ...defaults, ...(value as object) })
+          typeof value !== 'object' || value === null || Array.isArray(value) ? [messages.propsMustBeObject] : validateWith({ ...defaults, ...(value as object) })
         }
         onChange={(value) => store(value === undefined ? undefined : (value as Record<string, unknown>))}
       />
@@ -433,7 +458,7 @@ function PropsEditor({
     <>
       {fieldKeys.length > 0 && (
         <PanelForm
-          label={`${fieldType.label} settings`}
+          label={messages.typeSettings(messages.typeLabel(fieldType.type, fieldType.label))}
           definition={form.definition}
           initialValues={pick(resolved, fieldKeys)}
           keys={fieldKeys}
@@ -449,13 +474,13 @@ function PropsEditor({
       {jsonKeys.map((key) => (
         <JsonBox
           key={key}
-          label={`${key} (JSON)`}
+          label={messages.propJson(key)}
           value={resolved[key]}
           validate={(value) => validateWith({ ...resolved, [key]: value }, key)}
           onChange={(value) => store(applyPropChange(field.props, key, value, defaults, form.required))}
         />
       ))}
-      {fieldKeys.length === 0 && jsonKeys.length === 0 && <p className="lf-builder-hint">This type has no settings.</p>}
+      {fieldKeys.length === 0 && jsonKeys.length === 0 && <p className="lf-builder-hint">{messages.noSettings}</p>}
     </>
   );
 }

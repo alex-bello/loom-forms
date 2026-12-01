@@ -109,14 +109,16 @@ From address.tsx:
 ```tsx
   isEmpty: isBlank,
 
-  validate: (value) => {
+  validate: (value, _field, context) => {
     if (isBlank(value)) return undefined; // `required` covers empty addresses
     const missing = missingParts(toAddress(value));
-    return missing.length === 0 ? undefined : `Enter the ${missing.join(' and ')}`;
+    return missing.length === 0 ? undefined : addressMessages(context?.messages).addressMissing(missing);
   },
 
   toText: (value) => addressLines(value).join('\n'),
 ```
+
+The message comes from the catalog in use, so it can be translated; see [Translating a type's text](#translating-a-types-text).
 
 ## 4. Settings: `propsSchema` and `defaultProps`
 
@@ -234,6 +236,43 @@ The type then appears in the builder palette as "Address".
 
 **With a design system**, `Edit` can render the design system's inputs, or stay neutral, as here, and inherit the look from the layout components. Some adapters need to know which types are groups. The playground's Base UI adapter lists `address` among the types whose label must not be a native `<label>`, because Base UI's `Field.Label` would otherwise point at a control that doesn't exist.
 
+## Translating a type's text
+
+Built-in text comes from message catalogs (see [i18n.md](i18n.md)). A custom type keeps its own text translatable the same way:
+
+- **Define its keys and their English text,** prefixed with the type's name so they don't collide with other types' keys.
+- **`validate` and `toText`** receive `context.messages` as their last argument: the whole catalog in use. Read your keys from it, falling back to the English text for any that are missing.
+- **Components** read the same catalog with `useFormMessages()` from `@loom-forms/react`.
+
+From address.tsx:
+<!-- quote: apps/playground/src/fields/address.tsx -->
+```tsx
+export interface AddressMessages {
+  addressStreet: string;
+  addressCity: string;
+  addressCountry: string;
+  addressMissing(parts: Array<'street' | 'city'>): string;
+}
+
+export const defaultAddressMessages: AddressMessages = {
+  addressStreet: 'Street',
+  addressCity: 'City',
+  addressCountry: 'Country',
+  addressMissing: (parts) => `Enter the ${parts.join(' and ')}`,
+};
+
+/** The catalog in use, with English for any address key it lacks. */
+const addressMessages = (catalog: object | undefined): AddressMessages => ({ ...defaultAddressMessages, ...catalog });
+```
+
+An app then adds the type's keys to the catalog it already passes:
+
+```tsx
+<LoomFormsProvider messages={{ ...germanFormMessages, addressStreet: 'Straße', addressCity: 'Ort', addressMissing: () => 'Bitte Straße und Ort angeben' }}>
+```
+
+Settings defaults such as `postcodeLabel: 'Postcode'` are the author's text, not the library's: they are stored in the definition, and an author writing a German form types German into them.
+
 ## Registration errors
 
 `createRegistry` and `registry.with()` check every type before adding it, and throw a `FieldTypeError` that names the type and lists every problem:
@@ -258,6 +297,7 @@ Test a new type with its real registry, as the example's tests do:
 - **Clearing:** clearing every part returns the empty value.
 - **Bad values:** `isEmpty` and `toText` cope with `undefined`, `null` and malformed values.
 - **Text:** `toText` is `''` when empty. `renderText` and `renderMarkdown` read well, and markdown escapes hostile input.
+- **Translation:** the type's own text comes from `context.messages` or `useFormMessages()`, with English fallbacks.
 - **Read-only view:** it shows the value through `Display`, or the text.
 - **Builder:** the type is in the palette, its generated settings change `props`, and its default value can be set.
 - **Design systems:** repeat the form tests with each design-system adapter you ship.

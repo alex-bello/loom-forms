@@ -1,5 +1,5 @@
 import { isSection, MAX_SECTION_DEPTH, type FormDef } from '@loom-forms/core';
-import { findItem, sectionHeight, type BuilderErrorCode, type ParentId } from './model';
+import { describeProblem, findItem, problemCode, sectionHeight, type BuilderErrorCode, type BuilderProblem, type ParentId } from './model';
 
 /**
  * Drag-and-drop resolution, free of React and of any drag library: where a
@@ -27,9 +27,15 @@ export type DropResult =
       /** The item would end up where it already is. */
       unchanged: boolean;
     }
-  | { ok: false; code: BuilderErrorCode; reason: string };
+  | {
+      ok: false;
+      code: BuilderErrorCode;
+      /** The English text; the builder shows `BuilderMessages.problem(problem)` instead. */
+      reason: string;
+      problem: BuilderProblem;
+    };
 
-const refuse = (code: BuilderErrorCode, reason: string): DropResult => ({ ok: false, code, reason });
+const refuse = (problem: BuilderProblem): DropResult => ({ ok: false, code: problemCode(problem), reason: describeProblem(problem), problem });
 
 /** `before` in the upper half of a row; below that, `after` a field or `inside` a section. */
 export function placementFor(section: boolean, fraction: number): DropPlacement {
@@ -48,9 +54,9 @@ export function resolveDrop(
   over: DropOver | null | undefined,
   placement: DropPlacement = 'before',
 ): DropResult {
-  if (!over) return refuse('unknown-item', 'There is nowhere to drop it here');
+  if (!over) return refuse({ kind: 'nowhere' });
   const moving = active.kind === 'item' ? findItem(def, active.id) : undefined;
-  if (active.kind === 'item' && !moving) return refuse('unknown-item', `No item "${active.id}"`);
+  if (active.kind === 'item' && !moving) return refuse({ kind: 'no-item', id: active.id });
 
   let parent: ParentId;
   let index: number;
@@ -60,15 +66,15 @@ export function resolveDrop(
       index = def.fields.length;
     } else {
       const section = findItem(def, parent);
-      if (!section) return refuse('unknown-item', `No section "${parent}"`);
-      if (!isSection(section.item)) return refuse('not-a-section', `"${parent}" is a field, not a section`);
+      if (!section) return refuse({ kind: 'no-section', id: parent });
+      if (!isSection(section.item)) return refuse({ kind: 'not-a-section', id: parent });
       index = section.item.fields.length;
     }
   } else {
     const target = findItem(def, over.id);
-    if (!target) return refuse('unknown-item', `No item "${over.id}"`);
+    if (!target) return refuse({ kind: 'no-item', id: over.id });
     if (placement === 'inside') {
-      if (!isSection(target.item)) return refuse('not-a-section', `"${over.id}" is a field, not a section`);
+      if (!isSection(target.item)) return refuse({ kind: 'not-a-section', id: over.id });
       parent = target.item.id;
       index = 0;
     } else {
@@ -78,11 +84,11 @@ export function resolveDrop(
   }
 
   if (moving && isSection(moving.item) && parent !== null && (parent === moving.item.id || findItem(moving.item, parent))) {
-    return refuse('into-itself', 'A section cannot go inside itself or a section inside it');
+    return refuse({ kind: 'into-own-tree' });
   }
   const height = moving ? sectionHeight(moving.item) : active.kind === 'new-section' ? 1 : 0;
   const depth = parent === null ? 0 : findItem(def, parent)!.depth + 1;
-  if (depth + height > MAX_SECTION_DEPTH) return refuse('too-deep', `Sections may nest at most ${MAX_SECTION_DEPTH} levels deep`);
+  if (depth + height > MAX_SECTION_DEPTH) return refuse({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
 
   let unchanged = false;
   if (moving && moving.parent === parent) {
@@ -94,7 +100,7 @@ export function resolveDrop(
 
 /** A key that is equal for drops with the same outcome, so repeated positions can be skipped. */
 export function dropKey(result: DropResult): string {
-  return result.ok ? `ok:${result.parent ?? ''}:${result.index}` : `no:${result.reason}`;
+  return result.ok ? `ok:${result.parent ?? ''}:${result.index}` : `no:${JSON.stringify(result.problem)}`;
 }
 
 // ---- Geometry, for pointer hit-testing and keyboard steps ----

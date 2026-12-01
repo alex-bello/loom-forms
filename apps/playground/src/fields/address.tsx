@@ -1,4 +1,4 @@
-import { defineFieldType, type FieldDef } from '@loom-forms/react';
+import { defineFieldType, useFormMessages, type FieldDef } from '@loom-forms/react';
 import { z } from 'zod';
 
 /*
@@ -48,9 +48,30 @@ function addressLines(input: unknown): string[] {
 }
 
 /** Which of the parts every address needs are missing. */
-function missingParts(value: Address): string[] {
+function missingParts(value: Address): Array<'street' | 'city'> {
   return (['street', 'city'] as const).filter((part) => value[part].trim() === '');
 }
+
+/**
+ * The address field's own messages. An app translates them by adding these
+ * keys to the catalog it gives `<LoomFormsProvider messages>`.
+ */
+export interface AddressMessages {
+  addressStreet: string;
+  addressCity: string;
+  addressCountry: string;
+  addressMissing(parts: Array<'street' | 'city'>): string;
+}
+
+export const defaultAddressMessages: AddressMessages = {
+  addressStreet: 'Street',
+  addressCity: 'City',
+  addressCountry: 'Country',
+  addressMissing: (parts) => `Enter the ${parts.join(' and ')}`,
+};
+
+/** The catalog in use, with English for any address key it lacks. */
+const addressMessages = (catalog: object | undefined): AddressMessages => ({ ...defaultAddressMessages, ...catalog });
 
 /** The group's accessible name: the field's label, as the wrapper shows it. */
 const groupLabel = (field: FieldDef) => field.label ?? field.id;
@@ -64,10 +85,10 @@ export const addressField = defineFieldType<AddressValue>({
 
   isEmpty: isBlank,
 
-  validate: (value) => {
+  validate: (value, _field, context) => {
     if (isBlank(value)) return undefined; // `required` covers empty addresses
     const missing = missingParts(toAddress(value));
-    return missing.length === 0 ? undefined : `Enter the ${missing.join(' and ')}`;
+    return missing.length === 0 ? undefined : addressMessages(context?.messages).addressMissing(missing);
   },
 
   toText: (value) => addressLines(value).join('\n'),
@@ -82,6 +103,7 @@ export const addressField = defineFieldType<AddressValue>({
 
   Edit: ({ id, name, field, props, value, onChange, onBlur, describedBy, invalid, disabled }) => {
     const { showCountry, postcodeLabel } = { ...DEFAULT_PROPS, ...props } as AddressProps;
+    const text = addressMessages(useFormMessages());
     const current = toAddress(value);
     const set = (part: keyof Address, text: string) => {
       const next = { ...current, [part]: text };
@@ -107,10 +129,10 @@ export const addressField = defineFieldType<AddressValue>({
     );
     return (
       <div className="address" role="group" aria-label={groupLabel(field)} aria-describedby={describedBy}>
-        {input('street', 'Street', 'address-line1', true)}
-        {input('city', 'City', 'address-level2')}
+        {input('street', text.addressStreet, 'address-line1', true)}
+        {input('city', text.addressCity, 'address-level2')}
         {input('postcode', postcodeLabel, 'postal-code')}
-        {showCountry && input('country', 'Country', 'country-name')}
+        {showCountry && input('country', text.addressCountry, 'country-name')}
       </div>
     );
   },

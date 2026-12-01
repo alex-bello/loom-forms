@@ -1,14 +1,23 @@
 /*
- * Optional layout for @loom-forms/builder. Colors inherit from the page; the
- * --lf-builder-* properties can be overridden. Import after your own styles:
+ * Optional layout for @loom-forms/builder. Text colours inherit from the page;
+ * the --lf-builder-* properties can be overridden (see docs/theming.md).
+ * Colours follow the page's `color-scheme` through `light-dark()`, and
+ * `data-lf-theme="light"` or `"dark"` on an ancestor forces one scheme.
+ * Import after your own styles:
  *   import '@loom-forms/builder/styles.css';
  */
+/* `:root[…]` outweighs a page's own `:root { color-scheme: … }`, wherever it is loaded. */
+:root[data-lf-theme='light'], [data-lf-theme='light'] { color-scheme: light; }
+:root[data-lf-theme='dark'], [data-lf-theme='dark'] { color-scheme: dark; }
+
 .lf-builder {
   --lf-builder-border: color-mix(in srgb, currentColor 18%, transparent);
   --lf-builder-muted: color-mix(in srgb, currentColor 62%, transparent);
-  --lf-builder-accent: #2563eb;
-  --lf-builder-error: #b42318;
-  --lf-builder-warning: #9a6700;
+  --lf-builder-accent: light-dark(#2563eb, #7aa7ff);
+  --lf-builder-error: light-dark(#b42318, #ff8f87);
+  --lf-builder-warning: light-dark(#9a6700, #f2c14e);
+  /* Text on the error and warning badges. */
+  --lf-builder-on-badge: light-dark(#ffffff, #16191d);
   --lf-builder-gap: 16px;
   --lf-builder-surface: Canvas;
   container-type: inline-size;
@@ -58,8 +67,13 @@
 .lf-builder-hint { margin: 6px 0 0; color: var(--lf-builder-muted); font-size: 0.8125rem; }
 
 .lf-builder-outline { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.lf-builder-outline .lf-builder-outline { margin: 4px 0 0 12px; padding-left: 10px; border-left: 2px solid var(--lf-builder-border); }
-.lf-builder-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px; min-width: 0; border-radius: 6px; }
+.lf-builder-outline .lf-builder-outline {
+  margin: 4px 0 0;
+  margin-inline-start: 12px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--lf-builder-border);
+}
+.lf-builder-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px; min-width: 0; border-radius: 6px; }
 .lf-builder-row > .lf-builder-row-actions { grid-column: 2; }
 .lf-builder-handle {
   padding: 0 4px;
@@ -81,23 +95,28 @@
   border-radius: 6px;
   background: transparent;
   color: inherit;
-  text-align: left;
+  text-align: start;
   min-width: 0;
   flex-wrap: wrap;
 }
 .lf-builder-name { min-width: 0; overflow-wrap: anywhere; }
-.lf-builder-select[aria-pressed='true'] { border-color: var(--lf-builder-accent); box-shadow: inset 3px 0 0 var(--lf-builder-accent); }
+.lf-builder-select[aria-pressed='true'] {
+  border-color: var(--lf-builder-accent);
+  /* A thicker start edge marks the selection; the padding keeps the text in place. */
+  border-inline-start-width: 4px;
+  padding-inline-start: 5px;
+}
 .lf-builder-form-row { margin-bottom: 8px; }
 .lf-builder-item[data-kind='section'] > .lf-builder-row .lf-builder-name { font-weight: 600; }
 .lf-builder-meta { min-width: 0; color: var(--lf-builder-muted); font-size: 0.75rem; overflow-wrap: anywhere; }
 .lf-builder-badge {
-  margin-left: auto;
+  margin-inline-start: auto;
   min-width: 1.25rem;
   padding: 0 6px;
   border-radius: 999px;
   font-size: 0.75rem;
   text-align: center;
-  color: #fff;
+  color: var(--lf-builder-on-badge);
   background: var(--lf-builder-warning);
 }
 .lf-builder-badge[data-severity='error'] { background: var(--lf-builder-error); }
@@ -110,17 +129,33 @@
   color: inherit;
   font: inherit;
 }
-.lf-builder-empty { margin: 4px 0 0 12px; color: var(--lf-builder-muted); font-size: 0.8125rem; }
+.lf-builder-empty { margin: 4px 0 0; margin-inline-start: 12px; color: var(--lf-builder-muted); font-size: 0.8125rem; }
 
-/* Drag-and-drop: the drop line sits in the gap between rows, so nothing shifts while dragging. */
+/*
+ * Drag-and-drop: the drop line sits in the gap between rows, so nothing shifts
+ * while dragging. It is a pseudo-element with its own colour (not a shadow),
+ * so it stays visible in forced-colors mode.
+ */
 .lf-builder-item[data-dragging] > .lf-builder-row { opacity: 0.4; }
-.lf-builder-row[data-drop='before'] { box-shadow: 0 -3px 0 var(--lf-builder-accent); }
-.lf-builder-row[data-drop='after'] { box-shadow: 0 3px 0 var(--lf-builder-accent); }
+.lf-builder-row[data-drop='before']::before,
+.lf-builder-row[data-drop='after']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--lf-builder-accent);
+  pointer-events: none;
+  forced-color-adjust: none;
+}
+.lf-builder-row[data-drop='before']::before { top: -4px; }
+.lf-builder-row[data-drop='after']::after { bottom: -4px; }
 .lf-builder-row[data-drop='inside'] > .lf-builder-select {
   border-color: var(--lf-builder-accent);
   background: color-mix(in srgb, var(--lf-builder-accent) 12%, transparent);
 }
-.lf-builder-row[data-drop-refused] { box-shadow: none; outline: 2px dashed var(--lf-builder-error); outline-offset: 1px; }
+.lf-builder-row[data-drop-refused] { outline: 2px dashed var(--lf-builder-error); outline-offset: 1px; }
+.lf-builder-row[data-drop-refused]::before, .lf-builder-row[data-drop-refused]::after { display: none; }
 .lf-builder-row[data-drop-refused] > .lf-builder-select { border-color: var(--lf-builder-error); background: transparent; }
 .lf-builder-drop-end { padding: 4px 8px; border: 1px dashed var(--lf-builder-border); border-radius: 6px; }
 /* End-of-list areas keep their size when idle, so a drag starting doesn't shift the rows. */
@@ -168,11 +203,11 @@
 .lf-builder-properties { display: grid; gap: 8px; }
 .lf-builder-type { color: var(--lf-builder-muted); font-weight: normal; font-size: 0.8125rem; }
 .lf-builder-group { border-top: 1px solid var(--lf-builder-border); padding-top: 4px; }
-.lf-builder-issues { margin: 0; padding-left: 18px; }
+.lf-builder-issues { margin: 0; padding-inline-start: 18px; }
 .lf-builder-issues li[data-severity='error'], .lf-builder-error, .lf-builder-errors { color: var(--lf-builder-error); }
 .lf-builder-issues li[data-severity='warning'] { color: var(--lf-builder-warning); }
 .lf-builder-error { margin: 0; }
-.lf-builder-errors { margin: 4px 0 0; padding-left: 18px; }
+.lf-builder-errors { margin: 4px 0 0; padding-inline-start: 18px; }
 .lf-builder-json-box { display: grid; gap: 4px; }
 .lf-builder-json-box textarea, .lf-builder-json textarea {
   width: 100%;
@@ -180,7 +215,7 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.75rem;
 }
-.lf-builder-options ol { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 6px; }
+.lf-builder-options ol { margin: 0 0 8px; padding-inline-start: 18px; display: grid; gap: 6px; }
 .lf-builder-options li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .lf-builder-options input { min-width: 0; flex: 1 1 6rem; }
 
@@ -206,4 +241,24 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/*
+ * Forced colors: backgrounds and shadows are replaced by the system, so the
+ * states drawn with them get system colours, borders or outlines.
+ */
+@media (forced-colors: active) {
+  .lf-builder-row[data-drop='before']::before,
+  .lf-builder-row[data-drop='after']::after { background: Highlight; }
+  .lf-builder-select[aria-pressed='true'] { border-color: Highlight; }
+  .lf-builder-row[data-drop='inside'] > .lf-builder-select { border: 2px solid Highlight; }
+  .lf-builder-row[data-drop-refused] { outline-color: Mark; }
+  .lf-builder-drop-end[data-drop] { border: 2px solid Highlight; }
+  .lf-builder-badge { border: 1px solid CanvasText; }
+  .lf-builder-tabs [aria-selected='true'] { border-color: Highlight; border-width: 2px; }
+  .lf-builder-overlay { border-color: Highlight; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lf-builder * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
