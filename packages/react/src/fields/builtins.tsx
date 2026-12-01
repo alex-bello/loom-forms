@@ -1,6 +1,5 @@
 import {
   checkboxFieldType,
-  createRegistry,
   getSelectOptions,
   numberFieldType,
   selectFieldType,
@@ -8,6 +7,7 @@ import {
   textFieldType,
 } from '@loom-forms/core';
 import { useState } from 'react';
+import { createFieldRegistry } from '../registry';
 import { defineFieldType, type AnyFieldType, type FieldEditProps } from '../types';
 
 /** The attributes every native control shares. */
@@ -128,4 +128,4 @@ export const selectField = defineFieldType({ ...selectFieldType, Edit: SelectEdi
 export const defaultFieldTypes: readonly AnyFieldType[] = [textField, textareaField, numberField, checkboxField, selectField];
 
 /** Registry used by `<Form>` when neither a prop nor a provider supplies one. */
-export const defaultRegistry = createRegistry(defaultFieldTypes);
+export const defaultRegistry = createFieldRegistry(defaultFieldTypes);

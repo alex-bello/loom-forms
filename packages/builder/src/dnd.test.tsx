@@ -1,5 +1,5 @@
 import { parseFormDef, type FormDef, type FormItem } from '@loom-forms/core';
-import { Form } from '@loom-forms/react';
+import { defaultRegistry, defineFieldType, Form, type ReactFieldRegistry } from '@loom-forms/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -45,7 +45,7 @@ const start: FormDef = {
   fields: [field('name', 'Name'), { kind: 'section', id: 'contact', title: 'Contact', columns: 2, fields: [field('email', 'Email'), field('phone', 'Phone')] }, field('notes', 'Notes')],
 };
 
-function setup(initial: FormDef = start) {
+function setup(initial: FormDef = start, registry?: ReactFieldRegistry) {
   const emitted: FormDef[] = [];
   let current = initial;
   function Harness() {
@@ -54,6 +54,7 @@ function setup(initial: FormDef = start) {
     return (
       <FormBuilder
         definition={definition}
+        registry={registry}
         onChange={(next) => {
           emitted.push(next);
           setDefinition(next);
@@ -259,6 +260,23 @@ describe('pointer drag-and-drop', () => {
     expect(emitted).toHaveLength(0);
     await user.click(entry);
     expect(shape(definition().fields)).toEqual(['name', ['contact', ['email', 'phone']], 'notes', 'checkbox1']);
+  });
+
+  it('adds a field, not a section, for a custom type named "section", by click and by drag', async () => {
+    const legal = defineFieldType<string>({ type: 'section', label: 'Legal clause', emptyValue: '', toText: (value) => value, Edit: () => null });
+    const { user, definition } = setup(start, defaultRegistry.with(legal));
+    const palette = within(screen.getByRole('region', { name: 'Palette' }));
+    await user.click(palette.getByRole('button', { name: 'Legal clause' }));
+    pointer(palette.getByRole('button', { name: 'Legal clause' }), () => at(document.querySelector('[data-select-id="email"]')!.parentElement!, 0.25));
+    const added = [definition().fields[3], (definition().fields[1] as { fields: FormItem[] }).fields[0]];
+    expect(added).toEqual([
+      { id: 'section1', type: 'section', label: 'Legal clause' },
+      { id: 'section2', type: 'section', label: 'Legal clause' },
+    ]);
+    // The palette's own Section entry still adds a section (after the selected field, in Contact).
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await user.click(palette.getByRole('button', { name: 'Section' }));
+    expect((definition().fields[1] as { fields: FormItem[] }).fields[1]).toMatchObject({ kind: 'section', id: 'section3', fields: [] });
   });
 });
 

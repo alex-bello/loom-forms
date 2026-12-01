@@ -3,7 +3,6 @@ import {
   createHttpStore,
   createLocalStorageStore,
   createSubmission,
-  defaultRegistry,
   Form,
   LoomFormsProvider,
   parseFormDefJson,
@@ -18,8 +17,8 @@ import {
 } from '@loom-forms/react';
 import { FormBuilder } from '@loom-forms/builder';
 import { useMemo, useState } from 'react';
-import { baseUiComponents, baseUiRegistry } from './adapters/baseui';
-import { ratingField } from './ratingField';
+import { baseUiComponents } from './adapters/baseui';
+import { registries } from './registries';
 import sampleForm from './sample-form.json';
 import { StoragePanel } from './StoragePanel';
 import { SubmissionView } from './SubmissionView';
@@ -43,11 +42,6 @@ const backends: ReadonlyArray<readonly [Backend, string]> = import.meta.env.DEV
 type Renderer = 'default' | 'baseui';
 type View = 'edit' | 'display' | 'text' | 'markdown';
 type Editor = 'json' | 'builder';
-
-const registries = {
-  default: defaultRegistry.with(ratingField),
-  baseui: baseUiRegistry.with(ratingField),
-};
 
 /** Demonstrates precedence: this beats any `defaultValue` in the definition. */
 const initialValues: FormValues = { contact: { email: 'ada@example.com' } };
@@ -166,7 +160,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–7: one JSON definition, written by hand or in the builder, with sections, columns and conditional fields, rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract.</p>
+          <p>Stages 1–8: one JSON definition, written by hand or in the builder, with sections, columns, conditional fields and custom field types (address, rating), rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract.</p>
         </div>
         <Segmented<Renderer>
           label="Renderer"

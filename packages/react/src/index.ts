@@ -4,6 +4,7 @@ export * from '@loom-forms/core';
 export { Form, type DisplayFormProps, type EditFormProps, type FormProps } from './Form';
 export { LoomFormsProvider, useLoomFormsContext, type LoomFormsProviderProps } from './context';
 export { defaultComponents } from './components';
+export { createFieldRegistry } from './registry';
 export {
   checkboxField,
   defaultFieldTypes,

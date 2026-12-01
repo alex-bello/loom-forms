@@ -101,6 +101,7 @@ function PanelForm({
   registry,
   onChanges,
   label,
+  raw = false,
 }: {
   definition: FormDef;
   initialValues: FormValues;
@@ -108,6 +109,12 @@ function PanelForm({
   registry: ReactFieldRegistry;
   onChanges(changes: Record<string, unknown>): void;
   label: string;
+  /**
+   * Report values as entered instead of normalized (`false`, `''` and `null`
+   * as "not set"). Type settings need this: `false` must be storable when the
+   * type's default is `true`, and `applyPropChange` decides what is left out.
+   */
+  raw?: boolean;
 }) {
   const last = useRef(pick(initialValues, keys));
   return (
@@ -120,8 +127,9 @@ function PanelForm({
         onChange={(values) => {
           const changes: Record<string, unknown> = {};
           for (const key of keys) {
-            const value = normalize(getPath(values, key) ?? values[key]);
-            if (!jsonEqual(normalize(last.current[key]), value)) changes[key] = value;
+            const entered = getPath(values, key) ?? values[key];
+            const value = normalize(entered);
+            if (!jsonEqual(normalize(last.current[key]), value)) changes[key] = raw ? entered : value;
           }
           last.current = pick(values, keys);
           if (Object.keys(changes).length > 0) onChanges(changes);
@@ -430,6 +438,7 @@ function PropsEditor({
           initialValues={pick(resolved, fieldKeys)}
           keys={fieldKeys}
           registry={panelRegistry}
+          raw
           onChanges={(changes) => {
             let props = field.props;
             for (const [key, value] of Object.entries(changes)) props = applyPropChange(props, key, value, defaults, form.required);

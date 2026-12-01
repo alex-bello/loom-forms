@@ -1,22 +1,22 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop and **Stage 7** (versioned storage, migrations and the HTTP storage contract).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract) and **Stage 8** (custom field types: registration checks and a recipe).
 
 ## Packages
 
 | Path | Package | What it is |
 | --- | --- | --- |
-| `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry, dot-path values, validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
+| `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry (with registration checks), dot-path values, validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
 | `packages/react` | `@loom-forms/react` | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
 | `packages/builder` | `@loom-forms/builder` | `<FormBuilder>`: palette, outline of fields and sections, drag-and-drop (pointer and keyboard), generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
-| `apps/playground` | — | Vite app: JSON editor or builder, Edit / Display / Text / Markdown views, storage panel, plus an example Base UI adapter. |
+| `apps/playground` | — | Vite app: JSON editor or builder, Edit / Display / Text / Markdown views, storage panel, an example Base UI adapter, and the custom address and rating field types (tested). |
 
 ## Getting started
 
 ```bash
 pnpm install
 pnpm dev         # playground at http://localhost:5173
-pnpm test        # Vitest, all packages
+pnpm test        # Vitest, all packages and the playground
 pnpm typecheck
 pnpm build       # Vite library builds + tsc declarations
 ```
@@ -279,6 +279,27 @@ A definition version can carry `migrations`: the steps that turn values collecte
 | `setDefault` | Sets `value` at `field` only if it has no value. |
 
 Keys no step mentions are kept. `applyMigrations(values, steps)` and `migrateValues(values, laterVersions)` are exported for servers; a backend that migrates stored submissions must implement the table above exactly. `checkDefinition` warns about steps that write to a field the version doesn't have, or remove or move a field it still has.
+
+## Custom field types
+
+Register your own field types once, and they work in the editable form, the read-only view, text and markdown output, and the builder (palette, generated settings, default value). **[docs/custom-field-types.md](docs/custom-field-types.md)** walks through the contract step by step with a worked example, the playground's [address field](apps/playground/src/fields/address.tsx): an object value with its own emptiness rule, validation, multi-line text and `Display`.
+
+```tsx
+import { defaultRegistry, defineFieldType } from '@loom-forms/react';
+
+const ratingField = defineFieldType<number | null>({
+  type: 'rating',               // letters, digits, _ and -, with . or : between parts (acme:rating)
+  label: 'Rating',              // the palette entry
+  emptyValue: null,
+  toText: (value) => (value == null ? '' : `${value} / 5`), // '' when empty: left out of text output
+  Edit: RatingStars,            // a component; receives value, onChange, id, describedBy, …
+});
+const registry = defaultRegistry.with(ratingField);
+```
+
+- **Registration is checked.** `createRegistry` and `registry.with()` throw a `FieldTypeError` listing every problem with a type: a bad `type` name, a missing `label`, `emptyValue` or `toText`, members of the wrong kind, or the same type twice in one call. `defaultRegistry` (and `createFieldRegistry`) also check that `Edit` and `Display` are components and `labelPlacement` is valid. `checkFieldType(fieldType)` reports the core problems without throwing.
+- **Replacing** a type registered earlier is allowed: that is how a design system swaps a built-in's `Edit` (below).
+- Markdown always escapes `toText`, so custom types can't break the markdown output.
 
 ## Using your own design system
 

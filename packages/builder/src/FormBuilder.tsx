@@ -4,7 +4,7 @@ import { defaultRegistry, Form, useLoomFormsContext, type FormComponents, type R
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Canvas, type CanvasAction } from './Canvas';
 import { PaletteEntry, useBuilderDnd, type DragData } from './dnd';
-import type { DropResult } from './drop';
+import type { DragSource, DropResult } from './drop';
 import { defaultExtensions, type BuilderExtensions } from './extensions';
 import { useBuilderHistory } from './history';
 import { issuesByItem } from './issues';
@@ -12,6 +12,9 @@ import { JsonView } from './JsonView';
 import { BuilderError, createField, createSection, duplicateItem, findItem, insertItem, moveItem, removeItem, type ParentId } from './model';
 import { itemName, parentName } from './names';
 import { PropertyPanel } from './PropertyPanel';
+
+/** What a palette entry adds: a field of a registered type, or a section. */
+type NewItemSource = Exclude<DragSource, { kind: 'item' }>;
 
 export interface FormBuilderProps {
   /** The definition being edited. The builder is controlled: it never keeps its own copy. */
@@ -96,11 +99,12 @@ export function FormBuilder({ definition, onChange, registry: registryProp, comp
     }
   };
 
-  const newItem = (kind: 'section' | string) =>
-    kind === 'section' ? createSection(definition) : createField(definition, kind, registry, extensions[kind]);
+  /** A new item for a palette entry. Sources keep a field type named "section" apart from a new section. */
+  const newItem = (source: NewItemSource) =>
+    source.kind === 'new-section' ? createSection(definition) : createField(definition, source.type, registry, extensions[source.type]);
 
-  const add = (kind: 'section' | string) => {
-    const item = newItem(kind);
+  const add = (source: NewItemSource) => {
+    const item = newItem(source);
     const location = selectedId === null ? undefined : findItem(definition, selectedId);
     let parent: ParentId = null;
     let index = definition.fields.length;
@@ -160,7 +164,7 @@ export function FormBuilder({ definition, onChange, registry: registryProp, comp
       if (apply(() => moveItem(definition, id, parent, index), `Moved ${data.name} to ${where}.`)) select(id);
       return;
     }
-    const item = newItem(data.source.kind === 'new-section' ? 'section' : data.source.type);
+    const item = newItem(data.source);
     if (apply(() => insertItem(definition, item, parent, index), `Added ${itemName(item)} at ${where}.`)) select(item.id);
   };
   const dnd = useBuilderDnd({ definition, onDrop, announce: setAnnouncement });
@@ -203,12 +207,12 @@ export function FormBuilder({ definition, onChange, registry: registryProp, comp
                     source={{ kind: 'new-field', type: fieldType.type }}
                     label={fieldType.label}
                     name={`new ${fieldType.label} field`}
-                    onAdd={() => add(fieldType.type)}
+                    onAdd={() => add({ kind: 'new-field', type: fieldType.type })}
                   />
                 </li>
               ))}
               <li>
-                <PaletteEntry source={{ kind: 'new-section' }} label="Section" name="new section" onAdd={() => add('section')} />
+                <PaletteEntry source={{ kind: 'new-section' }} label="Section" name="new section" onAdd={() => add({ kind: 'new-section' })} />
               </li>
             </ul>
             <p className="lf-builder-hint">

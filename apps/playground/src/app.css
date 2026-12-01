@@ -119,6 +119,16 @@ body {
 .rating-display { display: inline-flex; gap: 1px; font-size: 1.125rem; line-height: 1; color: #c9ccd1; }
 .rating-display [data-filled] { color: #e0a100; }
 
+/* Custom address field (shared by both renderers) */
+.address { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.address-part { display: grid; gap: 2px; font-size: 0.8125rem; color: #4b5563; }
+.address-part[data-part='street'] { grid-column: 1 / -1; }
+.address-part input { font: inherit; font-size: 0.9375rem; padding: 6px 8px; border: 1px solid #c9ccd1; border-radius: 6px; color: #111827; min-width: 0; }
+.address-part input[aria-invalid='true'] { border-color: #dc2626; }
+.address-part input:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.address-display { display: grid; font-style: normal; }
+@media (max-width: 480px) { .address { grid-template-columns: minmax(0, 1fr); } }
+
 .view-switch { justify-self: start; }
 .text-output {
   margin: 0;

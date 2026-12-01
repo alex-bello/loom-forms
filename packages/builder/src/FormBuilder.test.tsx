@@ -252,6 +252,28 @@ describe('property panel', () => {
     expect(findItem(definition(), 'stars')?.item).toEqual({ id: 'stars', type: 'rating', props: { max: 7, icons: ['★', '☆'] } });
   });
 
+  it('stores a boolean setting turned off when its default is on, and drops it when turned back on', async () => {
+    const card = defineFieldType<string>({
+      type: 'card',
+      label: 'Card',
+      emptyValue: '',
+      defaultProps: { showIcon: true, compact: false },
+      propsSchema: z.strictObject({ showIcon: z.boolean(), compact: z.boolean() }),
+      toText: (value) => value,
+      Edit: ({ id }) => <input id={id} />,
+    });
+    const { user, definition } = setup({ ...empty, fields: [{ id: 'c', type: 'card' }] }, { registry: defaultRegistry.with(card) });
+    await selectItem(user, 'c');
+    const settings = within(screen.getByRole('group', { name: 'Card settings' }));
+    await user.click(settings.getByRole('checkbox', { name: 'Show icon' }));
+    expect(findItem(definition(), 'c')?.item).toEqual({ id: 'c', type: 'card', props: { showIcon: false } });
+    await user.click(settings.getByRole('checkbox', { name: 'Compact' }));
+    expect(findItem(definition(), 'c')?.item).toEqual({ id: 'c', type: 'card', props: { showIcon: false, compact: true } });
+    await user.click(settings.getByRole('checkbox', { name: 'Show icon' }));
+    await user.click(settings.getByRole('checkbox', { name: 'Compact' }));
+    expect(findItem(definition(), 'c')?.item).toEqual({ id: 'c', type: 'card' });
+  });
+
   it('uses an extension PropsEditor instead of the generated form', async () => {
     const PropsEditor = vi.fn(({ onChange }: { onChange(props: Record<string, unknown>): void }) => (
       <button type="button" onClick={() => onChange({ max: 3 })}>

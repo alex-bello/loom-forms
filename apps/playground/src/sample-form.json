@@ -97,6 +97,12 @@
       ]
     },
     {
+      "id": "delivery",
+      "type": "address",
+      "label": "Delivery address",
+      "description": "Optional. Where to post your badge; a custom field type with an object value."
+    },
+    {
       "id": "excitement",
       "type": "rating",
       "label": "How excited are you?",

@@ -46,50 +46,137 @@ export interface FieldRegistry<T extends AnyFieldTypeCore = AnyFieldTypeCore> {
   get(type: string): T | undefined;
   has(type: string): boolean;
   list(): readonly T[];
-  /** Returns a new registry with these types added, replacing any with the same `type`. */
+  /**
+   * Returns a new registry with these types added, replacing any registered
+   * type with the same `type`. Each type is checked as in `createRegistry`, and
+   * the same `type` twice in one call throws.
+   */
   with(...types: T[]): FieldRegistry<T>;
 }
 
-function assertValidFieldType(fieldType: AnyFieldTypeCore): void {
-  if (typeof fieldType.type !== 'string' || fieldType.type.length === 0) {
-    throw new Error('Field type must have a non-empty "type"');
-  }
-  if (typeof fieldType.toText !== 'function') {
-    throw new Error(`Field type "${fieldType.type}" must implement toText()`);
+/**
+ * Allowed field type names: a letter first, then letters, digits, `_` and `-`,
+ * with `.` or `:` between segments for namespaces (`acme:address`, `geo.point`).
+ */
+export const FIELD_TYPE_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*(?:[.:][A-Za-z][A-Za-z0-9_-]*)*$/;
+export const MAX_FIELD_TYPE_LENGTH = 64;
+
+/** One problem with a field type: the member at fault (`''` for the whole type) and what is wrong. */
+export interface FieldTypeIssue {
+  member: string;
+  message: string;
+}
+
+/** Thrown by `createRegistry` and `registry.with` for a field type that cannot be registered. */
+export class FieldTypeError extends Error {
+  override readonly name = 'FieldTypeError';
+  /** The offending type's `type`, when it is a string. */
+  readonly type: string | undefined;
+  readonly issues: readonly FieldTypeIssue[];
+
+  constructor(type: string | undefined, issues: readonly FieldTypeIssue[], message?: string) {
+    super(message ?? `Field type ${type === undefined ? '' : `${JSON.stringify(type)} `}is invalid: ${issues.map((issue) => issue.message).join('; ')}`);
+    this.type = type;
+    this.issues = issues;
   }
 }
 
-function buildRegistry<T extends AnyFieldTypeCore>(byType: ReadonlyMap<string, T>): FieldRegistry<T> {
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+/**
+ * Every problem that stops a field type from being registered, or `[]`.
+ * Never throws and never calls the type's own functions. Checks the
+ * framework-agnostic members only; UI packages add their own (see
+ * `createFieldRegistry` in `@loom-forms/react`).
+ */
+export function checkFieldType(fieldType: unknown): FieldTypeIssue[] {
+  if (typeof fieldType !== 'object' || fieldType === null) {
+    return [{ member: '', message: 'a field type must be an object' }];
+  }
+  const candidate = fieldType as Record<string, unknown>;
+  const issues: FieldTypeIssue[] = [];
+  const add = (member: string, message: string) => issues.push({ member, message });
+
+  const { type } = candidate;
+  if (typeof type !== 'string' || type.length === 0) add('type', 'type must be a non-empty string');
+  else if (type.length > MAX_FIELD_TYPE_LENGTH) add('type', `type must be at most ${MAX_FIELD_TYPE_LENGTH} characters`);
+  else if (!FIELD_TYPE_PATTERN.test(type)) {
+    add('type', 'type must start with a letter and use only letters, digits, "_" and "-", with "." or ":" between parts');
+  }
+  if (typeof candidate.label !== 'string' || candidate.label.trim().length === 0) add('label', 'label must be a non-empty string');
+  if (candidate.emptyValue === undefined) add('emptyValue', 'emptyValue is missing (use null for "no value")');
+  if (typeof candidate.toText !== 'function') add('toText', 'toText must be a function');
+  for (const member of ['isEmpty', 'validate'] as const) {
+    if (candidate[member] !== undefined && typeof candidate[member] !== 'function') add(member, `${member} must be a function`);
+  }
+  if (candidate.defaultProps !== undefined && !isPlainObject(candidate.defaultProps)) add('defaultProps', 'defaultProps must be a plain object');
+  const schema = candidate.propsSchema as { safeParse?: unknown } | undefined;
+  if (schema !== undefined && (typeof schema !== 'object' || schema === null || typeof schema.safeParse !== 'function')) {
+    add('propsSchema', 'propsSchema must be a schema with safeParse(), for example a Zod schema');
+  }
+  return issues;
+}
+
+/** Options for `createRegistry`. */
+export interface RegistryOptions<T extends AnyFieldTypeCore> {
+  /**
+   * Extra checks run on every type registered with this registry and the
+   * registries `with` derives from it, after `checkFieldType`. UI packages use
+   * this for their component members.
+   */
+  check?(fieldType: T): readonly FieldTypeIssue[];
+}
+
+function assertValidFieldType<T extends AnyFieldTypeCore>(fieldType: T, options: RegistryOptions<T>): void {
+  const issues = checkFieldType(fieldType);
+  if (typeof fieldType === 'object' && fieldType !== null && options.check) issues.push(...options.check(fieldType));
+  if (issues.length === 0) return;
+  const type = typeof fieldType === 'object' && fieldType !== null && typeof fieldType.type === 'string' ? fieldType.type : undefined;
+  throw new FieldTypeError(type, issues);
+}
+
+/** Checks each type and refuses the same `type` twice in one list. */
+function collect<T extends AnyFieldTypeCore>(types: readonly T[], options: RegistryOptions<T>, hint: string): Map<string, T> {
+  const byType = new Map<string, T>();
+  for (const fieldType of types) {
+    assertValidFieldType(fieldType, options);
+    if (byType.has(fieldType.type)) {
+      throw new FieldTypeError(
+        fieldType.type,
+        [{ member: 'type', message: `"${fieldType.type}" appears twice` }],
+        `Duplicate field type "${fieldType.type}"; ${hint}`,
+      );
+    }
+    byType.set(fieldType.type, fieldType);
+  }
+  return byType;
+}
+
+function buildRegistry<T extends AnyFieldTypeCore>(byType: ReadonlyMap<string, T>, options: RegistryOptions<T>): FieldRegistry<T> {
   const list = Object.freeze([...byType.values()]);
   return {
     get: (type) => byType.get(type),
     has: (type) => byType.has(type),
     list: () => list,
     with: (...types) => {
-      const next = new Map(byType);
-      for (const fieldType of types) {
-        assertValidFieldType(fieldType);
-        next.set(fieldType.type, fieldType);
-      }
-      return buildRegistry(next);
+      const added = collect(types, options, 'pass each type once');
+      return buildRegistry(new Map([...byType, ...added]), options);
     },
   };
 }
 
 /**
- * Creates a registry. Duplicate `type`s in the same call throw, because that is
+ * Creates a registry. Every type is checked with `checkFieldType` (and
+ * `options.check`); a type that fails throws a `FieldTypeError` listing every
+ * problem. Duplicate `type`s in the same call throw too, because that is
  * almost always a mistake; use `registry.with(...)` to replace a type on purpose.
  */
-export function createRegistry<T extends AnyFieldTypeCore>(types: readonly T[] = []): FieldRegistry<T> {
-  const byType = new Map<string, T>();
-  for (const fieldType of types) {
-    assertValidFieldType(fieldType);
-    if (byType.has(fieldType.type)) {
-      throw new Error(`Duplicate field type "${fieldType.type}"; use registry.with() to replace a type`);
-    }
-    byType.set(fieldType.type, fieldType);
-  }
-  return buildRegistry(byType);
+export function createRegistry<T extends AnyFieldTypeCore>(types: readonly T[] = [], options: RegistryOptions<T> = {}): FieldRegistry<T> {
+  return buildRegistry(collect(types, options, 'use registry.with() to replace a type'), options);
 }
 
 /** `FieldType.defaultProps` overlaid with the field's own `props`. */
