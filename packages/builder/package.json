@@ -1,7 +1,7 @@
 {
   "name": "@loom-forms/builder",
   "version": "0.1.0",
-  "description": "Visual form builder for loom-forms definitions: palette, canvas, generated property panel, preview and JSON import/export.",
+  "description": "Visual form builder for loom-forms definitions: palette, canvas, generated property panel, preview, JSON import/export and drag-and-drop.",
   "license": "MIT",
   "type": "module",
   "sideEffects": ["*.css"],
@@ -20,12 +20,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
     "@loom-forms/core": "workspace:*",
     "@loom-forms/react": "workspace:*",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "react": ">=18.0.0"
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0"
   },
   "devDependencies": {
     "react": "^19.3.1",

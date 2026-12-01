@@ -1,12 +1,16 @@
+import { DndContext, DragOverlay } from '@dnd-kit/core';
 import { isSection, parseFormDef, type FormDef } from '@loom-forms/core';
 import { defaultRegistry, Form, useLoomFormsContext, type FormComponents, type ReactFieldRegistry } from '@loom-forms/react';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Canvas, itemName, type CanvasAction } from './Canvas';
+import { Canvas, type CanvasAction } from './Canvas';
+import { PaletteEntry, useBuilderDnd, type DragData } from './dnd';
+import type { DropResult } from './drop';
 import { defaultExtensions, type BuilderExtensions } from './extensions';
 import { useBuilderHistory } from './history';
 import { issuesByItem } from './issues';
 import { JsonView } from './JsonView';
 import { BuilderError, createField, createSection, duplicateItem, findItem, insertItem, moveItem, removeItem, type ParentId } from './model';
+import { itemName, parentName } from './names';
 import { PropertyPanel } from './PropertyPanel';
 
 export interface FormBuilderProps {
@@ -34,12 +38,6 @@ const PANEL_TYPES = ['text', 'textarea', 'number', 'checkbox', 'select'];
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
-}
-
-function parentName(definition: FormDef, parent: ParentId): string {
-  if (parent === null) return 'the form';
-  const location = findItem(definition, parent);
-  return location ? `section ${itemName(location.item)}` : 'the form';
 }
 
 /**
@@ -81,23 +79,28 @@ export function FormBuilder({ definition, onChange, registry: registryProp, comp
     if (focus) setFocusId((current) => ({ id, request: (current?.request ?? 0) + 1 }));
   }, []);
 
-  /** Runs a model edit, reporting refusals instead of throwing. */
-  const apply = (run: () => FormDef, message: string, focus?: string | null) => {
+  /** Runs a model edit, reporting refusals instead of throwing. Returns whether it was applied. */
+  const apply = (run: () => FormDef, message: string, focus?: string | null): boolean => {
     try {
       const next = run();
       history.commit(next);
       setError(undefined);
       setAnnouncement(message);
       if (focus !== undefined) select(focus, true);
+      return true;
     } catch (cause) {
       const text = cause instanceof BuilderError ? cause.message : String(cause);
       setError(text);
       setAnnouncement(`Not done: ${text}`);
+      return false;
     }
   };
 
+  const newItem = (kind: 'section' | string) =>
+    kind === 'section' ? createSection(definition) : createField(definition, kind, registry, extensions[kind]);
+
   const add = (kind: 'section' | string) => {
-    const item = kind === 'section' ? createSection(definition) : createField(definition, kind, registry, extensions[kind]);
+    const item = newItem(kind);
     const location = selectedId === null ? undefined : findItem(definition, selectedId);
     let parent: ParentId = null;
     let index = definition.fields.length;
@@ -139,6 +142,29 @@ export function FormBuilder({ definition, onChange, registry: registryProp, comp
     }
   };
 
+  /** A drop is one `insertItem` or `moveItem`, so it is one undo step; a refused one changes nothing. */
+  const onDrop = (data: DragData, result: DropResult) => {
+    if (!result.ok) {
+      setError(result.reason);
+      setAnnouncement(`Not dropped: ${result.reason}.`);
+      return;
+    }
+    const { parent, index } = result;
+    const where = `position ${index + 1} in ${parentName(definition, parent)}`;
+    if (data.source.kind === 'item') {
+      const { id } = data.source;
+      if (result.unchanged) {
+        setAnnouncement(`Dropped ${data.name} where it was.`);
+        return;
+      }
+      if (apply(() => moveItem(definition, id, parent, index), `Moved ${data.name} to ${where}.`)) select(id);
+      return;
+    }
+    const item = newItem(data.source.kind === 'new-section' ? 'section' : data.source.type);
+    if (apply(() => insertItem(definition, item, parent, index), `Added ${itemName(item)} at ${where}.`)) select(item.id);
+  };
+  const dnd = useBuilderDnd({ definition, onDrop, announce: setAnnouncement });
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (isEditable(event.target) || !(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
@@ -166,87 +192,94 @@ export function FormBuilder({ definition, onChange, registry: registryProp, comp
         )}
       </div>
 
-      <div className="lf-builder-main">
-        <section className="lf-builder-palette" aria-label="Palette">
-          <h3>Add</h3>
-          <ul>
-            {registry.list().map((fieldType) => (
-              <li key={fieldType.type}>
-                <button type="button" onClick={() => add(fieldType.type)}>
-                  {fieldType.label}
-                </button>
+      <DndContext {...dnd.context}>
+        <div className="lf-builder-main">
+          <section className="lf-builder-palette" aria-label="Palette">
+            <h3>Add</h3>
+            <ul>
+              {registry.list().map((fieldType) => (
+                <li key={fieldType.type}>
+                  <PaletteEntry
+                    source={{ kind: 'new-field', type: fieldType.type }}
+                    label={fieldType.label}
+                    name={`new ${fieldType.label} field`}
+                    onAdd={() => add(fieldType.type)}
+                  />
+                </li>
+              ))}
+              <li>
+                <PaletteEntry source={{ kind: 'new-section' }} label="Section" name="new section" onAdd={() => add('section')} />
               </li>
-            ))}
-            <li>
-              <button type="button" onClick={() => add('section')}>
-                Section
-              </button>
-            </li>
-          </ul>
-          <p className="lf-builder-hint">
-            {selectedId === null
-              ? 'Adds to the end of the form.'
-              : isSection(findItem(definition, selectedId)!.item)
-                ? 'Adds to the end of the selected section.'
-                : 'Adds after the selected field.'}
-          </p>
-        </section>
+            </ul>
+            <p className="lf-builder-hint">
+              {selectedId === null
+                ? 'Adds to the end of the form.'
+                : isSection(findItem(definition, selectedId)!.item)
+                  ? 'Adds to the end of the selected section.'
+                  : 'Adds after the selected field.'}{' '}
+              Or drag an entry onto the structure.
+            </p>
+          </section>
 
-        <section className="lf-builder-structure" aria-label="Structure">
-          <h3>Structure</h3>
-          <Canvas
-            definition={definition}
-            registry={registry}
-            selectedId={selectedId}
-            issues={issues}
-            focusId={focusId}
-            onSelect={(id) => select(id)}
-            onAction={onAction}
-          />
-        </section>
+          <section className="lf-builder-structure" aria-label="Structure">
+            <h3>Structure</h3>
+            <Canvas
+              definition={definition}
+              registry={registry}
+              selectedId={selectedId}
+              issues={issues}
+              focusId={focusId}
+              onSelect={(id) => select(id)}
+              onAction={onAction}
+              drag={dnd.drag}
+              dropStatus={dnd.status}
+            />
+          </section>
 
-        <section className="lf-builder-panel" aria-label="Properties">
-          <PropertyPanel
-            definition={definition}
-            selectedId={selectedId}
-            selectionToken={selection.token}
-            epoch={history.epoch}
-            registry={registry}
-            panelRegistry={panelRegistry}
-            extensions={extensions}
-            issues={issues}
-            commit={history.commit}
-            onRenamed={(id) => setSelection((current) => ({ ...current, id }))}
-          />
-        </section>
+          <section className="lf-builder-panel" aria-label="Properties">
+            <PropertyPanel
+              definition={definition}
+              selectedId={selectedId}
+              selectionToken={selection.token}
+              epoch={history.epoch}
+              registry={registry}
+              panelRegistry={panelRegistry}
+              extensions={extensions}
+              issues={issues}
+              commit={history.commit}
+              onRenamed={(id) => setSelection((current) => ({ ...current, id }))}
+            />
+          </section>
 
-        <section className="lf-builder-output" aria-label="Output">
-          <div className="lf-builder-tabs" role="tablist" aria-label="Output">
-            {(['preview', 'json'] as const).map((value) => (
-              <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>
-                {value === 'preview' ? 'Preview' : 'JSON'}
-              </button>
-            ))}
-          </div>
-          <div role="tabpanel" aria-label={tab === 'preview' ? 'Preview' : 'JSON'}>
-            {tab === 'preview' ? (
-              <div className="lf-builder-preview">
-                {!valid && <p className="lf-builder-hint">The definition has errors; showing the last valid version.</p>}
-                <Form key={lastValid.current.revision} definition={lastValid.current.definition} registry={registry} components={components} />
-              </div>
-            ) : (
-              <JsonView
-                definition={definition}
-                onImport={(imported) => {
-                  history.commit(imported);
-                  select(null);
-                  setAnnouncement(`Imported ${imported.title ?? imported.id}.`);
-                }}
-              />
-            )}
-          </div>
-        </section>
-      </div>
+          <section className="lf-builder-output" aria-label="Output">
+            <div className="lf-builder-tabs" role="tablist" aria-label="Output">
+              {(['preview', 'json'] as const).map((value) => (
+                <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>
+                  {value === 'preview' ? 'Preview' : 'JSON'}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel" aria-label={tab === 'preview' ? 'Preview' : 'JSON'}>
+              {tab === 'preview' ? (
+                <div className="lf-builder-preview">
+                  {!valid && <p className="lf-builder-hint">The definition has errors; showing the last valid version.</p>}
+                  <Form key={lastValid.current.revision} definition={lastValid.current.definition} registry={registry} components={components} />
+                </div>
+              ) : (
+                <JsonView
+                  definition={definition}
+                  onImport={(imported) => {
+                    history.commit(imported);
+                    select(null);
+                    setAnnouncement(`Imported ${imported.title ?? imported.id}.`);
+                  }}
+                />
+              )}
+            </div>
+          </section>
+        </div>
+        <DragOverlay dropAnimation={null}>{dnd.drag && <div className="lf-builder-overlay">{dnd.drag.data.name}</div>}</DragOverlay>
+      </DndContext>
 
       <div className="lf-builder-sr" role="status" aria-live="polite">
         {announcement}

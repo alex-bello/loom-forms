@@ -1,4 +1,14 @@
 export { FormBuilder, type FormBuilderProps } from './FormBuilder';
+export { DRAG_INSTRUCTIONS } from './dnd';
+export {
+  dropKey,
+  placementFor,
+  resolveDrop,
+  type DragSource,
+  type DropOver,
+  type DropPlacement,
+  type DropResult,
+} from './drop';
 export {
   defaultExtensions,
   SelectOptionsEditor,

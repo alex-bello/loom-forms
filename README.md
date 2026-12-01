@@ -1,6 +1,6 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder (drag-and-drop follows) and **Stage 7** (versioned storage, migrations and the HTTP storage contract).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop and **Stage 7** (versioned storage, migrations and the HTTP storage contract).
 
 ## Packages
 
@@ -8,7 +8,7 @@ Render React forms dynamically from a JSON definition, with field components you
 | --- | --- | --- |
 | `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry, dot-path values, validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
 | `packages/react` | `@loom-forms/react` | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
-| `packages/builder` | `@loom-forms/builder` | `<FormBuilder>`: palette, outline of fields and sections, generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
+| `packages/builder` | `@loom-forms/builder` | `<FormBuilder>`: palette, outline of fields and sections, drag-and-drop (pointer and keyboard), generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
 | `apps/playground` | — | Vite app: JSON editor or builder, Edit / Display / Text / Markdown views, storage panel, plus an example Base UI adapter. |
 
 ## Getting started
@@ -188,6 +188,8 @@ const [definition, setDefinition] = useState<FormDef>(initial);
 - **Controlled:** the builder never keeps its own copy. `onChange` receives a new definition after every edit, including one with problems; the builder shows them on the item and in the panel. Save it wherever you like, for example with a `StorageAdapter`.
 - **Palette:** every type in the registry (by `label`) plus Section. A new item goes after the selected field, into the selected section, or at the end.
 - **Outline:** select an item to move it up or down (also Alt+↑/↓), move it to another section, duplicate it (with fresh IDs) or delete it. Moves are announced to screen readers and keep focus on the item. Undo and redo with the buttons or Ctrl/⌘+Z and Shift+Ctrl/⌘+Z (100 steps; typing in one property is one step).
+- **Drag-and-drop** (with [dnd-kit](https://dndkit.com)): drag a palette entry onto the outline, or drag a row by its handle (⠿) or its name to reorder it, move it into or out of a section, or between sections. A line shows where it will land (the upper half of a row means before it, the lower half after a field or first inside a section), and every list gets an "End of …" area while dragging, so empty sections can be filled too. A drop that isn't allowed (a section into itself, nesting deeper than 4 levels) is outlined in red, says why, and changes nothing. Each drop is one undo step.
+- **Dragging with the keyboard:** focus a row's handle and press Space or Enter to pick it up, ↑/↓ to step through every place it could go, Space or Enter to drop it, or Escape to cancel. Each step is announced with the item, its position and the section, for example "Name: position 2 of 3 in section Contact." Palette entries are added with Enter (after the selection), and the move buttons above remain the alternative to dragging.
 - **Property panel:** itself a loom-forms form. Fields have ID, label, description, placeholder, required, disabled, column span, validation rules and a default value (edited with the field's own control). Sections have ID, title, description and columns. `showIf` is edited as JSON and checked against the condition schema.
 - **Renaming an ID** updates every `showIf` that refers to it. Submissions already stored keep the old key, so the panel suggests the `rename` migration step for the next version.
 - **Type settings** are generated from each type's `propsSchema`: strings become text inputs, string enums dropdowns, numbers and integers number inputs (with their bounds), booleans checkboxes, and anything else a JSON box. Values equal to `defaultProps` are left out of `props`, so the JSON stays minimal.
@@ -202,7 +204,7 @@ const extensions: BuilderExtensions = {
 <FormBuilder definition={definition} onChange={setDefinition} extensions={extensions} />;
 ```
 
-The built-in select uses this for its options editor. The editing functions behind the builder (`insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`) are exported, have no React dependency, and refuse impossible edits (unknown IDs, duplicate IDs, a section inside itself, nesting deeper than 4 levels) with a `BuilderError`.
+The built-in select uses this for its options editor. The editing functions behind the builder (`insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`) are exported, have no React dependency, and refuse impossible edits (unknown IDs, duplicate IDs, a section inside itself, nesting deeper than 4 levels) with a `BuilderError`. So is `resolveDrop(definition, dragged, over, placement)`, which turns a drop into the `{ parent, index }` for `insertItem` or `moveItem`, or a refusal with a reason; drag-and-drop has no editing logic of its own.
 
 ## Storing definitions and versions
 

@@ -84,7 +84,7 @@ export function itemIds(def: Pick<FormDef, 'fields'>): Set<string> {
 }
 
 /** How many section levels an item occupies: 0 for a field, 1 + its deepest child for a section. */
-function sectionHeight(item: FormItem): number {
+export function sectionHeight(item: FormItem): number {
   return isSection(item) ? 1 + Math.max(0, ...item.fields.map(sectionHeight)) : 0;
 }
 

@@ -10,6 +10,7 @@
   --lf-builder-error: #b42318;
   --lf-builder-warning: #9a6700;
   --lf-builder-gap: 16px;
+  --lf-builder-surface: Canvas;
   container-type: inline-size;
   display: grid;
   gap: 12px;
@@ -58,7 +59,18 @@
 
 .lf-builder-outline { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .lf-builder-outline .lf-builder-outline { margin: 4px 0 0 12px; padding-left: 10px; border-left: 2px solid var(--lf-builder-border); }
-.lf-builder-row { display: grid; gap: 4px; min-width: 0; }
+.lf-builder-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px; min-width: 0; border-radius: 6px; }
+.lf-builder-row > .lf-builder-row-actions { grid-column: 2; }
+.lf-builder-handle {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--lf-builder-muted);
+  cursor: grab;
+  touch-action: none;
+}
+.lf-builder-handle:hover { color: inherit; }
 .lf-builder-select {
   display: flex;
   align-items: baseline;
@@ -99,6 +111,59 @@
   font: inherit;
 }
 .lf-builder-empty { margin: 4px 0 0 12px; color: var(--lf-builder-muted); font-size: 0.8125rem; }
+
+/* Drag-and-drop: the drop line sits in the gap between rows, so nothing shifts while dragging. */
+.lf-builder-item[data-dragging] > .lf-builder-row { opacity: 0.4; }
+.lf-builder-row[data-drop='before'] { box-shadow: 0 -3px 0 var(--lf-builder-accent); }
+.lf-builder-row[data-drop='after'] { box-shadow: 0 3px 0 var(--lf-builder-accent); }
+.lf-builder-row[data-drop='inside'] > .lf-builder-select {
+  border-color: var(--lf-builder-accent);
+  background: color-mix(in srgb, var(--lf-builder-accent) 12%, transparent);
+}
+.lf-builder-row[data-drop-refused] { box-shadow: none; outline: 2px dashed var(--lf-builder-error); outline-offset: 1px; }
+.lf-builder-row[data-drop-refused] > .lf-builder-select { border-color: var(--lf-builder-error); background: transparent; }
+.lf-builder-drop-end { padding: 4px 8px; border: 1px dashed var(--lf-builder-border); border-radius: 6px; }
+/* End-of-list areas keep their size when idle, so a drag starting doesn't shift the rows. */
+.lf-builder-outline > .lf-builder-drop-end {
+  box-sizing: border-box;
+  height: 1.375rem;
+  margin: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: calc(1.375rem - 2px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lf-builder-canvas:not([data-dragging]) .lf-builder-outline > .lf-builder-drop-end { visibility: hidden; }
+.lf-builder-drop-end[data-drop] { border-color: var(--lf-builder-accent); color: var(--lf-builder-accent); }
+.lf-builder-drop-end[data-drop-refused] { border-color: var(--lf-builder-error); color: var(--lf-builder-error); }
+.lf-builder-drop-status {
+  position: sticky;
+  bottom: 0;
+  margin: 8px 0 0;
+  padding: 4px 8px;
+  border: 1px solid var(--lf-builder-accent);
+  border-radius: 6px;
+  background: var(--lf-builder-surface);
+  color: var(--lf-builder-accent);
+  font-size: 0.8125rem;
+}
+.lf-builder-drop-status[data-refused] { border-color: var(--lf-builder-error); }
+.lf-builder-drop-status[data-refused] { color: var(--lf-builder-error); }
+.lf-builder-overlay {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--lf-builder-accent);
+  border-radius: 6px;
+  background: var(--lf-builder-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+  cursor: grabbing;
+}
+.lf-builder-overlay::first-letter { text-transform: uppercase; }
+.lf-builder-palette button[data-dragging] { opacity: 0.5; }
 
 .lf-builder-properties { display: grid; gap: 8px; }
 .lf-builder-type { color: var(--lf-builder-muted); font-weight: normal; font-size: 0.8125rem; }
