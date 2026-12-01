@@ -1,14 +1,14 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–2** (schema + registry, edit-mode renderer).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–3** (schema + registry, edit-mode renderer, read-only and text output).
 
 ## Packages
 
 | Path | Package | What it is |
 | --- | --- | --- |
-| `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry, dot-path values, validation. No React. |
-| `packages/react` | `@loom-forms/react` | `<Form>`, `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
-| `apps/playground` | — | Vite app: live JSON editor, plus an example Base UI adapter. |
+| `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry, dot-path values, validation, `renderText`. No React. |
+| `packages/react` | `@loom-forms/react` | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
+| `apps/playground` | — | Vite app: live JSON editor, Edit / Display / Text views, plus an example Base UI adapter. |
 
 ## Getting started
 
@@ -59,6 +59,27 @@ A definition:
 - Value precedence: `initialValues` > field `defaultValue` > the type's empty value.
 - Unknown types render a placeholder; `checkDefinition(def, registry)` reports them, and invalid `props`, ahead of time.
 
+## Read-only and text output
+
+The same definition renders stored values as a read-only view, or as plain text with no React:
+
+```tsx
+<Form mode="display" definition={def} values={submission.values} emptyText="Not answered" />;
+```
+
+```ts
+import { renderText } from '@loom-forms/core';
+
+renderText(def, submission.values, registry); // "Name: Ada\nEmail: ada@example.com\nNewsletter: No"
+```
+
+- Values are shown **exactly as given**: `defaultValue` is never filled in, so a stored submission shows what was actually answered.
+- Each field's text comes from its type's `toText`. A field is empty when that text is `''`: the view shows `emptyText` (default "—") and `renderText` leaves it out. An unchecked checkbox prints "No", so it still counts as an answer.
+- In display mode, a type's `Display` component is used when it has one (see the playground's rating field).
+- Values spanning several lines are indented under their label in text output. Fields without a label use their ID. Unregistered types fall back to generic text, so no stored answer is dropped.
+- `getTextEntries(def, values, registry)` returns `{ field, label, text, empty }` for every field, for building your own formats.
+- `<Form>`'s props are typed per mode: `onSubmit`, `initialValues` and `onChange` are rejected with `mode="display"`, and `values` without it. Switching `mode` on one element resets edit state, so keep values in your own state.
+
 ## Using your own design system
 
 There are two override points, and both can be set once with `<LoomFormsProvider>`:
@@ -67,7 +88,7 @@ There are two override points, and both can be set once with `<LoomFormsProvider
    ```tsx
    const registry = defaultRegistry.with({ ...textField, Edit: MyTextInput }, ratingField);
    ```
-2. **Layout components**: `Root`, `FieldWrapper` (label, description, error), `SubmitButton`, `UnknownField`.
+2. **Layout components**: `Root`, `FieldWrapper` (label, description, error), `SubmitButton`, `UnknownField`, and for display mode `DisplayRoot` and `DisplayField` (label and value).
 
 ```tsx
 <LoomFormsProvider registry={registry} components={{ FieldWrapper: MyField, SubmitButton: MyButton }}>

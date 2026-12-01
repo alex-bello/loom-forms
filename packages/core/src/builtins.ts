@@ -16,7 +16,29 @@ export function getSelectOptions(props: Record<string, unknown> | undefined): Se
   return options.filter((option): option is SelectOption => selectOptionSchema.safeParse(option).success);
 }
 
-const asText = (value: unknown): string => (value === undefined || value === null ? '' : String(value));
+/**
+ * Converts any value to display text without throwing. Used by the built-ins
+ * for values of an unexpected type (stored data is untrusted) and for fields
+ * whose type is not registered, so no stored answer is silently dropped.
+ *
+ * - `null` / `undefined` and non-finite numbers → `''`
+ * - strings as-is; other primitives through `String`
+ * - objects and arrays as JSON
+ */
+export function valueToText(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  if (typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value) ?? '';
+    } catch {
+      return ''; // e.g. a circular structure; cannot come from parsed JSON
+    }
+  }
+  return '';
+}
 
 export const textFieldType: FieldTypeCore<string> = {
   type: 'text',
@@ -26,7 +48,7 @@ export const textFieldType: FieldTypeCore<string> = {
   propsSchema: z.strictObject({
     inputType: z.enum(['text', 'email', 'tel', 'url']),
   }),
-  toText: asText,
+  toText: valueToText,
 };
 
 export const textareaFieldType: FieldTypeCore<string> = {
@@ -35,7 +57,7 @@ export const textareaFieldType: FieldTypeCore<string> = {
   emptyValue: '',
   defaultProps: { rows: 4 },
   propsSchema: z.strictObject({ rows: z.number().int().positive() }),
-  toText: asText,
+  toText: valueToText,
 };
 
 export const numberFieldType: FieldTypeCore<number | null> = {
@@ -43,7 +65,8 @@ export const numberFieldType: FieldTypeCore<number | null> = {
   label: 'Number',
   emptyValue: null,
   propsSchema: z.strictObject({ step: z.number().positive().optional() }),
-  toText: asText,
+  // Locale-neutral on purpose: locale formatting arrives with i18n.
+  toText: valueToText,
   validate: (value) => (typeof value === 'number' && Number.isFinite(value) ? undefined : 'Must be a number'),
 };
 
@@ -53,7 +76,8 @@ export const checkboxFieldType: FieldTypeCore<boolean> = {
   emptyValue: false,
   // A required checkbox (e.g. "I accept the terms") must be checked.
   isEmpty: (value) => value !== true,
-  toText: (value) => (value ? 'Yes' : 'No'),
+  // `false` is an answer ("No"); a missing value is not, so it stays empty.
+  toText: (value) => (value === true ? 'Yes' : value === false ? 'No' : valueToText(value)),
 };
 
 export const selectFieldType: FieldTypeCore<string | null> = {
@@ -64,10 +88,9 @@ export const selectFieldType: FieldTypeCore<string | null> = {
   propsSchema: z.strictObject({
     options: z.array(selectOptionSchema).min(1, 'A select needs at least one option'),
   }),
-  toText: (value, field: FieldDef) => {
-    if (value === null || value === undefined) return '';
-    return getSelectOptions(field.props).find((option) => option.value === value)?.label ?? String(value);
-  },
+  // The option's label; a value no longer in the options shows as-is.
+  toText: (value, field: FieldDef) =>
+    getSelectOptions(field.props).find((option) => option.value === value)?.label ?? valueToText(value),
   validate: (value, field) =>
     getSelectOptions(field.props).some((option) => option.value === value) ? undefined : 'Choose one of the listed options',
 };

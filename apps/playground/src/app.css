@@ -116,3 +116,16 @@ body {
 }
 .rating-star[data-filled] { color: #e0a100; }
 .rating-star:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.rating-display { display: inline-flex; gap: 1px; font-size: 1.125rem; line-height: 1; color: #c9ccd1; }
+.rating-display [data-filled] { color: #e0a100; }
+
+.view-switch { justify-self: start; }
+.text-output {
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  background: #f3f4f6;
+  font: 13px/1.6 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

@@ -2,7 +2,8 @@
  * Optional minimal theme for the default loom-forms components.
  * Every value is a custom property, so apps can retheme without overriding rules.
  */
-.lf-form {
+.lf-form,
+.lf-display {
   --lf-gap: 1rem;
   --lf-radius: 6px;
   --lf-border: #c9ccd1;
@@ -58,3 +59,11 @@
   cursor: pointer;
 }
 .lf-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Read-only view (<Form mode="display">) */
+.lf-display-list { margin: 0; display: grid; gap: 0.75rem; }
+.lf-display-field { display: grid; gap: 0.125rem; }
+.lf-display-label { font-weight: 600; font-size: 0.85rem; color: var(--lf-muted); }
+/* pre-wrap keeps the line breaks of multi-line answers. */
+.lf-display-value { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lf-display-field[data-empty] .lf-display-value { color: var(--lf-muted); }

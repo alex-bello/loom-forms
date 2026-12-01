@@ -95,14 +95,43 @@ export interface UnknownFieldProps {
   field: FieldDef;
 }
 
+/** Wraps the read-only view (`<Form mode="display">`). */
+export interface DisplayRootProps {
+  definition: FormDef;
+  /** One `DisplayField` per field. */
+  children: ReactNode;
+}
+
+/** One field in the read-only view: its label and rendered value. */
+export interface DisplayFieldProps {
+  field: FieldDef;
+  /** `undefined` when the field's type is not registered. */
+  fieldType: AnyFieldType | undefined;
+  /** The field's label, or its ID when it has none. */
+  label: string;
+  /** The value as text (`toText`), as `renderText` would write it. */
+  text: string;
+  /** True when the field is unanswered; `children` is then the `emptyText`. */
+  empty: boolean;
+  /** The rendered value: the type's `Display`, else `text`, else `emptyText`. */
+  children: ReactNode;
+}
+
 /**
  * The layout pieces around fields. Override any subset through
  * `<LoomFormsProvider components>` or `<Form components>` to render forms with
  * your design system.
  */
 export interface FormComponents {
+  /** Edit mode: the `<form>` element. */
   Root: ComponentType<FormRootProps>;
+  /** Edit mode: label, description and error around a control. */
   FieldWrapper: ComponentType<FieldWrapperProps>;
   SubmitButton: ComponentType<SubmitButtonProps>;
+  /** Edit mode: placeholder for a field whose type is not registered. */
   UnknownField: ComponentType<UnknownFieldProps>;
+  /** Display mode: the container of the read-only view. */
+  DisplayRoot: ComponentType<DisplayRootProps>;
+  /** Display mode: one label and value pair. */
+  DisplayField: ComponentType<DisplayFieldProps>;
 }

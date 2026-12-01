@@ -1,4 +1,12 @@
-import type { FieldWrapperProps, FormComponents, FormRootProps, SubmitButtonProps, UnknownFieldProps } from './types';
+import type {
+  DisplayFieldProps,
+  DisplayRootProps,
+  FieldWrapperProps,
+  FormComponents,
+  FormRootProps,
+  SubmitButtonProps,
+  UnknownFieldProps,
+} from './types';
 
 /*
  * Unstyled default layout components. They render semantic HTML with stable
@@ -90,9 +98,30 @@ function DefaultUnknownField({ field }: UnknownFieldProps) {
   );
 }
 
+function DefaultDisplayRoot({ definition, children }: DisplayRootProps) {
+  return (
+    <div className="lf-display">
+      {definition.title && <h2 className="lf-title">{definition.title}</h2>}
+      {definition.description && <p className="lf-form-description">{definition.description}</p>}
+      <dl className="lf-display-list">{children}</dl>
+    </div>
+  );
+}
+
+function DefaultDisplayField({ field, label, empty, children }: DisplayFieldProps) {
+  return (
+    <div className="lf-display-field" data-field-type={field.type} data-empty={empty || undefined}>
+      <dt className="lf-display-label">{label}</dt>
+      <dd className="lf-display-value">{children}</dd>
+    </div>
+  );
+}
+
 export const defaultComponents: FormComponents = {
   Root: DefaultRoot,
   FieldWrapper: DefaultFieldWrapper,
   SubmitButton: DefaultSubmitButton,
   UnknownField: DefaultUnknownField,
+  DisplayRoot: DefaultDisplayRoot,
+  DisplayField: DefaultDisplayField,
 };

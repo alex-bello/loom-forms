@@ -1,20 +1,32 @@
-import { getPath, resolveFieldProps, type FieldDef, type FormDef, type FormValues } from '@loom-forms/core';
-import { useId, type FormEvent } from 'react';
+import {
+  getPath,
+  getTextEntries,
+  resolveFieldProps,
+  type FieldDef,
+  type FormDef,
+  type FormValues,
+} from '@loom-forms/core';
+import { useId, type FormEvent, type ReactNode } from 'react';
 import { defaultComponents } from './components';
 import { useLoomFormsContext } from './context';
 import { defaultRegistry } from './fields/builtins';
 import type { FormComponents, ReactFieldRegistry } from './types';
 import { useFormState, type FormState } from './useFormState';
 
-export interface FormProps {
+interface CommonFormProps {
   /** A validated definition (see `parseFormDef`). Change the `key` to reset the form for a new definition. */
   definition: FormDef;
-  /** Starting values; they take precedence over each field's `defaultValue`. Read once on mount. */
-  initialValues?: FormValues;
   /** Overrides the provider's registry (or the built-ins). */
   registry?: ReactFieldRegistry;
   /** Layout overrides, merged over the provider's and the defaults. */
   components?: Partial<FormComponents>;
+}
+
+/** An editable form. `mode` defaults to `"edit"`. */
+export interface EditFormProps extends CommonFormProps {
+  mode?: 'edit';
+  /** Starting values; they take precedence over each field's `defaultValue`. Read once on mount. */
+  initialValues?: FormValues;
   /** Called with the full values object after every edit. */
   onChange?(values: FormValues): void;
   /** Called with the values when the form is submitted and valid. May return a promise. */
@@ -22,10 +34,75 @@ export interface FormProps {
   submitLabel?: string;
   /** Disables every field and the submit button. */
   disabled?: boolean;
+  values?: never;
+  emptyText?: never;
 }
 
-/** Renders a form definition as an editable form. */
-export function Form({
+/** A read-only view of stored values. */
+export interface DisplayFormProps extends CommonFormProps {
+  mode: 'display';
+  /** The values to show, exactly as given: defaults are not filled in, and a missing value is empty. */
+  values: FormValues;
+  /** Shown for unanswered fields. Defaults to "—". */
+  emptyText?: ReactNode;
+  initialValues?: never;
+  onChange?: never;
+  onSubmit?: never;
+  submitLabel?: never;
+  disabled?: never;
+}
+
+/**
+ * Props for `<Form>`, discriminated by `mode`: edit-only props are rejected
+ * in display mode, and `values` is rejected in edit mode.
+ */
+export type FormProps = EditFormProps | DisplayFormProps;
+
+/**
+ * Renders a form definition as an editable form (`mode="edit"`, the default)
+ * or as a read-only view of stored values (`mode="display"`).
+ *
+ * Changing `mode` on the same element swaps the component underneath, which
+ * resets edit state; keep values in your own state to carry them across.
+ */
+export function Form(props: FormProps) {
+  return props.mode === 'display' ? <DisplayForm {...props} /> : <EditForm {...props} />;
+}
+
+/** The registry and components in effect: props, then provider, then defaults. */
+function useFormConfig(registryProp: ReactFieldRegistry | undefined, componentsProp: Partial<FormComponents> | undefined) {
+  const context = useLoomFormsContext();
+  const registry = registryProp ?? context.registry ?? defaultRegistry;
+  const components: FormComponents = { ...defaultComponents, ...context.components, ...componentsProp };
+  return { registry, components };
+}
+
+function DisplayForm({ definition, values, emptyText = '—', registry: registryProp, components: componentsProp }: DisplayFormProps) {
+  const { registry, components } = useFormConfig(registryProp, componentsProp);
+  const { DisplayRoot, DisplayField } = components;
+  return (
+    <DisplayRoot definition={definition}>
+      {getTextEntries(definition, values, registry).map(({ field, label, text, empty }) => {
+        const fieldType = registry.get(field.type);
+        let content: ReactNode = text;
+        if (empty) {
+          content = emptyText;
+        } else if (fieldType?.Display) {
+          content = (
+            <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, field.id)} />
+          );
+        }
+        return (
+          <DisplayField key={field.id} field={field} fieldType={fieldType} label={label} text={text} empty={empty}>
+            {content}
+          </DisplayField>
+        );
+      })}
+    </DisplayRoot>
+  );
+}
+
+function EditForm({
   definition,
   initialValues,
   registry: registryProp,
@@ -34,10 +111,8 @@ export function Form({
   onSubmit,
   submitLabel = 'Submit',
   disabled = false,
-}: FormProps) {
-  const context = useLoomFormsContext();
-  const registry = registryProp ?? context.registry ?? defaultRegistry;
-  const components: FormComponents = { ...defaultComponents, ...context.components, ...componentsProp };
+}: EditFormProps) {
+  const { registry, components } = useFormConfig(registryProp, componentsProp);
   const state = useFormState(definition, registry, initialValues, onChange);
   const idPrefix = useId();
   const controlId = (field: FieldDef) => `${idPrefix}-${field.id}`;

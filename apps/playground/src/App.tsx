@@ -4,6 +4,8 @@ import {
   Form,
   LoomFormsProvider,
   parseFormDefJson,
+  renderText,
+  resolveInitialValues,
   type DefinitionIssue,
   type FormDef,
   type FormValues,
@@ -14,6 +16,7 @@ import { ratingField } from './ratingField';
 import sampleForm from './sample-form.json';
 
 type Renderer = 'default' | 'baseui';
+type View = 'edit' | 'display' | 'text';
 
 const registries = {
   default: defaultRegistry.with(ratingField),
@@ -31,8 +34,36 @@ function parseOrThrow(json: string): FormDef {
   return result.data;
 }
 
+interface SegmentedProps<T extends string> {
+  label: string;
+  options: ReadonlyArray<readonly [T, string]>;
+  value: T;
+  onChange(value: T): void;
+  className?: string;
+}
+
+function Segmented<T extends string>({ label, options, value, onChange, className }: SegmentedProps<T>) {
+  return (
+    <div className={`segmented ${className ?? ''}`} role="radiogroup" aria-label={label}>
+      {options.map(([option, text]) => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={value === option}
+          className="segmented-option"
+          onClick={() => onChange(option)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function App() {
   const [renderer, setRenderer] = useState<Renderer>('default');
+  const [view, setView] = useState<View>('edit');
   const [json, setJson] = useState(initialJson);
   const [parseIssues, setParseIssues] = useState<DefinitionIssue[]>([]);
   // The last valid definition keeps rendering while the JSON is mid-edit.
@@ -43,6 +74,12 @@ export function App() {
   const registry = registries[renderer];
   const registryIssues = useMemo(() => checkDefinition(preview.definition, registry), [preview.definition, registry]);
   const issues = parseIssues.length > 0 ? parseIssues : registryIssues;
+  // Before the first edit, show what the edit form starts with.
+  const startingValues = useMemo(
+    () => resolveInitialValues(preview.definition, registry, initialValues),
+    [preview.definition, registry],
+  );
+  const currentValues = values ?? startingValues;
 
   function handleJsonChange(next: string) {
     setJson(next);
@@ -59,44 +96,43 @@ export function App() {
     setSubmitted(next);
   }
 
-  const form = (
-    <Form
-      // A new key remounts the form, resetting its state for the new definition.
-      key={`${renderer}-${preview.revision}`}
-      definition={preview.definition}
-      initialValues={initialValues}
-      onChange={setValues}
-      onSubmit={handleSubmit}
-      submitLabel="Register"
-    />
-  );
+  // All three views render the same definition and values. Leaving edit view
+  // unmounts the edit form, so it remounts from the live values to keep edits.
+  const output =
+    view === 'edit' ? (
+      <Form
+        // A new key remounts the form, resetting its state for the new definition.
+        key={`${renderer}-${preview.revision}`}
+        definition={preview.definition}
+        initialValues={values ?? initialValues}
+        onChange={setValues}
+        onSubmit={handleSubmit}
+        submitLabel="Register"
+      />
+    ) : view === 'display' ? (
+      <Form mode="display" definition={preview.definition} values={currentValues} />
+    ) : (
+      <pre className="text-output" aria-label="renderText output">
+        {renderText(preview.definition, currentValues, registry) || '(No answers yet.)'}
+      </pre>
+    );
 
   return (
     <div className="app">
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–2: JSON definition → validated schema → rendered form.</p>
+          <p>Stages 1–3: one JSON definition and one values object, rendered as a form, a read-only view and plain text.</p>
         </div>
-        <div className="segmented" role="radiogroup" aria-label="Renderer">
-          {(
-            [
-              ['default', 'Unstyled defaults'],
-              ['baseui', 'Base UI adapter'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={renderer === value}
-              className="segmented-option"
-              onClick={() => setRenderer(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented<Renderer>
+          label="Renderer"
+          options={[
+            ['default', 'Unstyled defaults'],
+            ['baseui', 'Base UI adapter'],
+          ]}
+          value={renderer}
+          onChange={setRenderer}
+        />
       </header>
 
       <main className="app-grid">
@@ -127,16 +163,27 @@ export function App() {
 
         <section className="panel">
           <div className="panel-header">
-            <h2>Rendered form</h2>
+            <h2>Output</h2>
             <span className="status">{renderer === 'baseui' ? 'via <LoomFormsProvider>' : 'built-in registry'}</span>
           </div>
+          <Segmented<View>
+            label="View"
+            className="view-switch"
+            options={[
+              ['edit', 'Edit'],
+              ['display', 'Display'],
+              ['text', 'Text'],
+            ]}
+            value={view}
+            onChange={setView}
+          />
           <div className={`form-surface renderer-${renderer}`}>
             {renderer === 'baseui' ? (
               <LoomFormsProvider registry={registry} components={baseUiComponents}>
-                {form}
+                {output}
               </LoomFormsProvider>
             ) : (
-              <LoomFormsProvider registry={registry}>{form}</LoomFormsProvider>
+              <LoomFormsProvider registry={registry}>{output}</LoomFormsProvider>
             )}
           </div>
           <div className="output-grid">
