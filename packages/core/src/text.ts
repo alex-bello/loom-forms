@@ -1,4 +1,5 @@
 import { coreRegistry, valueToText } from './builtins';
+import { getVisibleFieldIds } from './conditions';
 import { getPath } from './paths';
 import type { FieldRegistry } from './registry';
 import type { FieldDef, FormDef, FormValues } from './schema';
@@ -15,9 +16,10 @@ export interface TextEntry {
 }
 
 /**
- * Renders every field of a definition as text, in definition order. This is
- * the shared step behind the read-only view, `renderText` and the other text
- * formatters, so they always agree on what each answer says.
+ * Renders every visible field of a definition as text, in definition order.
+ * This is the shared step behind the read-only view, `renderText` and the
+ * other text formatters, so they always agree on what each answer says.
+ * Fields hidden by `showIf` are left out entirely.
  *
  * Values are used exactly as given: defaults are never filled in, so stored
  * data is shown as it was collected and a missing value is empty.
@@ -27,7 +29,8 @@ export function getTextEntries(
   values: FormValues,
   registry: FieldRegistry = coreRegistry,
 ): TextEntry[] {
-  return def.fields.map((field) => {
+  const visible = getVisibleFieldIds(def, values, registry);
+  return def.fields.filter((field) => visible.has(field.id)).map((field) => {
     const value = getPath(values, field.id);
     const fieldType = registry.get(field.type);
     const text = fieldType ? fieldType.toText(value, field) : valueToText(value);

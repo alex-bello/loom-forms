@@ -1,3 +1,4 @@
+import { getVisibleFieldIds, isFieldEmpty } from './conditions';
 import { getPath } from './paths';
 import type { FieldRegistry } from './registry';
 import type { FieldDef, FormDef, FormValues } from './schema';
@@ -21,11 +22,6 @@ export const defaultValidationMessages: ValidationMessages = {
   pattern: (field) => field.validation?.patternMessage ?? 'Invalid format',
 };
 
-/** Default emptiness check: null, undefined, '' and []. */
-export function isEmptyValue(value: unknown): boolean {
-  return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
-}
-
 /** Field ID → error message, for fields that currently fail validation. */
 export type FieldErrors = Record<string, string>;
 
@@ -43,7 +39,7 @@ export function validateField(
   const fieldType = registry.get(field.type);
   if (!fieldType) return undefined;
 
-  const empty = fieldType.isEmpty ? fieldType.isEmpty(value) : isEmptyValue(value);
+  const empty = isFieldEmpty(fieldType, value);
   if (empty) return field.required ? messages.required(field) : undefined;
 
   const rules = field.validation ?? {};
@@ -67,7 +63,10 @@ export function validateForm(
   messages?: ValidationMessages,
 ): FieldErrors {
   const errors: FieldErrors = {};
+  const visible = getVisibleFieldIds(def, values, registry);
   for (const field of def.fields) {
+    // Hidden fields are never validated, so a hidden `required` field cannot block submit.
+    if (!visible.has(field.id)) continue;
     const error = validateField(field, getPath(values, field.id), registry, messages);
     if (error !== undefined) errors[field.id] = error;
   }

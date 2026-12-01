@@ -128,7 +128,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–4: one JSON definition and one values object, rendered as a form, a read-only view, plain text and markdown.</p>
+          <p>Stages 1–5a: one JSON definition with conditional fields, and one values object, rendered as a form, a read-only view, plain text and markdown.</p>
         </div>
         <Segmented<Renderer>
           label="Renderer"
@@ -195,11 +195,11 @@ export function App() {
           </div>
           <div className="output-grid">
             <div>
-              <h3>Live values</h3>
+              <h3>Live values (onChange, includes hidden fields)</h3>
               <pre>{values ? JSON.stringify(values, null, 2) : 'Edit a field to see values.'}</pre>
             </div>
             <div>
-              <h3>Last submission</h3>
+              <h3>Last submission (onSubmit, visible fields only)</h3>
               <pre>{submitted ? JSON.stringify(submitted, null, 2) : 'Nothing submitted yet.'}</pre>
             </div>
           </div>

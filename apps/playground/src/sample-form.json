@@ -23,11 +23,17 @@
       }
     },
     {
+      "id": "contact.byPhone",
+      "type": "checkbox",
+      "label": "Call me if the event is cancelled"
+    },
+    {
       "id": "contact.phone",
       "type": "text",
       "label": "Phone",
-      "description": "Optional. We only call if the event is cancelled.",
-      "props": { "inputType": "tel" }
+      "required": true,
+      "props": { "inputType": "tel" },
+      "showIf": { "field": "contact.byPhone", "equals": true }
     },
     {
       "id": "ticket",
@@ -44,11 +50,34 @@
       }
     },
     {
+      "id": "seating",
+      "type": "select",
+      "label": "Seating preference",
+      "description": "VIP tickets only.",
+      "props": {
+        "options": [
+          { "value": "front", "label": "Front row" },
+          { "value": "aisle", "label": "Aisle" },
+          { "value": "any", "label": "No preference" }
+        ]
+      },
+      "showIf": { "field": "ticket", "in": ["vip"] }
+    },
+    {
       "id": "guests",
       "type": "number",
       "label": "Additional guests",
       "defaultValue": 0,
       "validation": { "min": 0, "max": 5 }
+    },
+    {
+      "id": "guestNames",
+      "type": "textarea",
+      "label": "Guest names",
+      "description": "One per line.",
+      "required": true,
+      "props": { "rows": 3 },
+      "showIf": { "field": "guests", "gt": 0 }
     },
     {
       "id": "excitement",

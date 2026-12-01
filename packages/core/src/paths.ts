@@ -34,3 +34,21 @@ export function setPath<T extends Record<string, unknown>>(source: T, path: stri
   const child = rest.length === 0 ? value : setPath(isPlainObject(source[head]) ? source[head] : {}, rest.join('.'), value);
   return { ...source, [head]: child };
 }
+
+/**
+ * Returns a copy of `source` without the key at `path`, copying only the
+ * objects along the path. Returns `source` itself when nothing is there.
+ * Parent objects are kept even if they end up empty.
+ */
+export function deletePath<T extends Record<string, unknown>>(source: T, path: string): T {
+  const [head, ...rest] = splitPath(path) as [string, ...string[]];
+  if (!Object.hasOwn(source, head)) return source;
+  if (rest.length === 0) {
+    const { [head]: _removed, ...remaining } = source;
+    return remaining as T;
+  }
+  const child = source[head];
+  if (!isPlainObject(child)) return source;
+  const nextChild = deletePath(child, rest.join('.'));
+  return nextChild === child ? source : { ...source, [head]: nextChild };
+}

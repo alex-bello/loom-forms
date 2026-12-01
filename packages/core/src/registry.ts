@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { checkConditions } from './conditions';
 import type { DefinitionIssue, FieldDef, FormDef } from './schema';
 import { formatIssuePath } from './schema';
 
@@ -96,7 +97,8 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
 
 /**
  * Checks a parsed definition against a registry: unknown field types are
- * warnings (they render as placeholders), invalid `props` are errors.
+ * warnings (they render as placeholders), invalid `props` are errors, and
+ * `showIf` problems are reported as described in `checkConditions`.
  */
 export function checkDefinition(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
@@ -121,5 +123,6 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
       });
     }
   });
+  issues.push(...checkConditions(def, registry));
   return issues;
 }

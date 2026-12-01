@@ -1,12 +1,14 @@
 import {
   getPath,
+  getSubmittedValues,
   getTextEntries,
+  getVisibleFieldIds,
   resolveFieldProps,
   type FieldDef,
   type FormDef,
   type FormValues,
 } from '@loom-forms/core';
-import { useId, type FormEvent, type ReactNode } from 'react';
+import { useId, useMemo, type FormEvent, type ReactNode } from 'react';
 import { defaultComponents } from './components';
 import { useLoomFormsContext } from './context';
 import { defaultRegistry } from './fields/builtins';
@@ -27,9 +29,15 @@ export interface EditFormProps extends CommonFormProps {
   mode?: 'edit';
   /** Starting values; they take precedence over each field's `defaultValue`. Read once on mount. */
   initialValues?: FormValues;
-  /** Called with the full values object after every edit. */
+  /**
+   * Called with the full live values after every edit, including the values of
+   * fields currently hidden by `showIf` (so they can be restored).
+   */
   onChange?(values: FormValues): void;
-  /** Called with the values when the form is submitted and valid. May return a promise. */
+  /**
+   * Called when the form is submitted and valid, with the values of visible
+   * fields only (see `getSubmittedValues`). May return a promise.
+   */
   onSubmit?(values: FormValues): void | Promise<void>;
   submitLabel?: string;
   /** Disables every field and the submit button. */
@@ -114,6 +122,8 @@ function EditForm({
 }: EditFormProps) {
   const { registry, components } = useFormConfig(registryProp, componentsProp);
   const state = useFormState(definition, registry, initialValues, onChange);
+  // Hidden fields are not rendered; their values stay in state (D15).
+  const visible = useMemo(() => getVisibleFieldIds(definition, state.values, registry), [definition, state.values, registry]);
   const idPrefix = useId();
   const controlId = (field: FieldDef) => `${idPrefix}-${field.id}`;
 
@@ -129,7 +139,7 @@ function EditForm({
     if (!onSubmit) return;
     state.setSubmitting(true);
     try {
-      await onSubmit(values);
+      await onSubmit(getSubmittedValues(definition, values, registry));
     } finally {
       state.setSubmitting(false);
     }
@@ -138,17 +148,19 @@ function EditForm({
   const { Root, SubmitButton } = components;
   return (
     <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
-      {definition.fields.map((field) => (
-        <FieldSlot
-          key={field.id}
-          field={field}
-          registry={registry}
-          components={components}
-          state={state}
-          controlId={controlId(field)}
-          formDisabled={disabled}
-        />
-      ))}
+      {definition.fields
+        .filter((field) => visible.has(field.id))
+        .map((field) => (
+          <FieldSlot
+            key={field.id}
+            field={field}
+            registry={registry}
+            components={components}
+            state={state}
+            controlId={controlId(field)}
+            formDisabled={disabled}
+          />
+        ))}
       <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
         {submitLabel}
       </SubmitButton>

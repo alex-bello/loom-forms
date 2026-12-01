@@ -1,6 +1,6 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–4** (schema + registry, edit-mode renderer, read-only, text and markdown output).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–4** (schema + registry, edit-mode renderer, read-only, text and markdown output) and **Stage 5a** (conditional fields).
 
 ## Packages
 
@@ -58,6 +58,40 @@ A definition:
 - Rules: `required`, plus `validation: { min, max, minLength, maxLength, pattern, patternMessage }`.
 - Value precedence: `initialValues` > field `defaultValue` > the type's empty value.
 - Unknown types render a placeholder; `checkDefinition(def, registry)` reports them, and invalid `props`, ahead of time.
+
+## Conditional fields
+
+A field with `showIf` is shown only while its condition holds. Conditions are JSON data, never code:
+
+```json
+{ "id": "guestNames", "type": "textarea", "label": "Guest names", "required": true,
+  "showIf": { "field": "guests", "gt": 0 } }
+```
+
+```json
+"showIf": { "all": [
+  { "field": "ticket", "in": ["vip", "student"] },
+  { "not": { "field": "contact.phone", "isEmpty": true } }
+] }
+```
+
+| Condition | True when the referenced field's value… |
+| --- | --- |
+| `{ field, equals: v }` | equals `v` (deep, structural equality for objects and arrays; no type coercion) |
+| `{ field, notEquals: v }` | does not equal `v` |
+| `{ field, in: [v…] }` | equals one of the listed values |
+| `{ field, notIn: [v…] }` | equals none of them |
+| `{ field, gt / gte / lt / lte: n }` | is a finite number and compares as `>` / `>=` / `<` / `<=` to `n` (never true for strings, `null` or `NaN`) |
+| `{ field, isEmpty: true }` | is empty by the field type's `isEmpty`, the same rule as `required` (an unchecked checkbox is empty) |
+| `{ field, isNotEmpty: true }` | is not empty |
+| `{ all: [c…] }` / `{ any: [c…] }` / `{ not: c }` | all / any of the conditions hold / the condition does not hold |
+
+- A leaf has exactly one operator. `all` and `any` need at least one condition, and nesting is capped at 8 levels.
+- **A condition that reads a hidden field sees it as missing**, so in a chain A → B → C, hiding B also hides C, even if B still holds a value. A field that references an unknown field reads it as missing too.
+- **Hidden fields keep their value** in form state, so showing them again restores it. They are **not validated** (a hidden `required` field never blocks submit) and are **left out** of `onSubmit`, the display view, `renderText` and `renderMarkdown`.
+- `onChange` reports the full live values, including hidden ones. `onSubmit` receives `getSubmittedValues(def, values, registry)`: the same values without hidden fields. Parent objects are kept even if that empties them.
+- `checkDefinition` reports references to unknown fields, a field depending on itself and reference cycles as errors (fields in a cycle are always hidden), and `gt` / `gte` / `lt` / `lte` on built-in text, checkbox or select fields as warnings.
+- `evaluateCondition` and `getVisibleFieldIds` are exported for server-side checks. A backend that validates submissions (for example in .NET) must implement the table above exactly.
 
 ## Read-only and text output
 
