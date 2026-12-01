@@ -1,0 +1,73 @@
+{
+  "id": "event-registration",
+  "version": 1,
+  "title": "Event registration",
+  "description": "Edit the JSON on the left. The form re-renders on every valid change.",
+  "fields": [
+    {
+      "id": "name",
+      "type": "text",
+      "label": "Full name",
+      "required": true,
+      "validation": { "minLength": 2 }
+    },
+    {
+      "id": "contact.email",
+      "type": "text",
+      "label": "Email",
+      "required": true,
+      "props": { "inputType": "email" },
+      "validation": {
+        "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+        "patternMessage": "Enter a valid email address"
+      }
+    },
+    {
+      "id": "contact.phone",
+      "type": "text",
+      "label": "Phone",
+      "description": "Optional. We only call if the event is cancelled.",
+      "props": { "inputType": "tel" }
+    },
+    {
+      "id": "ticket",
+      "type": "select",
+      "label": "Ticket type",
+      "required": true,
+      "placeholder": "Choose a ticket",
+      "props": {
+        "options": [
+          { "value": "standard", "label": "Standard" },
+          { "value": "student", "label": "Student" },
+          { "value": "vip", "label": "VIP" }
+        ]
+      }
+    },
+    {
+      "id": "guests",
+      "type": "number",
+      "label": "Additional guests",
+      "defaultValue": 0,
+      "validation": { "min": 0, "max": 5 }
+    },
+    {
+      "id": "excitement",
+      "type": "rating",
+      "label": "How excited are you?",
+      "description": "A custom field type registered by the playground.",
+      "props": { "max": 5 }
+    },
+    {
+      "id": "notes",
+      "type": "textarea",
+      "label": "Dietary requirements or notes",
+      "validation": { "maxLength": 500 }
+    },
+    {
+      "id": "terms",
+      "type": "checkbox",
+      "label": "I agree to the code of conduct",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+/*
+ * Optional minimal theme for the default loom-forms components.
+ * Every value is a custom property, so apps can retheme without overriding rules.
+ */
+.lf-form {
+  --lf-gap: 1rem;
+  --lf-radius: 6px;
+  --lf-border: #c9ccd1;
+  --lf-text: #1f2328;
+  --lf-muted: #59636e;
+  --lf-accent: #2563eb;
+  --lf-danger: #c62828;
+  --lf-surface: #ffffff;
+
+  display: grid;
+  gap: var(--lf-gap);
+  color: var(--lf-text);
+  font: inherit;
+}
+.lf-title { margin: 0; font-size: 1.25rem; }
+.lf-form-description { margin: 0; color: var(--lf-muted); }
+.lf-field { display: grid; gap: 0.375rem; }
+.lf-inline { display: flex; align-items: center; gap: 0.5rem; }
+.lf-label { font-weight: 600; font-size: 0.9rem; }
+.lf-required { color: var(--lf-danger); margin-inline-start: 0.2em; }
+.lf-description { margin: 0; font-size: 0.85rem; color: var(--lf-muted); }
+.lf-error { margin: 0; font-size: 0.85rem; color: var(--lf-danger); }
+.lf-input {
+  font: inherit;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+  color: inherit;
+}
+.lf-input:focus-visible, .lf-checkbox:focus-visible, .lf-submit:focus-visible {
+  outline: 2px solid var(--lf-accent);
+  outline-offset: 1px;
+}
+.lf-field[data-invalid] .lf-input { border-color: var(--lf-danger); }
+.lf-checkbox { width: 1rem; height: 1rem; accent-color: var(--lf-accent); }
+.lf-unknown {
+  padding: 0.75rem;
+  border: 1px dashed var(--lf-border);
+  border-radius: var(--lf-radius);
+  color: var(--lf-muted);
+  font-size: 0.875rem;
+}
+.lf-submit {
+  justify-self: start;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: var(--lf-radius);
+  background: var(--lf-accent);
+  color: #fff;
+  cursor: pointer;
+}
+.lf-submit:disabled { opacity: 0.6; cursor: not-allowed; }

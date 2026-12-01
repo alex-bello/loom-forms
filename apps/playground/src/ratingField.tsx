@@ -1,0 +1,44 @@
+import { defineFieldType } from '@loom-forms/react';
+import { z } from 'zod';
+
+const maxOf = (props: Record<string, unknown> | undefined) => (typeof props?.max === 'number' ? props.max : 5);
+
+/**
+ * A custom field type, registered alongside the built-ins. It works with both
+ * the unstyled defaults and the Base UI adapter because the wrapper (label,
+ * description, error) comes from whichever `FieldWrapper` is active.
+ */
+export const ratingField = defineFieldType<number | null>({
+  type: 'rating',
+  label: 'Rating',
+  emptyValue: null,
+  defaultProps: { max: 5 },
+  propsSchema: z.strictObject({ max: z.number().int().min(2).max(10) }),
+  toText: (value, field) => (value == null ? '' : `${value} / ${maxOf(field.props)}`),
+  Edit: ({ id, field, props, value, onChange, onBlur, disabled, describedBy }) => {
+    const max = maxOf(props);
+    return (
+      <div className="rating" role="group" aria-label={field.label} aria-describedby={describedBy}>
+        {Array.from({ length: max }, (_, index) => {
+          const score = index + 1;
+          return (
+            <button
+              key={score}
+              id={index === 0 ? id : undefined}
+              type="button"
+              className="rating-star"
+              aria-label={`${score} of ${max}`}
+              aria-pressed={value === score}
+              data-filled={value != null && score <= value ? '' : undefined}
+              disabled={disabled}
+              onBlur={onBlur}
+              onClick={() => onChange(value === score ? null : score)}
+            >
+              ★
+            </button>
+          );
+        })}
+      </div>
+    );
+  },
+});

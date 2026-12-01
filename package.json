@@ -4,7 +4,23 @@
   "type": "module",
   "packageManager": "pnpm@11.24.0",
   "scripts": {
+    "dev": "pnpm --filter playground dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
     "sdlc:validate-config": "node scripts/sdlc/validate-config.mjs",
-    "validate": "pnpm run sdlc:validate-config -- .sdlc.yml"
+    "validate": "pnpm run sdlc:validate-config -- .sdlc.yml && pnpm run typecheck && pnpm run test && pnpm run build"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.13",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

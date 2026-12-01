@@ -1,0 +1,228 @@
+/*
+ * Example design-system adapter: renders loom-forms with Base UI primitives.
+ *
+ * In a real setup this file lives in your shadcn/Base UI component library and
+ * exports a registry + components (or a preconfigured <LoomFormsProvider>).
+ * Base UI's Field links labels, descriptions and errors to the control by
+ * itself, so this wrapper ignores the descriptionId/errorId hints the plain
+ * HTML wrapper uses, and controls ignore `describedBy`.
+ */
+import { Button } from '@base-ui/react/button';
+import { Checkbox } from '@base-ui/react/checkbox';
+import { Field } from '@base-ui/react/field';
+import { Input } from '@base-ui/react/input';
+import { NumberField } from '@base-ui/react/number-field';
+import { Select } from '@base-ui/react/select';
+import {
+  checkboxField,
+  defaultRegistry,
+  defineFieldType,
+  getSelectOptions,
+  numberField,
+  selectField,
+  textareaField,
+  textField,
+  type FieldEditProps,
+  type FieldWrapperProps,
+  type FormComponents,
+  type SubmitButtonProps,
+} from '@loom-forms/react';
+import './baseui.css';
+
+/** Field types whose control is a button/group, so the label must not be a native <label>. */
+const NON_NATIVE_LABEL_TYPES = new Set(['select', 'rating']);
+
+function BaseUiFieldWrapper({ field, label, description, error, labelPlacement, invalid, required, disabled, children }: FieldWrapperProps) {
+  const requiredMark = required ? (
+    <span className="bui-required" aria-hidden="true">
+      *
+    </span>
+  ) : null;
+
+  let body;
+  if (labelPlacement === 'after') {
+    // Enclosing label, as Base UI recommends for checkboxes and switches.
+    body = (
+      <Field.Label className="bui-label bui-label-inline">
+        {children}
+        <span>
+          {label}
+          {requiredMark}
+        </span>
+      </Field.Label>
+    );
+  } else {
+    const nativeLabel = !NON_NATIVE_LABEL_TYPES.has(field.type);
+    body = (
+      <>
+        {label && (
+          <Field.Label className="bui-label" nativeLabel={nativeLabel} render={nativeLabel ? undefined : <div />}>
+            {label}
+            {requiredMark}
+          </Field.Label>
+        )}
+        {children}
+      </>
+    );
+  }
+
+  return (
+    <Field.Root name={field.id} invalid={invalid} disabled={disabled} className="bui-field" data-field-type={field.type}>
+      {body}
+      {description && <Field.Description className="bui-description">{description}</Field.Description>}
+      <Field.Error className="bui-error" match={invalid}>
+        {error}
+      </Field.Error>
+    </Field.Root>
+  );
+}
+
+function BaseUiSubmitButton({ isSubmitting, disabled, children }: SubmitButtonProps) {
+  return (
+    <Button type="submit" className="bui-button" disabled={disabled || isSubmitting}>
+      {isSubmitting ? 'Submitting…' : children}
+    </Button>
+  );
+}
+
+function TextEdit(p: FieldEditProps<string>) {
+  const inputType = typeof p.props.inputType === 'string' ? p.props.inputType : 'text';
+  return (
+    <Input
+      id={p.id}
+      type={inputType}
+      className="bui-input"
+      placeholder={p.field.placeholder}
+      required={p.required}
+      value={typeof p.value === 'string' ? p.value : ''}
+      onValueChange={(value) => p.onChange(value)}
+      onBlur={p.onBlur}
+    />
+  );
+}
+
+function TextareaEdit(p: FieldEditProps<string>) {
+  const rows = typeof p.props.rows === 'number' ? p.props.rows : undefined;
+  return (
+    <Field.Control
+      id={p.id}
+      className="bui-input bui-textarea"
+      render={<textarea rows={rows} />}
+      placeholder={p.field.placeholder}
+      required={p.required}
+      value={typeof p.value === 'string' ? p.value : ''}
+      onValueChange={(value) => p.onChange(value)}
+      onBlur={p.onBlur}
+    />
+  );
+}
+
+function NumberEdit(p: FieldEditProps<number | null>) {
+  return (
+    <NumberField.Root
+      id={p.id}
+      className="bui-number"
+      value={p.value ?? null}
+      onValueChange={(value) => p.onChange(value)}
+      min={p.field.validation?.min}
+      max={p.field.validation?.max}
+      step={typeof p.props.step === 'number' ? p.props.step : undefined}
+      required={p.required}
+    >
+      <NumberField.Group className="bui-number-group">
+        <NumberField.Decrement className="bui-number-button" aria-label="Decrease">
+          −
+        </NumberField.Decrement>
+        <NumberField.Input className="bui-input bui-number-input" placeholder={p.field.placeholder} onBlur={p.onBlur} />
+        <NumberField.Increment className="bui-number-button" aria-label="Increase">
+          +
+        </NumberField.Increment>
+      </NumberField.Group>
+    </NumberField.Root>
+  );
+}
+
+function CheckboxEdit(p: FieldEditProps<boolean>) {
+  return (
+    <Checkbox.Root
+      id={p.id}
+      className="bui-checkbox"
+      checked={p.value === true}
+      onCheckedChange={(checked) => p.onChange(checked)}
+      onBlur={p.onBlur}
+      required={p.required}
+    >
+      <Checkbox.Indicator className="bui-checkbox-indicator">
+        <CheckIcon />
+      </Checkbox.Indicator>
+    </Checkbox.Root>
+  );
+}
+
+function SelectEdit(p: FieldEditProps<string | null>) {
+  const options = getSelectOptions(p.props);
+  return (
+    <Select.Root
+      id={p.id}
+      items={options}
+      value={p.value ?? null}
+      onValueChange={(value) => p.onChange(value)}
+      required={p.required}
+    >
+      <Select.Trigger className="bui-input bui-select-trigger" onBlur={p.onBlur}>
+        <Select.Value className="bui-select-value" placeholder={p.field.placeholder ?? 'Select…'} />
+        <Select.Icon className="bui-select-icon">
+          <ChevronIcon />
+        </Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner className="bui-select-positioner" sideOffset={4} alignItemWithTrigger={false}>
+          <Select.Popup className="bui-select-popup">
+            <Select.List>
+              {options.map((option) => (
+                <Select.Item key={option.value} value={option.value} className="bui-select-item">
+                  <Select.ItemIndicator className="bui-select-item-indicator">
+                    <CheckIcon />
+                  </Select.ItemIndicator>
+                  <Select.ItemText>{option.label}</Select.ItemText>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+      <path d="M3 8.5 6.5 12 13 4.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <path d="m4.5 6.5 3.5 3.5 3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Built-in types with Base UI controls; core behavior (validation, toText) is unchanged. */
+export const baseUiFieldTypes = [
+  defineFieldType({ ...textField, Edit: TextEdit }),
+  defineFieldType({ ...textareaField, Edit: TextareaEdit }),
+  defineFieldType({ ...numberField, Edit: NumberEdit }),
+  defineFieldType({ ...checkboxField, Edit: CheckboxEdit }),
+  defineFieldType({ ...selectField, Edit: SelectEdit }),
+];
+
+export const baseUiRegistry = defaultRegistry.with(...baseUiFieldTypes);
+
+export const baseUiComponents: Partial<FormComponents> = {
+  FieldWrapper: BaseUiFieldWrapper,
+  SubmitButton: BaseUiSubmitButton,
+};
