@@ -1,0 +1,144 @@
+/*
+ * Optional layout for @loom-forms/builder. Colors inherit from the page; the
+ * --lf-builder-* properties can be overridden. Import after your own styles:
+ *   import '@loom-forms/builder/styles.css';
+ */
+.lf-builder {
+  --lf-builder-border: color-mix(in srgb, currentColor 18%, transparent);
+  --lf-builder-muted: color-mix(in srgb, currentColor 62%, transparent);
+  --lf-builder-accent: #2563eb;
+  --lf-builder-error: #b42318;
+  --lf-builder-warning: #9a6700;
+  --lf-builder-gap: 16px;
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+
+.lf-builder h3 { margin: 0 0 8px; font-size: 0.9375rem; }
+.lf-builder h4 { margin: 12px 0 6px; font-size: 0.8125rem; }
+.lf-builder button { font: inherit; cursor: pointer; }
+.lf-builder button:disabled { cursor: default; opacity: 0.5; }
+.lf-builder :focus-visible { outline: 2px solid var(--lf-builder-accent); outline-offset: 2px; }
+
+.lf-builder-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lf-builder-main {
+  display: grid;
+  gap: var(--lf-builder-gap);
+  grid-template-areas: 'palette' 'structure' 'panel' 'output';
+}
+.lf-builder-palette { grid-area: palette; }
+.lf-builder-structure { grid-area: structure; min-width: 0; }
+.lf-builder-panel { grid-area: panel; min-width: 0; }
+.lf-builder-output { grid-area: output; min-width: 0; }
+
+@container (min-width: 48rem) {
+  .lf-builder-main {
+    grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-areas: 'palette structure panel' 'output output output';
+  }
+}
+@container (min-width: 80rem) {
+  .lf-builder-main {
+    grid-template-columns: minmax(9rem, 11rem) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr);
+    grid-template-areas: 'palette structure panel output';
+  }
+}
+
+.lf-builder-palette ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.lf-builder-palette button {
+  padding: 4px 10px;
+  border: 1px dashed var(--lf-builder-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.lf-builder-hint { margin: 6px 0 0; color: var(--lf-builder-muted); font-size: 0.8125rem; }
+
+.lf-builder-outline { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.lf-builder-outline .lf-builder-outline { margin: 4px 0 0 12px; padding-left: 10px; border-left: 2px solid var(--lf-builder-border); }
+.lf-builder-row { display: grid; gap: 4px; min-width: 0; }
+.lf-builder-select {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-builder-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.lf-builder-name { min-width: 0; overflow-wrap: anywhere; }
+.lf-builder-select[aria-pressed='true'] { border-color: var(--lf-builder-accent); box-shadow: inset 3px 0 0 var(--lf-builder-accent); }
+.lf-builder-form-row { margin-bottom: 8px; }
+.lf-builder-item[data-kind='section'] > .lf-builder-row .lf-builder-name { font-weight: 600; }
+.lf-builder-meta { min-width: 0; color: var(--lf-builder-muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.lf-builder-badge {
+  margin-left: auto;
+  min-width: 1.25rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  text-align: center;
+  color: #fff;
+  background: var(--lf-builder-warning);
+}
+.lf-builder-badge[data-severity='error'] { background: var(--lf-builder-error); }
+.lf-builder-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.lf-builder-row-actions button, .lf-builder-row-actions select, .lf-builder-toolbar button, .lf-builder-json-actions button, .lf-builder-tabs button {
+  padding: 2px 8px;
+  border: 1px solid var(--lf-builder-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.lf-builder-empty { margin: 4px 0 0 12px; color: var(--lf-builder-muted); font-size: 0.8125rem; }
+
+.lf-builder-properties { display: grid; gap: 8px; }
+.lf-builder-type { color: var(--lf-builder-muted); font-weight: normal; font-size: 0.8125rem; }
+.lf-builder-group { border-top: 1px solid var(--lf-builder-border); padding-top: 4px; }
+.lf-builder-issues { margin: 0; padding-left: 18px; }
+.lf-builder-issues li[data-severity='error'], .lf-builder-error, .lf-builder-errors { color: var(--lf-builder-error); }
+.lf-builder-issues li[data-severity='warning'] { color: var(--lf-builder-warning); }
+.lf-builder-error { margin: 0; }
+.lf-builder-errors { margin: 4px 0 0; padding-left: 18px; }
+.lf-builder-json-box { display: grid; gap: 4px; }
+.lf-builder-json-box textarea, .lf-builder-json textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+}
+.lf-builder-options ol { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 6px; }
+.lf-builder-options li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.lf-builder-options input { min-width: 0; flex: 1 1 6rem; }
+
+.lf-builder-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.lf-builder-tabs [aria-selected='true'] { border-color: var(--lf-builder-accent); color: var(--lf-builder-accent); }
+.lf-builder-json { display: grid; gap: 8px; }
+.lf-builder-json-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lf-builder-json-output {
+  margin: 0;
+  max-height: 24rem;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--lf-builder-border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+.lf-builder-status-error { color: var(--lf-builder-error); }
+
+.lf-builder-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

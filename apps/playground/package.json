@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@loom-forms/builder": "workspace:*",
     "@loom-forms/core": "workspace:*",
     "@loom-forms/react": "workspace:*",
     "react": "^19.3.1",

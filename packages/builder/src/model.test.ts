@@ -1,0 +1,215 @@
+import { coreRegistry, MAX_SECTION_DEPTH, parseFormDef, type FormDef, type FormItem, type SectionDef } from '@loom-forms/core';
+import { describe, expect, it } from 'vitest';
+import {
+  BuilderError,
+  createField,
+  createSection,
+  duplicateItem,
+  findItem,
+  insertItem,
+  itemIds,
+  listItems,
+  moveItem,
+  removeItem,
+  renameItem,
+  uniqueId,
+  updateForm,
+  updateItem,
+} from './model';
+
+const def: FormDef = {
+  id: 'event',
+  version: 3,
+  title: 'Event',
+  fields: [
+    { id: 'name', type: 'text', label: 'Name' },
+    {
+      kind: 'section',
+      id: 'contact',
+      title: 'Contact',
+      columns: 2,
+      fields: [
+        { id: 'email', type: 'text', label: 'Email', props: { inputType: 'email' } },
+        { id: 'phone', type: 'text', label: 'Phone', showIf: { field: 'email', isEmpty: true } },
+      ],
+    },
+    { id: 'notes', type: 'textarea', showIf: { all: [{ field: 'email', isNotEmpty: true }, { not: { field: 'name', equals: 'x' } }] } },
+  ],
+};
+
+const ids = (items: readonly FormItem[]): unknown[] =>
+  items.map((item) => ('kind' in item && item.kind === 'section' ? { [item.id]: ids(item.fields) } : item.id));
+
+function refusal(run: () => unknown): BuilderError {
+  try {
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(BuilderError);
+    return error as BuilderError;
+  }
+  throw new Error('Expected the edit to be refused');
+}
+
+/** A chain of `levels` nested sections, innermost holding one field. */
+function nested(levels: number, prefix = 's'): SectionDef {
+  let inner: FormItem = { id: `${prefix}_field`, type: 'text' };
+  for (let level = levels; level >= 1; level -= 1) inner = { kind: 'section', id: `${prefix}${level}`, fields: [inner] };
+  return inner as SectionDef;
+}
+
+describe('locating items', () => {
+  it('lists every item with its parent, index and depth', () => {
+    expect(listItems(def).map(({ item, parent, index, depth }) => [item.id, parent, index, depth])).toEqual([
+      ['name', null, 0, 0],
+      ['contact', null, 1, 0],
+      ['email', 'contact', 0, 1],
+      ['phone', 'contact', 1, 1],
+      ['notes', null, 2, 0],
+    ]);
+    expect(findItem(def, 'phone')).toMatchObject({ parent: 'contact', index: 1 });
+    expect(findItem(def, 'nope')).toBeUndefined();
+  });
+
+  it('makes unused ids, avoiding nesting clashes and odd type names', () => {
+    expect(uniqueId(def, 'text')).toBe('text1');
+    expect(uniqueId({ fields: [{ id: 'text1', type: 'text' }] }, 'text')).toBe('text2');
+    expect(uniqueId({ fields: [{ id: 'text1.city', type: 'text' }] }, 'text')).toBe('text2');
+    expect(uniqueId(def, 'my-type')).toBe('my_type1');
+    expect(uniqueId(def, '3d')).toBe('field_3d1');
+    expect(uniqueId(def, '')).toBe('field1');
+  });
+});
+
+describe('insertItem', () => {
+  it('inserts at the root and inside nested sections, clamping the index', () => {
+    let next = insertItem(def, { id: 'a', type: 'text' }, null, 0);
+    next = insertItem(next, { id: 'b', type: 'text' }, 'contact', 1);
+    next = insertItem(next, { id: 'c', type: 'text' }, 'contact', 99);
+    next = insertItem(next, { kind: 'section', id: 'inner', fields: [{ id: 'd', type: 'text' }] }, 'contact', 0);
+    expect(ids(next.fields)).toEqual(['a', 'name', { contact: [{ inner: ['d'] }, 'email', 'b', 'phone', 'c'] }, 'notes']);
+  });
+
+  it('never changes its input', () => {
+    const input = structuredClone(def);
+    insertItem(input, { id: 'a', type: 'text' }, 'contact', 0);
+    expect(input).toEqual(def);
+  });
+
+  it('refuses unknown parents, fields as parents, duplicate ids and too much nesting', () => {
+    expect(refusal(() => insertItem(def, { id: 'a', type: 'text' }, 'nope', 0)).code).toBe('unknown-item');
+    expect(refusal(() => insertItem(def, { id: 'a', type: 'text' }, 'email', 0)).code).toBe('not-a-section');
+    expect(refusal(() => insertItem(def, { id: 'email', type: 'text' }, null, 0)).code).toBe('duplicate-id');
+    expect(refusal(() => insertItem(def, { id: 'name.first', type: 'text' }, null, 0)).code).toBe('duplicate-id');
+    expect(refusal(() => insertItem(def, { kind: 'section', id: 's', fields: [{ id: 'email', type: 'text' }] }, null, 0)).code).toBe(
+      'duplicate-id',
+    );
+    expect(insertItem(def, nested(MAX_SECTION_DEPTH), null, 0).fields).toHaveLength(4);
+    expect(refusal(() => insertItem(def, nested(MAX_SECTION_DEPTH), 'contact', 0)).code).toBe('too-deep');
+  });
+});
+
+describe('moveItem', () => {
+  it.each<[string, string, string | null, number, unknown[]]>([
+    ['down within the root', 'name', null, 1, [{ contact: ['email', 'phone'] }, 'name', 'notes']],
+    ['to the end of the root', 'name', null, 99, [{ contact: ['email', 'phone'] }, 'notes', 'name']],
+    ['up within a section', 'phone', 'contact', 0, ['name', { contact: ['phone', 'email'] }, 'notes']],
+    ['into a section', 'notes', 'contact', 1, ['name', { contact: ['email', 'notes', 'phone'] }]],
+    ['out of a section', 'email', null, 0, ['email', 'name', { contact: ['phone'] }, 'notes']],
+    ['a whole section', 'contact', null, 2, ['name', 'notes', { contact: ['email', 'phone'] }]],
+  ])('moves %s', (_name, id, parent, index, expected) => {
+    expect(ids(moveItem(def, id, parent, index).fields)).toEqual(expected);
+  });
+
+  it('refuses moving a section into itself or a section inside it, and exceeding the depth limit', () => {
+    const withInner = insertItem(def, { kind: 'section', id: 'inner', fields: [] }, 'contact', 0);
+    expect(refusal(() => moveItem(withInner, 'contact', 'contact', 0)).code).toBe('into-itself');
+    expect(refusal(() => moveItem(withInner, 'contact', 'inner', 0)).code).toBe('into-itself');
+    const fits = insertItem(def, nested(MAX_SECTION_DEPTH - 1), null, 0);
+    expect(findItem(moveItem(fits, 's1', 'contact', 0), 's3')?.depth).toBe(MAX_SECTION_DEPTH - 1);
+    const deep = insertItem(def, nested(MAX_SECTION_DEPTH), null, 0);
+    expect(refusal(() => moveItem(deep, 's1', 'contact', 0)).code).toBe('too-deep');
+    expect(refusal(() => moveItem(def, 'nope', null, 0)).code).toBe('unknown-item');
+  });
+});
+
+describe('removeItem, duplicateItem and updates', () => {
+  it('removes a field or a whole section', () => {
+    expect(ids(removeItem(def, 'phone').fields)).toEqual(['name', { contact: ['email'] }, 'notes']);
+    expect(ids(removeItem(def, 'contact').fields)).toEqual(['name', 'notes']);
+  });
+
+  it('duplicates right after the original with fresh ids, remapping conditions inside a copied section', () => {
+    const field = duplicateItem(def, 'email');
+    expect(field.id).toBe('email1');
+    expect(ids(field.definition.fields)).toEqual(['name', { contact: ['email', 'email1', 'phone'] }, 'notes']);
+    expect(findItem(field.definition, 'email1')?.item).toMatchObject({ label: 'Email', props: { inputType: 'email' } });
+
+    const section = duplicateItem(def, 'contact');
+    expect(section.id).toBe('contact1');
+    expect(ids(section.definition.fields)).toEqual([
+      'name',
+      { contact: ['email', 'phone'] },
+      { contact1: ['email1', 'phone1'] },
+      'notes',
+    ]);
+    expect(findItem(section.definition, 'phone1')?.item.showIf).toEqual({ field: 'email1', isEmpty: true });
+    expect(findItem(section.definition, 'phone')?.item.showIf).toEqual({ field: 'email', isEmpty: true });
+    expect(parseFormDef(section.definition).success).toBe(true);
+  });
+
+  it('patches items and the form, removing keys set to undefined and ignoring structural keys', () => {
+    const next = updateItem(def, 'email', { label: 'E-mail', props: undefined, required: true, id: 'x', fields: [] } as never);
+    expect(findItem(next, 'email')?.item).toEqual({ id: 'email', type: 'text', label: 'E-mail', required: true });
+    expect(findItem(updateItem(def, 'contact', { columns: undefined, title: 'Reach us' }), 'contact')?.item).toMatchObject({
+      title: 'Reach us',
+      fields: expect.any(Array),
+    });
+    expect(updateForm(def, { title: undefined, description: 'Hi' })).toMatchObject({ description: 'Hi' });
+    expect(updateForm(def, { title: undefined })).not.toHaveProperty('title');
+    expect(refusal(() => updateForm(def, { id: '' })).code).toBe('invalid-id');
+  });
+});
+
+describe('renameItem', () => {
+  it('renames a field and every condition that refers to it', () => {
+    const next = renameItem(def, 'email', 'contact_email');
+    expect(findItem(next, 'contact_email')).toBeDefined();
+    expect(findItem(next, 'phone')?.item.showIf).toEqual({ field: 'contact_email', isEmpty: true });
+    expect(findItem(next, 'notes')?.item.showIf).toEqual({
+      all: [{ field: 'contact_email', isNotEmpty: true }, { not: { field: 'name', equals: 'x' } }],
+    });
+    expect(parseFormDef(next).success).toBe(true);
+  });
+
+  it('renames a section without touching conditions', () => {
+    const next = renameItem(def, 'contact', 'reach');
+    expect(ids(next.fields)).toEqual(['name', { reach: ['email', 'phone'] }, 'notes']);
+    expect(findItem(next, 'phone')?.item.showIf).toEqual(def.fields[1] && (def.fields[1] as SectionDef).fields[1]!.showIf);
+  });
+
+  it.each([
+    ['', 'invalid-id'],
+    ['bad id', 'invalid-id'],
+    ['a.__proto__', 'invalid-id'],
+    ['name', 'duplicate-id'],
+    ['contact', 'duplicate-id'],
+    ['name.first', 'duplicate-id'],
+  ])('refuses %j (%s)', (newId, code) => {
+    expect(refusal(() => renameItem(def, 'email', newId)).code).toBe(code);
+  });
+});
+
+describe('creating items', () => {
+  it('creates fields with unused ids, the type label and initial props', () => {
+    expect(createField(def, 'text', coreRegistry)).toEqual({ id: 'text1', type: 'text', label: 'Text' });
+    const select = createField(def, 'select', coreRegistry, { initialProps: { options: [{ value: 'a', label: 'A' }] } });
+    expect(select).toEqual({ id: 'select1', type: 'select', label: 'Dropdown', props: { options: [{ value: 'a', label: 'A' }] } });
+    expect(createField(def, 'mystery', coreRegistry)).toEqual({ id: 'mystery1', type: 'mystery', label: 'mystery' });
+  });
+
+  it('creates sections that can be inserted straight away', () => {
+    const section = createSection(def);
+    expect(section).toEqual({ kind: 'section', id: 'section1', title: 'Section', fields: [] });
+    expect(itemIds(insertItem(def, section, null, 0)).has('section1')).toBe(true);
+  });
+});

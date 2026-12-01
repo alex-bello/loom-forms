@@ -159,3 +159,7 @@ body {
 .submission-mode select { font: inherit; font-size: 0.8125rem; }
 .submission-display { padding: 10px; border-radius: 6px; background: #f3f4f6; }
 .storage-backend { display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--muted); margin-right: auto; }
+
+/* Builder mode: the builder needs the full width, so the output panel moves below it. */
+.app-grid[data-editor='builder'] { grid-template-columns: minmax(0, 1fr); }
+.panel-header .segmented { margin-left: auto; }

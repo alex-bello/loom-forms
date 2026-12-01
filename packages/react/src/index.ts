@@ -2,7 +2,7 @@
 export * from '@loom-forms/core';
 
 export { Form, type DisplayFormProps, type EditFormProps, type FormProps } from './Form';
-export { LoomFormsProvider, type LoomFormsProviderProps } from './context';
+export { LoomFormsProvider, useLoomFormsContext, type LoomFormsProviderProps } from './context';
 export { defaultComponents } from './components';
 export {
   checkboxField,

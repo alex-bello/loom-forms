@@ -16,6 +16,7 @@ import {
   type StorageAdapter,
   type Submission,
 } from '@loom-forms/react';
+import { FormBuilder } from '@loom-forms/builder';
 import { useMemo, useState } from 'react';
 import { baseUiComponents, baseUiRegistry } from './adapters/baseui';
 import { ratingField } from './ratingField';
@@ -41,6 +42,7 @@ const backends: ReadonlyArray<readonly [Backend, string]> = import.meta.env.DEV
 
 type Renderer = 'default' | 'baseui';
 type View = 'edit' | 'display' | 'text' | 'markdown';
+type Editor = 'json' | 'builder';
 
 const registries = {
   default: defaultRegistry.with(ratingField),
@@ -96,6 +98,7 @@ export function App() {
   const [submitted, setSubmitted] = useState<Submission | null>(null);
   const [latestStored, setLatestStored] = useState<number | null>(null);
   const [backend, setBackend] = useState<Backend>('local');
+  const [editor, setEditor] = useState<Editor>('json');
   const store = stores[backend] ?? stores.local!;
 
   const registry = registries[renderer];
@@ -116,6 +119,14 @@ export function App() {
       setPreview((current) => ({ definition: result.data, revision: current.revision + 1 }));
       setValues(null);
     }
+  }
+
+  /** The builder emits definitions directly; keeping its exact object avoids re-mounting its panels. */
+  function handleBuilderChange(next: FormDef) {
+    setJson(JSON.stringify(next, null, 2));
+    setParseIssues([]);
+    setPreview((current) => ({ definition: next, revision: current.revision + 1 }));
+    setValues(null);
   }
 
   async function handleSubmit(next: FormValues) {
@@ -155,7 +166,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–5 and 7: one JSON definition with sections, columns and conditional fields, rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract.</p>
+          <p>Stages 1–7: one JSON definition, written by hand or in the builder, with sections, columns and conditional fields, rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract.</p>
         </div>
         <Segmented<Renderer>
           label="Renderer"
@@ -168,29 +179,49 @@ export function App() {
         />
       </header>
 
-      <main className="app-grid">
+      <main className="app-grid" data-editor={editor}>
         <section className="panel">
           <div className="panel-header">
             <h2>Definition</h2>
+            <Segmented<Editor>
+              label="Editor"
+              options={[
+                ['json', 'JSON'],
+                ['builder', 'Builder'],
+              ]}
+              value={editor}
+              onChange={setEditor}
+            />
             <span className={`status ${parseIssues.length > 0 ? 'status-error' : 'status-ok'}`}>
               {parseIssues.length > 0 ? 'Invalid — showing last valid version' : 'Valid'}
             </span>
           </div>
-          <textarea
-            className="json-editor"
-            aria-label="Form definition JSON"
-            spellCheck={false}
-            value={json}
-            onChange={(event) => handleJsonChange(event.target.value)}
-          />
-          {issues.length > 0 && (
-            <ul className="issues">
-              {issues.map((issue, index) => (
-                <li key={index} data-severity={issue.severity}>
-                  <code>{issue.path || '(root)'}</code> {issue.message}
-                </li>
-              ))}
-            </ul>
+          {editor === 'builder' ? (
+            <FormBuilder
+              definition={preview.definition}
+              onChange={handleBuilderChange}
+              registry={registry}
+              components={renderer === 'baseui' ? baseUiComponents : undefined}
+            />
+          ) : (
+            <>
+            <textarea
+              className="json-editor"
+              aria-label="Form definition JSON"
+              spellCheck={false}
+              value={json}
+              onChange={(event) => handleJsonChange(event.target.value)}
+            />
+            {issues.length > 0 && (
+              <ul className="issues">
+                {issues.map((issue, index) => (
+                  <li key={index} data-severity={issue.severity}>
+                    <code>{issue.path || '(root)'}</code> {issue.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            </>
           )}
           <StoragePanel<Backend>
             store={store}

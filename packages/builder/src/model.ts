@@ -1,0 +1,300 @@
+import {
+  FIELD_ID_PATTERN,
+  FORBIDDEN_PATH_SEGMENTS,
+  isSection,
+  MAX_SECTION_DEPTH,
+  type AnyFieldTypeCore,
+  type Condition,
+  type FieldDef,
+  type FieldRegistry,
+  type FormDef,
+  type FormItem,
+  type SectionDef,
+} from '@loom-forms/core';
+
+/**
+ * Pure, immutable edits of a `FormDef`, addressed by item ID. Field and
+ * section IDs share one namespace in a valid definition, so an ID names one
+ * item. A parent is a section ID, or `null` for the definition's root.
+ *
+ * Every function returns a new definition and never changes its input. Keys
+ * the builder does not know about are carried over untouched.
+ */
+
+export type ParentId = string | null;
+
+export type BuilderErrorCode = 'unknown-item' | 'not-a-section' | 'into-itself' | 'too-deep' | 'invalid-id' | 'duplicate-id';
+
+/** An edit the model refuses; the definition is left unchanged. */
+export class BuilderError extends Error {
+  readonly code: BuilderErrorCode;
+  constructor(code: BuilderErrorCode, message: string) {
+    super(message);
+    this.name = 'BuilderError';
+    this.code = code;
+  }
+}
+
+/** Where an item sits in the definition. */
+export interface ItemLocation {
+  item: FormItem;
+  /** The enclosing section's ID, or `null` at the root. */
+  parent: ParentId;
+  index: number;
+  /** Number of enclosing sections. */
+  depth: number;
+}
+
+/** Field and section properties that `updateItem` may change (not `id`, `kind` or `fields`). */
+export type FieldPatch = Partial<Omit<FieldDef, 'id'>>;
+export type SectionPatch = Partial<Omit<SectionDef, 'id' | 'kind' | 'fields'>>;
+export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description'>>;
+
+const clone = <T>(value: T): T => structuredClone(value);
+
+function visit(items: readonly FormItem[], parent: ParentId, depth: number, fn: (location: ItemLocation) => boolean | void): boolean {
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]!;
+    if (fn({ item, parent, index, depth }) === true) return true;
+    if (isSection(item) && visit(item.fields, item.id, depth + 1, fn)) return true;
+  }
+  return false;
+}
+
+/** Every item with its location, depth-first in definition order. */
+export function listItems(def: Pick<FormDef, 'fields'>): ItemLocation[] {
+  const out: ItemLocation[] = [];
+  visit(def.fields, null, 0, (location) => void out.push(location));
+  return out;
+}
+
+export function findItem(def: Pick<FormDef, 'fields'>, id: string): ItemLocation | undefined {
+  let found: ItemLocation | undefined;
+  visit(def.fields, null, 0, (location) => {
+    if (location.item.id !== id) return false;
+    found = location;
+    return true;
+  });
+  return found;
+}
+
+/** Every field and section ID in the definition. */
+export function itemIds(def: Pick<FormDef, 'fields'>): Set<string> {
+  return new Set(listItems(def).map(({ item }) => item.id));
+}
+
+/** How many section levels an item occupies: 0 for a field, 1 + its deepest child for a section. */
+function sectionHeight(item: FormItem): number {
+  return isSection(item) ? 1 + Math.max(0, ...item.fields.map(sectionHeight)) : 0;
+}
+
+function childrenOf(def: FormDef, parent: ParentId): FormItem[] {
+  if (parent === null) return def.fields;
+  const location = findItem(def, parent);
+  if (!location) throw new BuilderError('unknown-item', `No section "${parent}"`);
+  if (!isSection(location.item)) throw new BuilderError('not-a-section', `"${parent}" is a field, not a section`);
+  return location.item.fields;
+}
+
+function parentDepth(def: FormDef, parent: ParentId): number {
+  return parent === null ? 0 : findItem(def, parent)!.depth + 1;
+}
+
+function requireItem(def: FormDef, id: string): ItemLocation {
+  const location = findItem(def, id);
+  if (!location) throw new BuilderError('unknown-item', `No item "${id}"`);
+  return location;
+}
+
+const clampIndex = (index: number, length: number) => Math.max(0, Math.min(Number.isFinite(index) ? Math.trunc(index) : length, length));
+
+/** Why `id` cannot be used, or `undefined` if it is a well-formed ID. */
+export function idProblem(id: string): string | undefined {
+  if (!FIELD_ID_PATTERN.test(id)) return 'Use letters, digits and underscores, optionally dot-separated (e.g. "address.city")';
+  if (id.split('.').some((segment) => FORBIDDEN_PATH_SEGMENTS.has(segment))) {
+    return 'The segments "__proto__", "prototype" and "constructor" are not allowed';
+  }
+  return undefined;
+}
+
+/** Whether `id` would clash with an existing ID, including nesting under or over a field ("a" and "a.b"). */
+function clashes(id: string, ids: ReadonlySet<string>): boolean {
+  if (ids.has(id)) return true;
+  for (const other of ids) if (other.startsWith(`${id}.`) || id.startsWith(`${other}.`)) return true;
+  return false;
+}
+
+/** `base` followed by the smallest number that makes an unused ID: `text1`, `text2`, … */
+export function uniqueId(def: Pick<FormDef, 'fields'>, base: string, taken: ReadonlySet<string> = itemIds(def)): string {
+  let stem = base.replace(/[^A-Za-z0-9_]/g, '_').replace(/^(?=[0-9])/, 'field_') || 'field';
+  if (FORBIDDEN_PATH_SEGMENTS.has(stem)) stem = `${stem}_`;
+  for (let n = 1; ; n += 1) {
+    const candidate = `${stem}${n}`;
+    if (!clashes(candidate, taken)) return candidate;
+  }
+}
+
+/** Inserts `item` (with everything inside it) into `parent` at `index` (clamped to the list). */
+export function insertItem(def: FormDef, item: FormItem, parent: ParentId, index: number): FormDef {
+  const next = clone(def);
+  const siblings = childrenOf(next, parent);
+  if (parentDepth(next, parent) + sectionHeight(item) > MAX_SECTION_DEPTH) {
+    throw new BuilderError('too-deep', `Sections may nest at most ${MAX_SECTION_DEPTH} levels deep`);
+  }
+  const taken = itemIds(next);
+  for (const { item: inner } of [{ item }, ...listItems(isSection(item) ? item : { fields: [] })]) {
+    if (clashes(inner.id, taken)) throw new BuilderError('duplicate-id', `The id "${inner.id}" is already used`);
+    taken.add(inner.id);
+  }
+  siblings.splice(clampIndex(index, siblings.length), 0, clone(item));
+  return next;
+}
+
+/**
+ * Moves an item to `parent` at `index`. The index counts positions in the
+ * target list as it is once the item has been taken out of its old place.
+ */
+export function moveItem(def: FormDef, id: string, parent: ParentId, index: number): FormDef {
+  const next = clone(def);
+  const location = requireItem(next, id);
+  if (parent !== null) {
+    if (parent === id) throw new BuilderError('into-itself', 'A section cannot be moved into itself');
+    if (isSection(location.item) && findItem(location.item, parent)) {
+      throw new BuilderError('into-itself', 'A section cannot be moved into a section inside it');
+    }
+  }
+  const target = childrenOf(next, parent);
+  const depthAfterRemoval = parentDepth(next, parent);
+  if (depthAfterRemoval + sectionHeight(location.item) > MAX_SECTION_DEPTH) {
+    throw new BuilderError('too-deep', `Sections may nest at most ${MAX_SECTION_DEPTH} levels deep`);
+  }
+  const source = childrenOf(next, location.parent);
+  const [moved] = source.splice(location.index, 1);
+  target.splice(clampIndex(index, target.length), 0, moved!);
+  return next;
+}
+
+export function removeItem(def: FormDef, id: string): FormDef {
+  const next = clone(def);
+  const location = requireItem(next, id);
+  childrenOf(next, location.parent).splice(location.index, 1);
+  return next;
+}
+
+/** Copies an item (and everything inside a section) right after it, with fresh IDs. */
+export function duplicateItem(def: FormDef, id: string): { definition: FormDef; id: string } {
+  const location = requireItem(def, id);
+  const taken = itemIds(def);
+  const fresh = (oldId: string) => {
+    const newId = uniqueId(def, `${oldId.replace(/\./g, '_').replace(/[0-9]+$/, '')}`, taken);
+    taken.add(newId);
+    return newId;
+  };
+  const renames = new Map<string, string>();
+  const copy = (item: FormItem): FormItem => {
+    const id = fresh(item.id);
+    if (!isSection(item)) renames.set(item.id, id);
+    return isSection(item) ? { ...clone(item), id, fields: item.fields.map(copy) } : { ...clone(item), id };
+  };
+  // Conditions inside a duplicated section that refer to its own fields follow the copies.
+  const remap = (item: FormItem): FormItem => {
+    let showIf = item.showIf;
+    if (showIf) for (const [from, to] of renames) showIf = renameInCondition(showIf, from, to);
+    const out = { ...item, ...(showIf ? { showIf } : {}) } as FormItem;
+    return isSection(out) ? { ...out, fields: out.fields.map(remap) } : out;
+  };
+  const duplicate = copy(location.item);
+  const remapped = isSection(duplicate) ? remap(duplicate) : duplicate;
+  return { definition: insertItem(def, remapped, location.parent, location.index + 1), id: remapped.id };
+}
+
+/**
+ * Applies a shallow patch to a field or section. A key set to `undefined` is
+ * removed, so cleared properties do not linger as empty values.
+ */
+export function updateItem(def: FormDef, id: string, patch: FieldPatch | SectionPatch): FormDef {
+  const next = clone(def);
+  const location = requireItem(next, id);
+  const target = childrenOf(next, location.parent);
+  const updated: Record<string, unknown> = { ...location.item };
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'id' || key === 'kind' || key === 'fields') continue;
+    if (value === undefined) delete updated[key];
+    else updated[key] = clone(value);
+  }
+  target[location.index] = updated as FormItem;
+  return next;
+}
+
+/** Applies a shallow patch to the form's own properties; `undefined` removes optional ones. */
+export function updateForm(def: FormDef, patch: FormPatch): FormDef {
+  const next: Record<string, unknown> = clone(def);
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'id' && (typeof value !== 'string' || value === '')) throw new BuilderError('invalid-id', 'A form needs an id');
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  return next as FormDef;
+}
+
+function renameInCondition(condition: Condition, from: string, to: string): Condition {
+  const out: Condition = { ...condition };
+  if (out.field === from) out.field = to;
+  if (out.all) out.all = out.all.map((child) => renameInCondition(child, from, to));
+  if (out.any) out.any = out.any.map((child) => renameInCondition(child, from, to));
+  if (out.not) out.not = renameInCondition(out.not, from, to);
+  return out;
+}
+
+/**
+ * Changes an item's ID. Renaming a field also updates every `showIf` that
+ * refers to it. Values already stored under the old ID are not touched:
+ * a stored form needs a `rename` migration step for them.
+ */
+export function renameItem(def: FormDef, id: string, newId: string): FormDef {
+  const location = requireItem(def, id);
+  if (newId === id) return clone(def);
+  const problem = idProblem(newId);
+  if (problem) throw new BuilderError('invalid-id', problem);
+  const others = itemIds(def);
+  others.delete(id);
+  if (clashes(newId, others)) throw new BuilderError('duplicate-id', `The id "${newId}" is already used`);
+
+  const next = clone(def);
+  const renamed = findItem(next, id)!;
+  childrenOf(next, renamed.parent)[renamed.index] = { ...renamed.item, id: newId } as FormItem;
+  if (!isSection(location.item)) {
+    for (const { item, parent, index } of listItems(next)) {
+      if (!item.showIf) continue;
+      childrenOf(next, parent)[index] = { ...item, showIf: renameInCondition(item.showIf, id, newId) } as FormItem;
+    }
+  }
+  return next;
+}
+
+/** Builder-side options for a field type; see `BuilderExtension` in the React layer. */
+export interface CreateFieldOptions {
+  /** Props a new field starts with, e.g. one option for a select. */
+  initialProps?: Record<string, unknown>;
+}
+
+/** A new field of `type` with an unused ID and the type's label. */
+export function createField(
+  def: Pick<FormDef, 'fields'>,
+  type: string,
+  registry: FieldRegistry<AnyFieldTypeCore>,
+  options: CreateFieldOptions = {},
+): FieldDef {
+  const fieldType = registry.get(type);
+  return {
+    id: uniqueId(def, type),
+    type,
+    label: fieldType?.label ?? type,
+    ...(options.initialProps ? { props: clone(options.initialProps) } : {}),
+  };
+}
+
+/** A new, empty section with an unused ID. */
+export function createSection(def: Pick<FormDef, 'fields'>): SectionDef {
+  return { kind: 'section', id: uniqueId(def, 'section'), title: 'Section', fields: [] };
+}
