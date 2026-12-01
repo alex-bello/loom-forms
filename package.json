@@ -1,0 +1,10 @@
+{
+  "name": "loom-forms-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "scripts": {
+    "sdlc:validate-config": "node scripts/sdlc/validate-config.mjs",
+    "validate": "pnpm run sdlc:validate-config -- .sdlc.yml"
+  }
+}
