@@ -4,6 +4,7 @@ import {
   Form,
   LoomFormsProvider,
   parseFormDefJson,
+  renderMarkdown,
   renderText,
   resolveInitialValues,
   type DefinitionIssue,
@@ -16,7 +17,7 @@ import { ratingField } from './ratingField';
 import sampleForm from './sample-form.json';
 
 type Renderer = 'default' | 'baseui';
-type View = 'edit' | 'display' | 'text';
+type View = 'edit' | 'display' | 'text' | 'markdown';
 
 const registries = {
   default: defaultRegistry.with(ratingField),
@@ -111,9 +112,14 @@ export function App() {
       />
     ) : view === 'display' ? (
       <Form mode="display" definition={preview.definition} values={currentValues} />
-    ) : (
+    ) : view === 'text' ? (
       <pre className="text-output" aria-label="renderText output">
         {renderText(preview.definition, currentValues, registry) || '(No answers yet.)'}
+      </pre>
+    ) : (
+      // The markdown source, not a rendered preview: the playground never injects HTML.
+      <pre className="text-output" aria-label="renderMarkdown output">
+        {renderMarkdown(preview.definition, currentValues, registry, { title: true })}
       </pre>
     );
 
@@ -122,7 +128,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–3: one JSON definition and one values object, rendered as a form, a read-only view and plain text.</p>
+          <p>Stages 1–4: one JSON definition and one values object, rendered as a form, a read-only view, plain text and markdown.</p>
         </div>
         <Segmented<Renderer>
           label="Renderer"
@@ -173,6 +179,7 @@ export function App() {
               ['edit', 'Edit'],
               ['display', 'Display'],
               ['text', 'Text'],
+              ['markdown', 'Markdown'],
             ]}
             value={view}
             onChange={setView}

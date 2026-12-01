@@ -5,3 +5,4 @@ export * from './values';
 export * from './validation';
 export * from './builtins';
 export * from './text';
+export * from './markdown';

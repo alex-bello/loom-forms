@@ -1,0 +1,38 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderMarkdown > adds the escaped title and description with { title: true } 1`] = `
+"## Event registration
+
+Tell us who is coming.\\
+We never share your details.
+
+- **Full name:** Ada Lovelace
+- **Email:** ada\\@example.com
+- **Ticket type:** VIP (front row)
+- **Additional guests:** 2
+- **Dietary requirements or notes:**\\
+  Vegetarian\\
+  No \\*nuts\\*, please
+
+  \\# Allergies: none
+- **Send me updates:** No
+- **I agree to the code of conduct:** Yes
+- **referral\\_code:** SPRING\\_2026
+- **Address:** {"city":"London"}"
+`;
+
+exports[`renderMarkdown > writes a bulleted list in the documented layout 1`] = `
+"- **Full name:** Ada Lovelace
+- **Email:** ada\\@example.com
+- **Ticket type:** VIP (front row)
+- **Additional guests:** 2
+- **Dietary requirements or notes:**\\
+  Vegetarian\\
+  No \\*nuts\\*, please
+
+  \\# Allergies: none
+- **Send me updates:** No
+- **I agree to the code of conduct:** Yes
+- **referral\\_code:** SPRING\\_2026
+- **Address:** {"city":"London"}"
+`;

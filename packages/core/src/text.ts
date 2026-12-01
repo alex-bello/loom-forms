@@ -36,18 +36,48 @@ export function getTextEntries(
 }
 
 /**
+ * Turns answered fields into one output format. `renderWith` calls it with the
+ * non-empty entries only, so every format shares one rule for what is left out.
+ */
+export interface Formatter {
+  /** Receives only answered entries, in definition order. */
+  format(entries: readonly TextEntry[], definition: FormDef): string;
+}
+
+/**
+ * Renders a definition and its values with any formatter: collects every
+ * field's text, drops empty ones, and hands the rest to `formatter.format`.
+ */
+export function renderWith(
+  formatter: Formatter,
+  def: FormDef,
+  values: FormValues,
+  registry: FieldRegistry = coreRegistry,
+): string {
+  const answered = getTextEntries(def, values, registry).filter((entry) => !entry.empty);
+  return formatter.format(answered, def);
+}
+
+/**
+ * Plain text: one `Label: value` line per entry. A value spanning several
+ * lines goes under its label, indented two spaces.
+ */
+export const textFormatter: Formatter = {
+  format: (entries) =>
+    entries
+      .map(({ label, text }) => {
+        const lines = text.replace(/\r\n?/g, '\n').split('\n');
+        if (lines.length === 1) return `${label}: ${text}`;
+        return [`${label}:`, ...lines.map((line) => (line === '' ? '' : `  ${line}`))].join('\n');
+      })
+      .join('\n'),
+};
+
+/**
  * Plain-text rendering of a definition and its values, with no React: for
- * servers, emails and PDF input. One `Label: value` line per answered field;
- * empty fields are left out. A value spanning several lines goes under its
- * label, indented two spaces. The form title is not included.
+ * servers, emails and PDF input. Empty fields are left out and the form title
+ * is not included. See `textFormatter` for the layout.
  */
 export function renderText(def: FormDef, values: FormValues, registry: FieldRegistry = coreRegistry): string {
-  return getTextEntries(def, values, registry)
-    .filter((entry) => !entry.empty)
-    .map(({ label, text }) => {
-      const lines = text.replace(/\r\n?/g, '\n').split('\n');
-      if (lines.length === 1) return `${label}: ${text}`;
-      return [`${label}:`, ...lines.map((line) => (line === '' ? '' : `  ${line}`))].join('\n');
-    })
-    .join('\n');
+  return renderWith(textFormatter, def, values, registry);
 }
