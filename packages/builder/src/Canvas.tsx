@@ -1,7 +1,7 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { isSection, MAX_SECTION_DEPTH, type FormDef, type FormItem } from '@loom-forms/core';
 import type { ReactFieldRegistry } from '@loom-forms/react';
-import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type PointerEventHandler } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEventHandler } from 'react';
 import type { DragData, DragState, DropData } from './dnd';
 import type { ItemIssue } from './issues';
 import { findItem, listItems, sectionHeight, type ParentId } from './model';
@@ -70,6 +70,45 @@ function EndZone({ parent, label, ctx, as: Tag }: { parent: ParentId; label: str
   );
 }
 
+const ROOT = '\u0000root';
+
+/**
+ * "Move to…": choose a destination, then press Move. Choosing alone does
+ * nothing, because on some systems the arrow keys change a closed dropdown's
+ * value as you browse it (WCAG 3.2.2, On Input).
+ */
+function MoveTo({ item, parent, ctx }: { item: FormItem; parent: ParentId; ctx: OutlineContext }) {
+  const { definition, onAction, moveLabel, messages } = ctx;
+  const [destination, setDestination] = useState('');
+  const name = itemName(item);
+  const move = () => {
+    if (destination === '') return;
+    const target = destination === ROOT ? null : destination;
+    const length = target === null ? definition.fields.length : (findItem(definition, target)?.item as { fields: FormItem[] }).fields.length;
+    onAction({ kind: 'move', id: item.id, parent: target, index: length });
+  };
+  return (
+    <>
+      <label className="lf-builder-move" htmlFor={moveLabel}>
+        <span className="lf-builder-sr">{messages.moveTo(name)}</span>
+        <select id={moveLabel} value={destination} onChange={(event) => setDestination(event.target.value)}>
+          <option value="">{messages.moveToPlaceholder}</option>
+          {moveTargets(definition, item.id, messages.topLevel)
+            .filter((option) => option.parent !== parent)
+            .map((option) => (
+              <option key={option.parent ?? ROOT} value={option.parent ?? ROOT}>
+                {option.label}
+              </option>
+            ))}
+        </select>
+      </label>
+      <button type="button" disabled={destination === ''} onClick={move}>
+        {messages.moveApply}
+      </button>
+    </>
+  );
+}
+
 function OutlineList({ items, parent, ctx }: { items: readonly FormItem[]; parent: ParentId; ctx: OutlineContext }) {
   return (
     <ol className="lf-builder-outline">
@@ -82,7 +121,7 @@ function OutlineList({ items, parent, ctx }: { items: readonly FormItem[]; paren
 }
 
 function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; parent: ParentId; index: number; count: number; ctx: OutlineContext }) {
-  const { definition, registry, selectedId, issues, onSelect, onAction, moveLabel, messages } = ctx;
+  const { definition, registry, selectedId, issues, onSelect, onAction, messages } = ctx;
   const selected = item.id === selectedId;
   const itemIssues = issues.get(item.id) ?? [];
   const errors = itemIssues.filter((issue) => issue.severity === 'error').length;
@@ -153,29 +192,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
             <button type="button" aria-label={messages.moveDown(name)} disabled={index === count - 1} onClick={() => onAction({ kind: 'move', id: item.id, parent, index: index + 1 })}>
               ↓
             </button>
-            <label className="lf-builder-move" htmlFor={moveLabel}>
-              <span className="lf-builder-sr">{messages.moveTo(name)}</span>
-              <select
-                id={moveLabel}
-                value=""
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (value === '') return;
-                  const destination = value === '\u0000root' ? null : value;
-                  const length = destination === null ? definition.fields.length : (findItem(definition, destination)?.item as { fields: FormItem[] }).fields.length;
-                  onAction({ kind: 'move', id: item.id, parent: destination, index: length });
-                }}
-              >
-                <option value="">{messages.moveToPlaceholder}</option>
-                {moveTargets(definition, item.id, messages.topLevel)
-                  .filter((option) => option.parent !== parent)
-                  .map((option) => (
-                    <option key={option.parent ?? '\u0000root'} value={option.parent ?? '\u0000root'}>
-                      {option.label}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <MoveTo item={item} parent={parent} ctx={ctx} />
             <button type="button" aria-label={messages.duplicateItem(name)} onClick={() => onAction({ kind: 'duplicate', id: item.id })}>
               {messages.duplicate}
             </button>

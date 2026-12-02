@@ -1,5 +1,6 @@
 import {
   conditionSchema,
+  FIELD_ID_PATTERN,
   formatIssuePath,
   getPath,
   isFieldEmpty,
@@ -20,12 +21,21 @@ import { BuilderError, findItem, renameItem, updateForm, updateItem } from './mo
 import { useBuilderMessages, type BuilderMessages } from './messages';
 import { applyPropChange, jsonEqual, propsFormFromSchema } from './propsForm';
 
+/**
+ * The ID box checks the format itself, so a bad ID is marked on the field (and
+ * read with it), not only in the alert below the panel when the rename is refused.
+ */
+const idRules = (m: BuilderMessages) => ({
+  pattern: FIELD_ID_PATTERN.source,
+  patternMessage: m.problem({ kind: 'id-format', id: '' }),
+});
+
 function fieldPanel(m: BuilderMessages): FormDef {
   return {
     id: 'lf-builder-field',
     version: 1,
     fields: [
-      { id: 'id', type: 'text', label: m.id, required: true, description: m.idDescription },
+      { id: 'id', type: 'text', label: m.id, required: true, description: m.idDescription, validation: idRules(m) },
       { id: 'label', type: 'text', label: m.label },
       { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
       { id: 'placeholder', type: 'text', label: m.placeholder },
@@ -56,7 +66,7 @@ function sectionPanel(m: BuilderMessages): FormDef {
     id: 'lf-builder-section',
     version: 1,
     fields: [
-      { id: 'id', type: 'text', label: m.id, required: true },
+      { id: 'id', type: 'text', label: m.id, required: true, validation: idRules(m) },
       { id: 'title', type: 'text', label: m.title },
       { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
       { id: 'columns', type: 'number', label: m.columns, description: m.columnsDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },

@@ -67,12 +67,15 @@ export function JsonBox({ label, value, onChange, validate, description, rows = 
         aria-describedby={describedBy || undefined}
         onChange={(event) => handleChange(event.target.value)}
       />
+      {/* The alert wraps the list: a role on the <ul> itself would replace its list semantics. */}
       {errors.length > 0 && (
-        <ul id={`${id}-errors`} className="lf-builder-errors" role="alert">
-          {errors.map((error) => (
-            <li key={error}>{error}</li>
-          ))}
-        </ul>
+        <div id={`${id}-errors`} role="alert">
+          <ul className="lf-builder-errors">
+            {errors.map((error) => (
+              <li key={error}>{error}</li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

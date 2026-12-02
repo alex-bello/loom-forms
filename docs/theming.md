@@ -25,7 +25,7 @@ Set them on the element itself, or on any ancestor of it, for example `.my-app .
 | `--lf-radius` | `6px` | | Inputs and the submit button |
 | `--lf-text` | `#1f2328` | `#e6e8eb` | Text |
 | `--lf-muted` | `#59636e` | `#a3acb9` | Descriptions, empty values, display labels |
-| `--lf-border` | `#c9ccd1` | `#4b525c` | Input borders |
+| `--lf-border` | `#868e98` | `#6b7280` | Input borders (at least 3:1 against the surface, WCAG 1.4.11) |
 | `--lf-surface` | `#ffffff` | `#16191d` | Input backgrounds |
 | `--lf-accent` | `#2563eb` | `#7aa7ff` | Focus rings, checkboxes, the submit button |
 | `--lf-on-accent` | `#ffffff` | `#0b1220` | Text on the submit button |
@@ -38,7 +38,7 @@ Set on each section body: `--lf-columns`, the section's column count. Set on fie
 | Property | Light | Dark | Used for |
 | --- | --- | --- | --- |
 | `--lf-builder-border` | 18% of the text colour | | Row, palette and panel borders |
-| `--lf-builder-muted` | 62% of the text colour | | Hints, metadata |
+| `--lf-builder-muted` | 64% between the system text and background colours (`CanvasText`, `Canvas`) | | Hints, metadata, type names |
 | `--lf-builder-accent` | `#2563eb` | `#7aa7ff` | Selection, the drop line, focus rings, the active tab |
 | `--lf-builder-error` | `#b42318` | `#ff8f87` | Errors, refused drops |
 | `--lf-builder-warning` | `#9a6700` | `#f2c14e` | Warnings |

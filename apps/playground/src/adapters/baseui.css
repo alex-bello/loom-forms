@@ -1,7 +1,10 @@
+/* Focus rings are box-shadows, as in shadcn; each also has a transparent outline,
+   which forced-colors mode (where shadows are removed) draws in a system colour. */
 /* shadcn-style tokens for the Base UI adapter demo; on :root so the builder's panel forms get them too. */
 :root {
   --bui-border: light-dark(#e4e4e7, #3f3f46);
-  --bui-input: light-dark(#d4d4d8, #52525b);
+  /* Input borders at 3:1 or more (WCAG 1.4.11); shadcn's default is lighter. */
+  --bui-input: light-dark(#8a8a94, #71717a);
   --bui-ring: light-dark(rgb(24 24 27 / 0.18), rgb(244 244 245 / 0.25));
   --bui-primary: light-dark(#18181b, #fafafa);
   --bui-primary-fg: light-dark(#fafafa, #18181b);
@@ -34,7 +37,7 @@
   transition: box-shadow 120ms, border-color 120ms;
 }
 .bui-input::placeholder { color: var(--bui-muted-fg); }
-.bui-input:focus-visible { outline: none; border-color: var(--bui-muted-fg); box-shadow: 0 0 0 3px var(--bui-ring); }
+.bui-input:focus-visible { outline: 2px solid transparent; outline-offset: 1px; border-color: var(--bui-muted-fg); box-shadow: 0 0 0 3px var(--bui-ring); }
 .bui-input[data-invalid] { border-color: var(--bui-destructive); }
 .bui-input[data-invalid]:focus-visible { box-shadow: 0 0 0 3px rgb(220 38 38 / 0.2); }
 .bui-textarea { min-height: 88px; resize: vertical; }
@@ -64,7 +67,7 @@
 }
 .bui-checkbox[data-checked] { background: var(--bui-primary); border-color: var(--bui-primary); color: var(--bui-primary-fg); }
 .bui-checkbox[data-invalid] { border-color: var(--bui-destructive); }
-.bui-checkbox:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--bui-ring); }
+.bui-checkbox:focus-visible { outline: 2px solid transparent; outline-offset: 1px; box-shadow: 0 0 0 3px var(--bui-ring); }
 .bui-checkbox-indicator { display: flex; }
 
 .bui-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; text-align: start; }
@@ -109,7 +112,7 @@
   cursor: pointer;
 }
 .bui-button:hover { background: var(--bui-hover); }
-.bui-button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--bui-ring); }
+.bui-button:focus-visible { outline: 2px solid transparent; outline-offset: 1px; box-shadow: 0 0 0 3px var(--bui-ring); }
 .bui-button[data-disabled] { opacity: 0.6; cursor: not-allowed; }
 
 /* Sections: a card with a column grid that collapses on narrow containers. */

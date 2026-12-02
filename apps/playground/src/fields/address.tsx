@@ -111,6 +111,9 @@ export const addressField = defineFieldType<AddressValue>({
     };
     const needed = invalid ? new Set(missingParts(current)) : new Set<string>();
     // Each part is named by its own label; the group carries the field's label.
+    // The description and error go on the inputs, not the group: VoiceOver doesn't
+    // read a group's description when focus lands inside it. The first input
+    // (where a failed submit puts focus) and each part that's wrong get them.
     const input = (part: keyof Address, label: string, autoComplete: string, first = false) => (
       <label className="address-part" data-part={part}>
         <span id={`${id}-${part}-label`}>{label}</span>
@@ -121,6 +124,7 @@ export const addressField = defineFieldType<AddressValue>({
           value={current[part]}
           autoComplete={autoComplete}
           aria-invalid={needed.has(part) || undefined}
+          aria-describedby={first || needed.has(part) ? describedBy : undefined}
           disabled={disabled}
           onChange={(event) => set(part, event.target.value)}
           onBlur={onBlur}
@@ -128,7 +132,7 @@ export const addressField = defineFieldType<AddressValue>({
       </label>
     );
     return (
-      <div className="address" role="group" aria-label={groupLabel(field)} aria-describedby={describedBy}>
+      <div className="address" role="group" aria-label={groupLabel(field)}>
         {input('street', text.addressStreet, 'address-line1', true)}
         {input('city', text.addressCity, 'address-level2')}
         {input('postcode', postcodeLabel, 'postal-code')}

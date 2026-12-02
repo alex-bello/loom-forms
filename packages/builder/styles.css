@@ -12,7 +12,12 @@
 
 .lf-builder {
   --lf-builder-border: color-mix(in srgb, currentColor 18%, transparent);
-  --lf-builder-muted: color-mix(in srgb, currentColor 62%, transparent);
+  /*
+   * Secondary text. A blend of the system text and background colours (which
+   * follow the colour scheme), not of currentColor: currentColor would compound
+   * with a muted parent (say, a host's grey headings) and lose contrast.
+   */
+  --lf-builder-muted: color-mix(in srgb, CanvasText 64%, Canvas);
   --lf-builder-accent: light-dark(#2563eb, #7aa7ff);
   --lf-builder-error: light-dark(#b42318, #ff8f87);
   --lf-builder-warning: light-dark(#9a6700, #f2c14e);
@@ -28,8 +33,9 @@
 
 .lf-builder h3 { margin: 0 0 8px; font-size: 0.9375rem; }
 .lf-builder h4 { margin: 12px 0 6px; font-size: 0.8125rem; }
-.lf-builder button { font: inherit; cursor: pointer; }
-.lf-builder button:disabled { cursor: default; opacity: 0.5; }
+/* The builder's own buttons, not those of the form being previewed. */
+.lf-builder button:not(.lf-builder-preview button) { font: inherit; cursor: pointer; }
+.lf-builder button:not(.lf-builder-preview button):disabled { cursor: default; opacity: 0.5; }
 .lf-builder :focus-visible { outline: 2px solid var(--lf-builder-accent); outline-offset: 2px; }
 
 .lf-builder-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

@@ -34,13 +34,16 @@ export const ratingField = defineFieldType<number | null>({
   Edit: ({ id, field, props, value, onChange, onBlur, disabled, describedBy }) => {
     const max = maxOf(props);
     return (
-      <div className="rating" role="group" aria-label={field.label} aria-describedby={describedBy}>
+      // The description and any error go on the first star, where focus lands, not on the
+      // group: VoiceOver doesn't read a group's description when focus is inside it.
+      <div className="rating" role="group" aria-label={field.label}>
         {Array.from({ length: max }, (_, index) => {
           const score = index + 1;
           return (
             <button
               key={score}
               id={index === 0 ? id : undefined}
+              aria-describedby={index === 0 ? describedBy : undefined}
               type="button"
               className="rating-star"
               aria-label={`${score} of ${max}`}

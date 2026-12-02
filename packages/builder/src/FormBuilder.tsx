@@ -1,7 +1,7 @@
 import { DndContext, DragOverlay } from '@dnd-kit/core';
 import { isSection, parseFormDef, type FormDef } from '@loom-forms/core';
 import { defaultRegistry, Form, useLoomFormsContext, type FormComponents, type ReactFieldRegistry } from '@loom-forms/react';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Canvas, type CanvasAction } from './Canvas';
 import { PaletteEntry, useBuilderDnd, type DragData } from './dnd';
 import type { DragSource, DropResult } from './drop';
@@ -80,6 +80,23 @@ export function FormBuilder({
   const [focusId, setFocusId] = useState<{ id: string | null; request: number }>();
   const [announcement, setAnnouncement] = useState('');
   const [tab, setTab] = useState<Tab>('preview');
+  const tabsId = useId();
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  /** The tabs pattern: arrows (and Home, End) move between tabs and select them; Tab moves on to the panel. */
+  const onTabKey = (event: KeyboardEvent) => {
+    const order: Tab[] = ['preview', 'json'];
+    const index = order.indexOf(tab);
+    const next =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown' ? order[(index + 1) % order.length]
+      : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? order[(index + order.length - 1) % order.length]
+      : event.key === 'Home' ? order[0]
+      : event.key === 'End' ? order[order.length - 1]
+      : undefined;
+    if (!next) return;
+    event.preventDefault();
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
   const [error, setError] = useState<string>();
 
   // A selection that no longer exists (after undo or an import) falls back to the form.
@@ -287,14 +304,26 @@ export function FormBuilder({
             </section>
 
             <section className="lf-builder-output" aria-label={messages.output}>
-              <div className="lf-builder-tabs" role="tablist" aria-label={messages.output}>
+              <div className="lf-builder-tabs" role="tablist" aria-label={messages.output} onKeyDown={onTabKey}>
                 {(['preview', 'json'] as const).map((value) => (
-                  <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>
+                  <button
+                    key={value}
+                    ref={(node) => {
+                      tabRefs.current[value] = node;
+                    }}
+                    id={`${tabsId}-${value}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === value}
+                    aria-controls={`${tabsId}-panel`}
+                    tabIndex={tab === value ? 0 : -1}
+                    onClick={() => setTab(value)}
+                  >
                     {value === 'preview' ? messages.preview : messages.json}
                   </button>
                 ))}
               </div>
-              <div role="tabpanel" aria-label={tab === 'preview' ? messages.preview : messages.json}>
+              <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
                 {tab === 'preview' ? (
                   <div className="lf-builder-preview">
                     {!valid && <p className="lf-builder-hint">{messages.previewHasErrors}</p>}

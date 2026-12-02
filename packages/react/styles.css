@@ -17,7 +17,8 @@
 .lf-display {
   --lf-gap: 1rem;
   --lf-radius: 6px;
-  --lf-border: light-dark(#c9ccd1, #4b525c);
+  /* 3:1 against the surface in both schemes, so inputs are visible (WCAG 1.4.11). */
+  --lf-border: light-dark(#868e98, #6b7280);
   --lf-text: light-dark(#1f2328, #e6e8eb);
   --lf-muted: light-dark(#59636e, #a3acb9);
   --lf-accent: light-dark(#2563eb, #7aa7ff);

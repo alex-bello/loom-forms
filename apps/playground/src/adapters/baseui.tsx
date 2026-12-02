@@ -117,6 +117,7 @@ function TextEdit(p: FieldEditProps<string>) {
       className="bui-input"
       placeholder={p.field.placeholder}
       required={p.required}
+      aria-required={p.required || undefined}
       value={typeof p.value === 'string' ? p.value : ''}
       onValueChange={(value) => p.onChange(value)}
       onBlur={p.onBlur}
@@ -133,6 +134,7 @@ function TextareaEdit(p: FieldEditProps<string>) {
       render={<textarea rows={rows} />}
       placeholder={p.field.placeholder}
       required={p.required}
+      aria-required={p.required || undefined}
       value={typeof p.value === 'string' ? p.value : ''}
       onValueChange={(value) => p.onChange(value)}
       onBlur={p.onBlur}
@@ -156,7 +158,7 @@ function NumberEdit(p: FieldEditProps<number | null>) {
         <NumberField.Decrement className="bui-number-button" aria-label="Decrease">
           −
         </NumberField.Decrement>
-        <NumberField.Input className="bui-input bui-number-input" placeholder={p.field.placeholder} onBlur={p.onBlur} />
+        <NumberField.Input className="bui-input bui-number-input" placeholder={p.field.placeholder} onBlur={p.onBlur} aria-required={p.required || undefined} />
         <NumberField.Increment className="bui-number-button" aria-label="Increase">
           +
         </NumberField.Increment>
@@ -174,6 +176,7 @@ function CheckboxEdit(p: FieldEditProps<boolean>) {
       onCheckedChange={(checked) => p.onChange(checked)}
       onBlur={p.onBlur}
       required={p.required}
+      aria-required={p.required || undefined}
     >
       <Checkbox.Indicator className="bui-checkbox-indicator">
         <CheckIcon />
@@ -184,6 +187,7 @@ function CheckboxEdit(p: FieldEditProps<boolean>) {
 
 function SelectEdit(p: FieldEditProps<string | null>) {
   const options = getSelectOptions(p.props);
+  const messages = useFormMessages();
   return (
     <Select.Root
       id={p.id}
@@ -192,8 +196,8 @@ function SelectEdit(p: FieldEditProps<string | null>) {
       onValueChange={(value) => p.onChange(value)}
       required={p.required}
     >
-      <Select.Trigger className="bui-input bui-select-trigger" onBlur={p.onBlur}>
-        <Select.Value className="bui-select-value" placeholder={p.field.placeholder ?? 'Select…'} />
+      <Select.Trigger className="bui-input bui-select-trigger" onBlur={p.onBlur} aria-required={p.required || undefined}>
+        <Select.Value className="bui-select-value" placeholder={p.field.placeholder ?? messages.selectPlaceholder} />
         <Select.Icon className="bui-select-icon">
           <ChevronIcon />
         </Select.Icon>

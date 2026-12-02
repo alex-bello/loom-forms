@@ -72,7 +72,7 @@ describe('building a form visually', () => {
     const options = within(screen.getByRole('group', { name: 'Options' }));
     await replaceText(user, options.getAllByLabelText('Label')[0]!, 'Standard');
     await replaceText(user, options.getAllByLabelText('Value')[0]!, 'standard');
-    await user.click(options.getByRole('button', { name: /Add an option/ }));
+    await user.click(options.getByRole('button', { name: /Add option to/ }));
     await replaceText(user, options.getAllByLabelText('Label')[1]!, 'VIP');
     await replaceText(user, options.getAllByLabelText('Value')[1]!, 'vip');
     await replaceText(user, fieldPanel().getByLabelText(/^Column span/), '2');
@@ -412,10 +412,15 @@ describe('keyboard and accessibility', () => {
   it('moves into a section and out again with the toolbar, duplicates and deletes', async () => {
     const { user, definition } = setup(start);
     await selectItem(user, 'b');
+    // Choosing a destination alone changes nothing; Move applies it.
     await user.selectOptions(screen.getByLabelText('Move Beta to'), 'Group');
+    expect(findItem(definition(), 'b')).toMatchObject({ parent: null, index: 1 });
+    await user.click(screen.getByRole('button', { name: 'Move' }));
     expect(findItem(definition(), 'b')).toMatchObject({ parent: 's', index: 0 });
     expect(document.activeElement).toHaveAttribute('data-select-id', 'b');
+    expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
     await user.selectOptions(screen.getByLabelText('Move Beta to'), 'Form (top level)');
+    await user.click(screen.getByRole('button', { name: 'Move' }));
     expect(findItem(definition(), 'b')).toMatchObject({ parent: null, index: 2 });
 
     await user.click(screen.getByRole('button', { name: 'Duplicate Beta' }));

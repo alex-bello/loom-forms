@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import type {
   DisplayFieldProps,
   DisplayListProps,
@@ -156,11 +156,26 @@ function DefaultDisplayList({ children }: DisplayListProps) {
   return <dl className="lf-display-list">{children}</dl>;
 }
 
+/**
+ * A titled section is a group named by its heading, like the `<fieldset>` in
+ * edit mode, so screen readers announce where it starts. (An unnamed
+ * `<section>` has no role, and a named one would add a landmark per section.)
+ */
 function DefaultDisplaySection({ section, title, description, depth, children }: DisplaySectionProps) {
   const Heading = headingTag(depth);
+  const headingId = useId();
   return (
-    <section className="lf-display-section" data-section={section.id}>
-      {title && <Heading className="lf-section-title">{title}</Heading>}
+    <section
+      className="lf-display-section"
+      data-section={section.id}
+      role={title ? 'group' : undefined}
+      aria-labelledby={title ? headingId : undefined}
+    >
+      {title && (
+        <Heading id={headingId} className="lf-section-title">
+          {title}
+        </Heading>
+      )}
       {description && <p className="lf-section-description">{description}</p>}
       {children}
     </section>

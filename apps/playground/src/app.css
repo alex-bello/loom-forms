@@ -14,6 +14,8 @@
   --strong: light-dark(#1f2328, #e6e8eb);
   --on-strong: light-dark(#ffffff, #0f1114);
   --star: light-dark(#c9ccd1, #4b525c);
+  /* Input borders at 3:1 or more against the surface (WCAG 1.4.11). */
+  --field-border: light-dark(#868e98, #6b7280);
   --star-on: #e0a100;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
@@ -113,6 +115,9 @@ body {
 /* Custom rating field (shared by both renderers) */
 .rating { display: inline-flex; gap: 2px; }
 .rating-star {
+  /* At least 24 × 24 px, so each star is easy to hit (WCAG 2.5.8). */
+  min-width: 24px;
+  min-height: 24px;
   font-size: 1.375rem;
   line-height: 1;
   padding: 2px 3px;
@@ -131,7 +136,7 @@ body {
 .address { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
 .address-part { display: grid; gap: 2px; font-size: 0.8125rem; color: var(--muted); }
 .address-part[data-part='street'] { grid-column: 1 / -1; }
-.address-part input { font: inherit; font-size: 0.9375rem; padding: 6px 8px; border: 1px solid var(--star); border-radius: 6px; background: var(--surface); color: var(--text); min-width: 0; }
+.address-part input { font: inherit; font-size: 0.9375rem; padding: 6px 8px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--surface); color: var(--text); min-width: 0; }
 .address-part input[aria-invalid='true'] { border-color: var(--error); }
 .address-part input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .address-display { display: grid; font-style: normal; }

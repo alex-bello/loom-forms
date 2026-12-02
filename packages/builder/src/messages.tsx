@@ -43,6 +43,8 @@ export interface BuilderMessages {
   moveDown(name: string): string;
   moveTo(name: string): string;
   moveToPlaceholder: string;
+  /** The button that applies the destination chosen in "Move to…". */
+  moveApply: string;
   topLevel: string;
   duplicate: string;
   duplicateItem(name: string): string;
@@ -167,6 +169,10 @@ export interface BuilderMessages {
   moveOptionDown(name: string): string;
   removeOption(name: string): string;
   addOption: string;
+  /**
+   * The add button's accessible name. It must contain `addOption`, the button's
+   * visible text, so voice control finds it (WCAG 2.5.3, Label in Name).
+   */
   addOptionTo(fieldName: string): string;
   /** The label of a new option, e.g. "Option 2". */
   newOption(number: number): string;
@@ -204,6 +210,7 @@ export const defaultBuilderMessages: BuilderMessages = {
   moveDown: (name) => `Move ${name} down`,
   moveTo: (name) => `Move ${name} to`,
   moveToPlaceholder: 'Move to…',
+  moveApply: 'Move',
   topLevel: 'Form (top level)',
   duplicate: 'Duplicate',
   duplicateItem: (name) => `Duplicate ${name}`,
@@ -320,7 +327,7 @@ export const defaultBuilderMessages: BuilderMessages = {
   moveOptionDown: (name) => `Move ${name} down`,
   removeOption: (name) => `Remove ${name}`,
   addOption: 'Add option',
-  addOptionTo: (fieldName) => `Add an option to ${fieldName}`,
+  addOptionTo: (fieldName) => `Add option to ${fieldName}`,
   newOption: (number) => `Option ${number}`,
 };
 

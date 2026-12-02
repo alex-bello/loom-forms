@@ -1,6 +1,6 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract) **Stage 8** (custom field types: registration checks and a recipe) and the first part of **Stage 9** (translatable built-in text, and light, dark, high-contrast and right-to-left styles).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract) **Stage 8** (custom field types: registration checks and a recipe) and most of **Stage 9** (translatable built-in text; light, dark, high-contrast and right-to-left styles; and an accessibility review against WCAG 2.2 AA).
 
 ## Packages
 
@@ -346,4 +346,15 @@ See **[docs/i18n.md](docs/i18n.md)** for the catalogs, a complete German example
 - **Right to left:** layouts mirror under `dir="rtl"`.
 
 **[docs/theming.md](docs/theming.md)** lists every custom property, class name and data attribute. The playground has switches for the theme, text direction and a pseudo-locale that marks every built-in string as `⟦…⟧`.
+
+## Accessibility
+
+The default components and the builder target **WCAG 2.2 AA**. axe-core checks them in every test run, across the form, the read-only view and the builder, and the builder is fully keyboard-operable, with announced drag-and-drop. **[docs/accessibility.md](docs/accessibility.md)** covers:
+
+- how it is tested;
+- the keyboard reference;
+- contrast ratios for every colour token;
+- what your own `Edit`, `FieldWrapper` and other components must keep when they replace the defaults;
+- known limitations;
+- a VoiceOver checklist.
 

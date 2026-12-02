@@ -183,3 +183,27 @@ describe('the address field in another language', () => {
     expect(screen.getByRole('textbox', { name: 'Ort' })).toBeInTheDocument();
   });
 });
+
+describe('the address field with a screen reader', () => {
+  it('reads the description on the first input, and the error on each part that needs it', async () => {
+    const user = userEvent.setup();
+    const described: FormDef = { ...form, fields: [{ ...form.fields[1]!, description: 'Where to post your badge.' }] };
+    render(<Form definition={described} registry={registries.default} initialValues={{ delivery: { street: '1 Main St' } }} />);
+    const group = screen.getByRole('group', { name: 'Delivery address' });
+    expect(group).not.toHaveAttribute('aria-describedby');
+    expect(within(group).getByRole('textbox', { name: 'Street' })).toHaveAccessibleDescription('Where to post your badge.');
+    expect(within(group).getByRole('textbox', { name: 'City' })).not.toHaveAttribute('aria-describedby');
+
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+    expect(within(group).getByRole('textbox', { name: 'City' })).toHaveAccessibleDescription('Where to post your badge. Enter the city');
+    expect(within(group).getByRole('textbox', { name: 'Street' })).toHaveAccessibleDescription('Where to post your badge. Enter the city');
+    expect(within(group).getByRole('textbox', { name: 'Postcode' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('reads the rating’s description on its first star', () => {
+    render(<Form definition={{ id: 'r', version: 1, fields: [{ id: 'score', type: 'rating', label: 'Score', description: 'How was it?' }] }} registry={registries.default} />);
+    const group = screen.getByRole('group', { name: 'Score' });
+    expect(group).not.toHaveAttribute('aria-describedby');
+    expect(within(group).getByRole('button', { name: '1 of 5' })).toHaveAccessibleDescription('How was it?');
+  });
+});

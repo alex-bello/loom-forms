@@ -177,8 +177,9 @@ When the generated form isn't enough (the built-in select's options list is an e
 The wrapper around it renders the label, description and error. `Edit` is responsible for wiring the control to them:
 
 - **`id` on the first focusable element.** The wrapper's `<label htmlFor>` points at it, and the form focuses it when a submit fails.
-- **`describedBy`** goes on the control, or on the group for several controls, so the description and error are read with it.
+- **`describedBy`** goes on the control, so the description and error are read with it. For several controls, put it on the first one (where a failed submit puts focus) and on each one that is wrong, **not only on the group**: VoiceOver doesn't read a group's description when focus lands inside it.
 - **`aria-invalid`** goes on the parts that are wrong: here street and city when they are missing.
+- **`required`:** set `aria-required` as well as the native attribute on the control. VoiceOver doesn't always announce the native one.
 - **Honour `disabled`**, and call `onBlur` when the user leaves the field, because errors appear once a field is left.
 
 From address.tsx:

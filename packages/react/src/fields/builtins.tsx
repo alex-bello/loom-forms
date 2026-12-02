@@ -17,6 +17,8 @@ function controlAttributes(p: FieldEditProps<unknown>) {
     id: p.id,
     name: p.name,
     required: p.required,
+    // Also as ARIA: VoiceOver (with Chrome especially) doesn't always announce the native attribute.
+    'aria-required': p.required || undefined,
     disabled: p.disabled,
     'aria-invalid': p.invalid || undefined,
     'aria-describedby': p.describedBy,

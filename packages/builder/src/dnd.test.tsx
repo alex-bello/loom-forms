@@ -8,6 +8,7 @@ import { describeDrop } from './dnd';
 import { resolveDrop } from './drop';
 import { FormBuilder } from './FormBuilder';
 import { defaultBuilderMessages, type BuilderMessages } from './messages';
+import { axeViolations } from './test/axe';
 import { pseudo } from './test/pseudo';
 
 /**
@@ -175,6 +176,15 @@ describe('keyboard drag-and-drop', () => {
     expect(announcement()).toBe('Name: position 2 of 3 in the form.');
     // The drop indicator and the visible status say the same.
     expect(screen.getByText('Name: position 2 of 3 in the form.', { selector: '.lf-builder-drop-status' })).toBeInTheDocument();
+    await user.keyboard('[Escape]');
+  });
+
+  it('has no accessibility violations mid-drag, with the status line and drop areas showing (axe)', async () => {
+    const { user, view } = setup();
+    await pickUp(user, 'Name');
+    await press(user, '[ArrowDown]');
+    expect(document.querySelector('.lf-builder-canvas[data-dragging]')).not.toBeNull();
+    expect(await axeViolations(view.container)).toEqual([]);
     await user.keyboard('[Escape]');
   });
 
