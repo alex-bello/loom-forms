@@ -1,0 +1,72 @@
+# Releasing
+
+How to publish `@loom-forms/core`, `@loom-forms/react` and `@loom-forms/builder`. Nothing has been published yet, and no registry is configured: the owner chooses one before the first release.
+
+The three packages share one version number and are always released together. `@loom-forms/react` and `@loom-forms/builder` depend on the exact version of the others (`workspace:*` becomes, for example, `0.2.0` in the published manifest), so mixing versions is never possible.
+
+## Before the first release
+
+1. **Choose the registry.** The public npm registry is pnpm's default. For another registry, pass `--registry <url>` to the commands below, or set it for the `@loom-forms` scope in your user `~/.npmrc`. Don't add an `.npmrc` with a registry or a token to this repository.
+2. **Check the names are free.** Each of these should report "404 Not Found" or "No match found":
+
+   ```bash
+   pnpm view @loom-forms/core
+   pnpm view @loom-forms/react
+   pnpm view @loom-forms/builder
+   ```
+
+   On npm, a scope is a user or organisation name, so `@loom-forms` also has to be created (or owned) as an organisation at npmjs.com before anything can be published under it. If the scope or a name is taken, rename the packages: the names appear in the manifests, imports, documentation and `check:packages`, and a find-and-replace of `@loom-forms/` covers them.
+3. **Add a public URL, if there is one.** The manifests have no `repository`, `homepage` or `bugs` fields, because the repository is not public. If it gets a public home, add those fields, change the documentation links in the package READMEs (`../../docs/…`) to absolute URLs (relative links don't work on the registry's page), and relax the URL rule in `scripts/packages/check-packages.mjs`, which rejects any URL in a published manifest.
+4. **Author:** add an `author` field to the manifests only if you want one published.
+
+## Each release
+
+1. **Start from an up-to-date `main`** with a clean working tree.
+2. **Choose the version.** Follow [Semantic Versioning](https://semver.org/). Before 1.0.0, a breaking change raises the minor version (0.1.x → 0.2.0).
+3. **Bump all three manifests** to the same version:
+
+   ```bash
+   pnpm --filter "./packages/*" exec npm pkg set version=0.2.0
+   ```
+
+4. **Update the changelogs.** In each package's `CHANGELOG.md`, rename the "unreleased" heading to the version and date (`## 0.2.0 (2027-01-15)`), and add a new empty "unreleased" section for the next one. A package with no changes of its own says so ("No changes; released with the other packages.").
+5. **Validate:**
+
+   ```bash
+   pnpm run validate
+   ```
+
+   This includes `check:packages`, which packs each package, checks its files and published manifest, runs `publint` and `attw` on the tarballs, and installs them in throwaway projects (Node without React, React 18 and React 19). It fails if the versions differ.
+6. **Dry run:**
+
+   ```bash
+   pnpm -r publish --dry-run
+   ```
+
+   Each package is built (`prepack`) and packed in dependency order, and `[WARN] Skip publishing … (dry run)` is printed for each. pnpm refuses to publish from a branch other than `main` or with uncommitted changes; on a feature branch, `--no-git-checks` allows a dry run.
+7. **Commit and tag** the release on `main`: a commit such as "Release 0.2.0" with the manifests and changelogs, and a tag `v0.2.0`.
+8. **Publish:**
+
+   ```bash
+   pnpm -r publish --access public
+   ```
+
+   `--access public` is needed for the first publish of a scoped package to the public npm registry, which otherwise refuses it as a private package. With two-factor authentication, pnpm asks for a one-time code for each package. Add `--registry <url>` for another registry.
+9. **Check the result:** `pnpm view @loom-forms/react` shows the new version, and installing it in an empty project works.
+
+## If something goes wrong
+
+- **A publish fails part-way:** run the same `pnpm -r publish` again. pnpm skips versions that are already on the registry and publishes the rest.
+- **A published version is broken:** publish a fixed patch version, and mark the broken one with `npm deprecate @loom-forms/react@0.2.0 "Use 0.2.1"`, which warns anyone who installs it. Unpublishing is restricted on npm (generally to the first 72 hours), and a version number can never be reused once published.
+
+## What `check:packages` proves
+
+| Check | What it rules out |
+| --- | --- |
+| File list | Source, tests or build files in the tarball; a missing README, licence, changelog, stylesheet or `dist` entry |
+| Published manifest | The development-only `source` export condition, `src/` paths, `workspace:` ranges, URLs, mismatched versions |
+| `publint --strict` | Export paths that point at missing files, and other manifest mistakes |
+| `attw --profile esm-only` | Types that resolve under bundlers but not under Node's ESM rules (`moduleResolution: node16` or `nodenext`) |
+| Consumer projects | A package that only works inside the workspace: they install the tarballs, type-check a usage file with `skipLibCheck` off, render `<Form>` and `<FormBuilder>` with React 18 and 19, and run core in Node with React absent |
+
+The published declarations are post-processed by `scripts/packages/fix-declaration-imports.mjs`, which adds `.js` to their relative imports (`./schema` becomes `./schema.js`). The sources leave the extension out, which the `bundler` resolution used in this repository accepts but Node's ESM resolution doesn't.

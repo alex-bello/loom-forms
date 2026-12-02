@@ -9,9 +9,11 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "sdlc:validate-config": "node scripts/sdlc/validate-config.mjs",
-    "validate": "pnpm run sdlc:validate-config -- .sdlc.yml && pnpm run typecheck && pnpm run test && pnpm run build"
+    "check:packages": "node scripts/packages/check-packages.mjs",
+    "validate": "pnpm run sdlc:validate-config -- .sdlc.yml && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:packages"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
@@ -20,6 +22,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "axe-core": "^4.14.1",
     "jsdom": "^31.0.1",
+    "publint": "^0.3.25",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

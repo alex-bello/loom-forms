@@ -2,9 +2,18 @@
   "name": "@loom-forms/builder",
   "version": "0.1.0",
   "description": "Visual form builder for loom-forms definitions: palette, canvas, generated property panel, preview, JSON import/export and drag-and-drop.",
+  "keywords": [
+    "react",
+    "forms",
+    "form-builder",
+    "drag-and-drop",
+    "accessibility"
+  ],
   "license": "MIT",
   "type": "module",
-  "sideEffects": ["*.css"],
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "source": "./src/index.ts",
@@ -13,9 +22,28 @@
     },
     "./styles.css": "./styles.css"
   },
-  "files": ["dist", "styles.css"],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./styles.css": "./styles.css"
+    }
+  },
+  "files": [
+    "dist",
+    "styles.css",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.build.json",
+    "build": "vite build && tsc -p tsconfig.build.json && node ../../scripts/packages/fix-declaration-imports.mjs dist",
+    "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

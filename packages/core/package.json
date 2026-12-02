@@ -2,6 +2,14 @@
   "name": "@loom-forms/core",
   "version": "0.1.0",
   "description": "Framework-agnostic form definition schema, field registry and validation for loom-forms.",
+  "keywords": [
+    "forms",
+    "dynamic-forms",
+    "form-definition",
+    "json",
+    "validation",
+    "zod"
+  ],
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -12,11 +20,26 @@
       "default": "./dist/index.js"
     }
   },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.build.json",
+    "build": "vite build && tsc -p tsconfig.build.json && node ../../scripts/packages/fix-declaration-imports.mjs dist",
+    "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

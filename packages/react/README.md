@@ -1,0 +1,55 @@
+# @loom-forms/react
+
+Renders loom-forms definitions as React forms: an editable form, a read-only view of stored values, or both from the same JSON. The built-in fields are unstyled HTML controls that you can replace with your own design system, field by field or with custom field types.
+
+It re-exports everything from [`@loom-forms/core`](../core/README.md), so most apps need only this package.
+
+## Install
+
+```bash
+pnpm add @loom-forms/react react react-dom
+```
+
+- **Peer dependency:** React 18 or 19. `react-dom` is not imported by this package; your app needs it to render in a browser.
+- ES modules only, with TypeScript declarations.
+
+## Example
+
+```tsx
+import { Form, parseFormDefJson } from '@loom-forms/react';
+import '@loom-forms/react/styles.css'; // optional
+
+const result = parseFormDefJson(jsonFromDatabase);
+if (!result.success) throw new Error('Invalid form definition');
+
+export function Signup() {
+  return <Form definition={result.data} onSubmit={async (values) => save(values)} />;
+}
+```
+
+Show stored values read-only with the same definition:
+
+```tsx
+<Form mode="display" definition={result.data} values={submission.values} emptyText="Not answered" />
+```
+
+## What is in it
+
+- **`<Form>`:** edit mode (validation, conditional fields, sections and columns; on a failed submit, focus moves to the first invalid field) and display mode.
+- **`<LoomFormsProvider>`:** sets the field registry, layout components and message overrides for every form below it.
+- **Field types:** `defineFieldType` and `createFieldRegistry` for your own, and the built-ins in `defaultRegistry`.
+- **Layout components:** `defaultComponents`, each replaceable through the `components` prop or the provider.
+- **`styles.css`** (optional): light and dark themes, forced colours, reduced motion and right-to-left layouts, all through `--lf-*` custom properties.
+
+## Documentation
+
+The repository's [README](../../README.md) is the guide. These pages cover the rest:
+
+- [Custom field types](../../docs/custom-field-types.md)
+- [Translations](../../docs/i18n.md)
+- [Theming](../../docs/theming.md)
+- [Accessibility](../../docs/accessibility.md): what your own components must keep when they replace the defaults
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

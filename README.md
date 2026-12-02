@@ -1,15 +1,33 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract) **Stage 8** (custom field types: registration checks and a recipe) and most of **Stage 9** (translatable built-in text; light, dark, high-contrast and right-to-left styles; and an accessibility review against WCAG 2.2 AA).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract), **Stage 8** (custom field types: registration checks and a recipe) and **Stage 9** (translatable built-in text; light, dark, high-contrast and right-to-left styles; an accessibility review against WCAG 2.2 AA; and publish-ready packages). Nothing is published yet: see [docs/releasing.md](docs/releasing.md).
 
 ## Packages
 
 | Path | Package | What it is |
 | --- | --- | --- |
-| `packages/core` | `@loom-forms/core` | Zod schema for definitions, field type registry (with registration checks), dot-path values, validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
-| `packages/react` | `@loom-forms/react` | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
-| `packages/builder` | `@loom-forms/builder` | `<FormBuilder>`: palette, outline of fields and sections, drag-and-drop (pointer and keyboard), generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
+| `packages/core` | [`@loom-forms/core`](packages/core/README.md) | Zod schema for definitions, field type registry (with registration checks), dot-path values, validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
+| `packages/react` | [`@loom-forms/react`](packages/react/README.md) | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
+| `packages/builder` | [`@loom-forms/builder`](packages/builder/README.md) | `<FormBuilder>`: palette, outline of fields and sections, drag-and-drop (pointer and keyboard), generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
 | `apps/playground` | — | Vite app: JSON editor or builder, Edit / Display / Text / Markdown views, storage panel, an example Base UI adapter, and the custom address and rating field types (tested). |
+
+Each package has its own README, licence and changelog. The three share one version number.
+
+## Installing
+
+Once published (see [docs/releasing.md](docs/releasing.md)), install the packages you need with their peer dependencies:
+
+```bash
+pnpm add @loom-forms/react react react-dom                     # forms; includes core
+pnpm add @loom-forms/builder @loom-forms/react react react-dom # the visual builder too
+pnpm add @loom-forms/core                                      # no React: servers and scripts
+```
+
+- **React:** 18 or 19.
+- **Modules:** ES modules only, with TypeScript declarations that work with both `moduleResolution: "bundler"` and `"nodenext"`.
+- **Stylesheets:** optional, imported as `@loom-forms/react/styles.css` and `@loom-forms/builder/styles.css`.
+
+`pnpm run check:packages` (part of `pnpm run validate`) proves this against the packed tarballs: it installs them in throwaway projects with React 18 and 19, type-checks and renders them, and runs core in Node without React.
 
 ## Getting started
 
