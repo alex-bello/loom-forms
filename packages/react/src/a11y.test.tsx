@@ -94,12 +94,15 @@ describe('the axe helper', () => {
 });
 
 describe('screen-reader details found in the VoiceOver review', () => {
-  it('marks required controls with aria-required as well as required', () => {
+  it('marks required controls with aria-required, not the native attribute that makes an empty control invalid', () => {
     const { container } = render(<Form definition={definition} />);
     const required = ['Full name', 'Email', 'Ticket', 'I agree to the terms'].map((label) => screen.getByLabelText(label, { exact: false }));
     for (const control of required) {
       expect(control).toBeRequired();
       expect(control).toHaveAttribute('aria-required', 'true');
+      // An empty native-required control fails constraint validation, which VoiceOver reads as "invalid data".
+      expect(control).not.toHaveAttribute('required');
+      expect(control.matches(':invalid')).toBe(false);
     }
     expect(screen.getByLabelText('Notes')).not.toHaveAttribute('aria-required');
     expect(container.querySelectorAll('[aria-required]')).toHaveLength(required.length);

@@ -77,15 +77,15 @@ Replacing a component means taking on what it did for accessibility.
 **A field's `Edit` component:**
 - **`id`:** put it on the focusable control (the first one, for a group). The label points there, and a failed submit focuses it.
 - **`aria-describedby={describedBy}`:** links the description and error to the control. For a group of controls, put it on the first control and on each invalid one, not only on the group: VoiceOver doesn't read a group's description when focus lands inside the group.
-- **State attributes:** set `aria-invalid` when `invalid`, both `required` and `aria-required` when `required` (VoiceOver doesn't always announce the native attribute on its own), and `disabled` when `disabled`.
-- **`onBlur`:** call it when focus leaves, because errors appear after a field has been left.
+- **State attributes:** set `aria-invalid` when `invalid`, `aria-required` when `required`, and `disabled` when `disabled`. Don't use the native `required` attribute: an empty control with it fails the browser's own constraint check, and VoiceOver announces "invalid data" before anything is typed.
+- **`onBlur`:** call it when focus leaves, because errors appear after a field has been left. For a group, call it when focus leaves the group, not when it moves between the group's controls; otherwise a part is marked invalid before it is reached.
 - **Several controls:** wrap them in `role="group"` named after the field, and give each control its own label. Mark only the parts that are wrong as invalid. The [address example](../apps/playground/src/fields/address.tsx) shows this.
 - **Targets:** at least 24 × 24 px (WCAG 2.5.8), and a focus indicator with 3:1 contrast. If you draw focus rings with `box-shadow`, add `outline: 2px solid transparent`, so forced-colors mode, which removes shadows, still shows focus.
 
 **`FieldWrapper`:**
 - render a `<label htmlFor={controlId}>`, or a non-label element when the control is a group (as the Base UI adapter does for `select`, `rating` and `address`);
 - render the description with `id={descriptionId}` and the error with `id={errorId}`;
-- if you show a required mark, hide it from screen readers. The control's own `required` already says so.
+- if you show a required mark, hide it from screen readers. The control's `aria-required` already says so.
 
 **`Section` and `DisplaySection`:** keep the title as the group's name. The defaults render a `<fieldset>` with a `<legend>` in edit mode, and a `<section role="group">` labelled by its heading in the read-only view. An unnamed `<section>` has no role, so screen readers don't announce where it starts.
 
@@ -108,13 +108,13 @@ The repository owner ran the checklist below on 2026-12-01 (VoiceOver on macOS).
 
 | Step | Found | Change |
 | --- | --- | --- |
-| 1 | "required" was only announced after leaving the field and coming back, which was really the error text | Built-in controls (and the Base UI demo's) set `aria-required` as well as `required` |
-| 2, 3, 5 | The address and rating descriptions were read with the group, and the address's "Enter the city" was not read with the input that had focus | The examples put the description and error on the first control and on each invalid part, not on the group; the contracts above now say so |
+| 1 | "required" was only announced after leaving the field and coming back, which was really the error text. On the re-run, the empty field was read as "invalid data" before anything was typed | Built-in controls (and the Base UI demo's) set `aria-required` and no longer set the native `required`, whose built-in constraint check made an empty field invalid |
+| 2, 3, 5 | The address and rating descriptions were read with the group, and the address's "Enter the city" was not read with the input that had focus. The descriptions were also notes for developers ("a custom field type…"), which make no sense to someone filling in the form | The examples put the description and error on the first control and on each invalid part, not on the group; the contracts above now say so. The sample form's descriptions are written for the person filling it in. On the re-run, City was read as "invalid data" after typing a street and pressing Tab: moving between parts counted as leaving the field. The address and rating now report leaving only when focus leaves the group |
 | 7 | Sections in the read-only view were not announced | Titled sections are a `group` named by their heading |
 | 9, 15 | The expected announcements were unclear or too strong | The steps now say what VoiceOver reads |
 | 17 | The ID box kept showing `1bad` with no error on it, so the rename looked accepted | The ID box checks the format itself and is marked invalid with the reason; the refused rename is still announced |
 
-Steps 1, 2, 3, 5, 7, 9, 15 and 17 should be run again after these changes.
+A re-run on 2026-12-02 passed steps 1, 2, 3 and 5. In steps 7, 9, 15 and 17, VoiceOver reported "web content empty" and read nothing from the page; the same states expose their content in Chrome's accessibility tree, so those steps are to be run again in a fresh VoiceOver session.
 
 ## VoiceOver checklist
 
@@ -122,7 +122,7 @@ Run with VoiceOver (⌘F5) in Safari and in Chrome on macOS, using `pnpm dev`, w
 
 **Edit form:**
 
-1. Tab to "Full name". *Expected:* its label, "required" and "edit text" are announced on the first visit, with no stray "star".
+1. Tab to "Full name". *Expected:* its label, "required" and "edit text" are announced on the first visit, with no stray "star" and no "invalid data".
 2. Tab to the address group. *Expected:* "Delivery address, group", then "Street, edit text" followed by the field's description. Each part has its own name.
 3. Tab to a rating star. *Expected:* "How excited are you?, group", then "1 of 5, button" followed by the field's description.
 4. Leave Full name empty and press Enter on Register. *Expected:* focus moves to Full name, which is announced as "invalid data" with "This field is required".
@@ -131,7 +131,7 @@ Run with VoiceOver (⌘F5) in Safari and in Chrome on macOS, using `pnpm dev`, w
 
 **Read-only view:**
 
-7. Switch to Display and read with VO+→. *Expected:* each label is read before its answer. Each section is announced as a group with its title, as in edit mode, and its title is also a heading. Unanswered fields read "—".
+7. Switch to Display, then read on from the View switch with VO+→. The read-only view has nothing to Tab to; VO+⌘H jumps to its "Event registration" heading. *Expected:* each label is read before its answer. Each section is announced as a group with its title, as in edit mode, and its title is also a heading. Unanswered fields read "—".
 
 **Builder** (Builder mode):
 

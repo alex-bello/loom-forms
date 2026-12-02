@@ -179,8 +179,8 @@ The wrapper around it renders the label, description and error. `Edit` is respon
 - **`id` on the first focusable element.** The wrapper's `<label htmlFor>` points at it, and the form focuses it when a submit fails.
 - **`describedBy`** goes on the control, so the description and error are read with it. For several controls, put it on the first one (where a failed submit puts focus) and on each one that is wrong, **not only on the group**: VoiceOver doesn't read a group's description when focus lands inside it.
 - **`aria-invalid`** goes on the parts that are wrong: here street and city when they are missing.
-- **`required`:** set `aria-required` as well as the native attribute on the control. VoiceOver doesn't always announce the native one.
-- **Honour `disabled`**, and call `onBlur` when the user leaves the field, because errors appear once a field is left.
+- **`required`:** set `aria-required` on the control, not the native `required` attribute. An empty control with native `required` fails the browser's own constraint check, so VoiceOver announces it as "invalid data" before anything is typed. The form validates itself, so the native attribute adds nothing else.
+- **Honour `disabled`**, and call `onBlur` when the user leaves the field, because errors appear once a field is left. For several controls, that means when focus leaves the group, not when it moves between parts: otherwise moving from Street to City would show "Enter the city" before City is reached. The example checks `event.relatedTarget` in the group's `onBlur`.
 
 From address.tsx:
 <!-- quote: apps/playground/src/fields/address.tsx -->

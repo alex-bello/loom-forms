@@ -116,7 +116,8 @@ function TextEdit(p: FieldEditProps<string>) {
       type={inputType}
       className="bui-input"
       placeholder={p.field.placeholder}
-      required={p.required}
+      // `aria-required`, never the native `required`: an empty native-required control fails the
+      // browser's constraint check, so VoiceOver reads it as invalid before anything is typed.
       aria-required={p.required || undefined}
       value={typeof p.value === 'string' ? p.value : ''}
       onValueChange={(value) => p.onChange(value)}
@@ -133,7 +134,6 @@ function TextareaEdit(p: FieldEditProps<string>) {
       className="bui-input bui-textarea"
       render={<textarea rows={rows} />}
       placeholder={p.field.placeholder}
-      required={p.required}
       aria-required={p.required || undefined}
       value={typeof p.value === 'string' ? p.value : ''}
       onValueChange={(value) => p.onChange(value)}
@@ -152,7 +152,6 @@ function NumberEdit(p: FieldEditProps<number | null>) {
       min={p.field.validation?.min}
       max={p.field.validation?.max}
       step={typeof p.props.step === 'number' ? p.props.step : undefined}
-      required={p.required}
     >
       <NumberField.Group className="bui-number-group">
         <NumberField.Decrement className="bui-number-button" aria-label="Decrease">
@@ -175,7 +174,6 @@ function CheckboxEdit(p: FieldEditProps<boolean>) {
       checked={p.value === true}
       onCheckedChange={(checked) => p.onChange(checked)}
       onBlur={p.onBlur}
-      required={p.required}
       aria-required={p.required || undefined}
     >
       <Checkbox.Indicator className="bui-checkbox-indicator">
@@ -194,7 +192,6 @@ function SelectEdit(p: FieldEditProps<string | null>) {
       items={options}
       value={p.value ?? null}
       onValueChange={(value) => p.onChange(value)}
-      required={p.required}
     >
       <Select.Trigger className="bui-input bui-select-trigger" onBlur={p.onBlur} aria-required={p.required || undefined}>
         <Select.Value className="bui-select-value" placeholder={p.field.placeholder ?? messages.selectPlaceholder} />

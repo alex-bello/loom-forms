@@ -40,3 +40,23 @@ describe.each(renderers)('accessibility of the sample form with %s (axe)', (_nam
     expect(await axeViolations(container)).toEqual([]);
   });
 });
+
+describe.each(renderers)('what a screen reader reads first in the sample form with %s', (_name, renderer, wrap) => {
+  const registry = registries[renderer];
+
+  it('marks required controls with aria-required only, so an empty one is not read as invalid before anything is typed', () => {
+    const { container } = render(wrap(<Form definition={definition} registry={registry} />));
+    const required = [...container.querySelectorAll('[aria-required="true"]')];
+    expect(required.length).toBeGreaterThanOrEqual(4); // name, email, ticket, terms
+    // The native attribute (even on hidden inputs) makes an empty control fail the browser's
+    // constraint check, which VoiceOver announces as "invalid data".
+    expect(container.querySelectorAll('[required]')).toHaveLength(0);
+    expect(container.querySelectorAll(':invalid')).toHaveLength(0);
+    expect(container.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0);
+  });
+
+  it('describes fields in words meant for the person filling in the form', () => {
+    const texts = [definition.description, ...JSON.stringify(definition).match(/"description":"[^"]*"/g)!];
+    for (const text of texts) expect(text).not.toMatch(/field type|JSON|re-render|column|playground/i);
+  });
+});

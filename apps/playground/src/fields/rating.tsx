@@ -36,7 +36,8 @@ export const ratingField = defineFieldType<number | null>({
     return (
       // The description and any error go on the first star, where focus lands, not on the
       // group: VoiceOver doesn't read a group's description when focus is inside it.
-      <div className="rating" role="group" aria-label={field.label}>
+      // As with the address, the field is left only when focus leaves the group, not when it moves between stars.
+      <div className="rating" role="group" aria-label={field.label} onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && onBlur()}>
         {Array.from({ length: max }, (_, index) => {
           const score = index + 1;
           return (
@@ -50,7 +51,6 @@ export const ratingField = defineFieldType<number | null>({
               aria-pressed={value === score}
               data-filled={value != null && score <= value ? '' : undefined}
               disabled={disabled}
-              onBlur={onBlur}
               onClick={() => onChange(value === score ? null : score)}
             >
               ★

@@ -16,8 +16,9 @@ function controlAttributes(p: FieldEditProps<unknown>) {
   return {
     id: p.id,
     name: p.name,
-    required: p.required,
-    // Also as ARIA: VoiceOver (with Chrome especially) doesn't always announce the native attribute.
+    // ARIA only, not the native `required`: an empty control with `required` fails the browser's
+    // own constraint check, and VoiceOver announces it as "invalid data" before anything is typed.
+    // The form validates itself (`noValidate`), so the native attribute adds nothing else.
     'aria-required': p.required || undefined,
     disabled: p.disabled,
     'aria-invalid': p.invalid || undefined,

@@ -127,12 +127,14 @@ export const addressField = defineFieldType<AddressValue>({
           aria-describedby={first || needed.has(part) ? describedBy : undefined}
           disabled={disabled}
           onChange={(event) => set(part, event.target.value)}
-          onBlur={onBlur}
         />
       </label>
     );
     return (
-      <div className="address" role="group" aria-label={groupLabel(field)}>
+      // Leaving the field means focus leaving the whole group. Moving from Street to City
+      // is still inside it, and reporting that as a blur would mark City invalid ("Enter
+      // the city") before anyone had reached it.
+      <div className="address" role="group" aria-label={groupLabel(field)} onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && onBlur()}>
         {input('street', text.addressStreet, 'address-line1', true)}
         {input('city', text.addressCity, 'address-level2')}
         {input('postcode', postcodeLabel, 'postal-code')}

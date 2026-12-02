@@ -2,7 +2,7 @@
   "id": "event-registration",
   "version": 1,
   "title": "Event registration",
-  "description": "Edit the JSON on the left. The form re-renders on every valid change.",
+  "description": "Tell us who is coming and how to reach you.",
   "fields": [
     {
       "id": "name",
@@ -15,7 +15,7 @@
       "kind": "section",
       "id": "contactDetails",
       "title": "Contact details",
-      "description": "Two columns on wide screens, one on phones.",
+      "description": "We only use these to contact you about the event.",
       "columns": 2,
       "fields": [
         {
@@ -100,13 +100,13 @@
       "id": "delivery",
       "type": "address",
       "label": "Delivery address",
-      "description": "Optional. Where to post your badge; a custom field type with an object value."
+      "description": "Optional. Where to post your badge."
     },
     {
       "id": "excitement",
       "type": "rating",
       "label": "How excited are you?",
-      "description": "A custom field type registered by the playground.",
+      "description": "1 star is not at all, 5 is very.",
       "props": { "max": 5 }
     },
     {

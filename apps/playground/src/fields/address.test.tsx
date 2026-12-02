@@ -200,6 +200,24 @@ describe('the address field with a screen reader', () => {
     expect(within(group).getByRole('textbox', { name: 'Postcode' })).not.toHaveAttribute('aria-describedby');
   });
 
+  it('reports leaving the field only when focus leaves the group, so City is not invalid before it is reached', async () => {
+    const user = userEvent.setup();
+    render(<Form definition={form} registry={registries.default} />);
+    const group = screen.getByRole('group', { name: 'Delivery address' });
+    await user.type(within(group).getByRole('textbox', { name: 'Street' }), '1 Main St');
+    await user.tab();
+    expect(within(group).getByRole('textbox', { name: 'City' })).toHaveFocus();
+    expect(within(group).getByRole('textbox', { name: 'City' })).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByText('Enter the city')).toBeNull();
+
+    await user.tab(); // Postcode
+    await user.tab(); // Country
+    await user.tab(); // out of the group
+    expect(group).not.toContainElement(document.activeElement as HTMLElement);
+    expect(await screen.findByText('Enter the city')).toBeInTheDocument();
+    expect(within(group).getByRole('textbox', { name: 'City' })).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('reads the rating’s description on its first star', () => {
     render(<Form definition={{ id: 'r', version: 1, fields: [{ id: 'score', type: 'rating', label: 'Score', description: 'How was it?' }] }} registry={registries.default} />);
     const group = screen.getByRole('group', { name: 'Score' });
