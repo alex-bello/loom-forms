@@ -77,6 +77,9 @@ importers:
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
+      '@loom-forms/builder':
+        specifier: workspace:*
+        version: link:../../packages/builder
       '@loom-forms/core':
         specifier: workspace:*
         version: link:../../packages/core

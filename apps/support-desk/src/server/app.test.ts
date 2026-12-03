@@ -53,6 +53,20 @@ describe('form definitions', () => {
     expect((await send(desk, 'POST', '/api/forms/new-form/versions', save, 'admin')).status).toBe(201);
   });
 
+  it('refuses every write to /api/forms* below admin, whatever the method, and changes nothing', async () => {
+    const definition = { id: 'bug-report', version: 1, fields: [] };
+    for (const role of ['requester', 'staff'] as const) {
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        for (const path of ['/api/forms', '/api/forms/bug-report', '/api/forms/bug-report/versions']) {
+          const response = await send(desk, method, path, { expectedVersion: 1, definition }, role);
+          expect(response.status, `${role} ${method} ${path}`).toBe(403);
+          expect(await response.json()).toMatchObject({ error: 'forbidden' });
+        }
+      }
+    }
+    expect((await desk.store.listVersions('bug-report')).map((version) => version.version)).toEqual([1]);
+  });
+
   it('answers a stale save with 409, through the SQLite store', async () => {
     const definition = (await (await send(desk, 'GET', '/api/forms/access-request')).json()) as object;
     const save = { expectedVersion: 1, definition };

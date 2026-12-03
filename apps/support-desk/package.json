@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "@loom-forms/builder": "workspace:*",
     "@loom-forms/core": "workspace:*",
     "@loom-forms/react": "workspace:*",
     "hono": "^4.13.23",

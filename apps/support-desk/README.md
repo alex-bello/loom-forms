@@ -10,7 +10,7 @@ A small support desk that uses loom-forms the way an ordinary app would. The [pl
 
 It is a React client (Vite, React Router) and a Node server (Hono, SQLite), in one package.
 
-> **Status:** step 2 of 4. #37 added the requester flow; #38 adds a custom field type (severity) and the staff screens. The admin form editor (#39) and versions and migrations (#40) follow.
+> **Status:** step 3 of 4. #37 added the requester flow; #38 a custom field type (severity) and the staff screens; #39 adds the admin form editor. Versions and migrations (#40) follow.
 
 ## Running it
 
@@ -39,7 +39,7 @@ Pick a role with the **Role** menu in the header. The browser keeps it in `local
 | --- | --- |
 | Requester (default) | File requests. |
 | Staff | Also see every ticket and triage it (`/tickets`). |
-| Admin | Everything staff can, plus save form definitions. |
+| Admin | Everything staff can, plus edit forms (`/admin/forms`) and save form definitions. |
 
 A page or API call the current role may not use says which role to switch to (403 from the API).
 
@@ -69,6 +69,11 @@ It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` o
 | Showing answers against the version they were given for: `loadSubmissionDefinition` | Ticket detail, after an admin changes the form | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
 | Markdown output: `renderMarkdown(definition, values, registry, { title: true })` | **Copy as markdown** on ticket detail | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
 | A second, fixed form that drives app logic: triage, whose Status answer is what the list filters on | Ticket detail, ticket list | [src/shared/triage.json](src/shared/triage.json), [src/server/tickets.ts](src/server/tickets.ts) |
+| Authoring forms visually: `<FormBuilder definition onChange registry>`, with the app's own field types (severity) in the palette and their settings generated from `propsSchema` | Admin → Forms → a form, or New form | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx), [registry.ts](src/client/registry.ts) |
+| Saving a definition as a new immutable version: `store.save(definition, { expectedVersion })`, then reading the history with `store.listVersions` | **Save** and Version history in the editor | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx) |
+| Not overwriting a colleague's edit: `expectedVersion` (the version this edit started from, or `null` for a new form) and the `conflict` `StorageError`, which keeps your edits, offers **Reload latest** and **Copy my JSON**, and writes nothing | Save while someone else saved first (open the same form in two tabs) | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx), [src/client/admin.test.tsx](src/client/admin.test.tsx) |
+| Checking a definition before saving: `parseFormDef` and `checkDefinition(def, registry)`; errors block **Save**, warnings are only shown. The server's `invalid` (422) issues are listed too | Definition problems in the editor | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx) |
+| Listing stored forms: `store.list()` | Admin → Forms | [src/client/pages/FormList.tsx](src/client/pages/FormList.tsx) |
 | Role checks on the client and the server | Role menu; `/tickets` as a requester | [src/client/role.tsx](src/client/role.tsx), [src/server/roles.ts](src/server/roles.ts) |
 
 ### What the server checks, and why
@@ -93,7 +98,8 @@ Errors come back as `422 { error, message, fieldErrors }`, keyed by value path s
 src/shared/   roles, ticket types, severity.ts (the custom type's core rules), triage form, seed form definitions (JSON)
 src/server/   db.ts, sqliteStore.ts, values.ts, tickets.ts, roles.ts, seed.ts,
               app.ts (the Hono app), devServer.ts (Vite plugin), main.ts (production)
-src/client/   main.tsx, App.tsx, api.ts, registry.ts, role.tsx, ErrorSummary.tsx, fields/severity.tsx, pages/
+src/client/   main.tsx, App.tsx, api.ts, registry.ts, role.tsx, ErrorSummary.tsx, fields/severity.tsx,
+              pages/ (requester, staff and admin screens: FormList.tsx, FormEditor.tsx)
 src/test/     test helpers; client tests run the real server app in-process as `fetch`
 ```
 

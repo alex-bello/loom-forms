@@ -3,6 +3,8 @@ import { Link, NavLink, Route, Routes } from 'react-router';
 import type { Api } from './api';
 import { ApiProvider } from './context';
 import { FillRequest } from './pages/FillRequest';
+import { FormEditor } from './pages/FormEditor';
+import { FormList } from './pages/FormList';
 import { NewRequest } from './pages/NewRequest';
 import { TicketDetail } from './pages/TicketDetail';
 import { TicketList } from './pages/TicketList';
@@ -34,6 +36,9 @@ export function App({ api, roles }: { api: Api; roles: RoleStore }) {
               <Route path="/new/:formId" element={<FillRequest />} />
               <Route path="/tickets" element={<TicketList />} />
               <Route path="/tickets/:id" element={<TicketDetail />} />
+              <Route path="/admin/forms" element={<FormList />} />
+              <Route path="/admin/forms/new" element={<FormEditor />} />
+              <Route path="/admin/forms/:id" element={<FormEditor />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </main>
@@ -55,6 +60,7 @@ function Header() {
           New request
         </NavLink>
         {canSee(role, 'staff') && <NavLink to="/tickets">Tickets</NavLink>}
+        {canSee(role, 'admin') && <NavLink to="/admin/forms">Forms</NavLink>}
       </nav>
       <RoleSwitcher />
     </header>

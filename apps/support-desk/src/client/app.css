@@ -311,3 +311,54 @@ a {
   gap: 0.75rem;
   margin-top: 1rem;
 }
+
+/* Admin: forms list and editor */
+.button-link {
+  display: inline-block;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.375rem;
+  background: var(--app-surface);
+  color: var(--app-text);
+  text-decoration: none;
+}
+
+.button-link:hover {
+  border-color: var(--app-text);
+}
+
+/* The builder needs more room than the other pages; its own layout comes from @loom-forms/builder/styles.css. */
+.app-main:has(.editor-page) {
+  max-width: 80rem;
+}
+
+.editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.editor-status {
+  min-height: 1.5em;
+  margin: 0.5rem 0;
+}
+
+.editor-builder {
+  margin: 1rem 0;
+}
+
+.issues {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.versions {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.json-copy {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  box-sizing: border-box;
+}
