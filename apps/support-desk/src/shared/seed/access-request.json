@@ -1,0 +1,36 @@
+{
+  "id": "access-request",
+  "version": 1,
+  "title": "Access request",
+  "description": "Get access to one of our internal systems.",
+  "fields": [
+    {
+      "id": "system",
+      "type": "select",
+      "label": "System",
+      "required": true,
+      "props": {
+        "options": [
+          { "value": "crm", "label": "CRM" },
+          { "value": "billing", "label": "Billing" },
+          { "value": "analytics", "label": "Analytics" }
+        ]
+      }
+    },
+    {
+      "id": "workEmail",
+      "type": "text",
+      "label": "Work email",
+      "required": true,
+      "props": { "inputType": "email" },
+      "validation": { "pattern": "^[^@\\s]+@example\\.com$", "patternMessage": "Use your @example.com address" }
+    },
+    {
+      "id": "justification",
+      "type": "textarea",
+      "label": "Why do you need access?",
+      "required": true,
+      "validation": { "minLength": 20, "maxLength": 500 }
+    }
+  ]
+}

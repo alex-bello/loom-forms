@@ -1,0 +1,29 @@
+{
+  "name": "support-desk",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --ssr src/server/main.ts",
+    "start": "node dist/server/main.js",
+    "reset": "node -e \"require('node:fs').rmSync('data', { recursive: true, force: true })\"",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@loom-forms/core": "workspace:*",
+    "@loom-forms/react": "workspace:*",
+    "hono": "^4.13.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7.18.7"
+  }
+}

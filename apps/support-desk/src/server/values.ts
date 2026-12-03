@@ -1,0 +1,113 @@
+import {
+  formRepeats,
+  getPath,
+  getSubmittedValues,
+  locateValues,
+  MAX_REPEAT_ITEMS,
+  repeatItems,
+  setPath,
+  validateForm,
+  type FieldErrors,
+  type FieldRegistry,
+  type FormDef,
+  type FormValues,
+} from '@loom-forms/core';
+
+export type CleanResult = { ok: true; values: FormValues } | { ok: false; fieldErrors: FieldErrors };
+
+const isString = (value: unknown) => typeof value === 'string';
+const isNumberOrNull = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value));
+const isStringOrNull = (value: unknown) => value === null || typeof value === 'string';
+
+/**
+ * The JavaScript type each field type's value must have. The built-in text,
+ * paragraph and checkbox types have no `validate`, so without this check
+ * `validateForm` would accept `{ "summary": 42 }`. A custom type adds its
+ * entry here next to registering it with the server registry; a type with no
+ * entry is refused, so forgetting one can't let any JSON through.
+ */
+export const VALUE_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
+  text: isString,
+  textarea: isString,
+  checkbox: (value) => typeof value === 'boolean',
+  number: isNumberOrNull,
+  select: isStringOrNull,
+};
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * A copy of `values` with only the definition's own value paths. Clients can
+ * send anything; `getSubmittedValues` keeps keys that belong to no field, so
+ * the server rebuilds the values from the paths it knows, including each item
+ * of a repeating group.
+ */
+export function pickFieldValues(definition: FormDef, values: FormValues): FormValues {
+  let picked: FormValues = {};
+  // Start every group with one empty object per item, so items stay in place
+  // (and keep counting toward minItems) even when all their fields are empty.
+  for (const { repeat, within } of formRepeats(definition)) {
+    if (within || !Array.isArray(getPath(values, repeat.id))) continue;
+    const count = Math.min(repeatItems(values, repeat).length, MAX_REPEAT_ITEMS);
+    picked = setPath(picked, repeat.id, Array.from({ length: count }, () => ({})));
+  }
+  for (const { path } of locateValues(definition, values)) {
+    const value = getPath(values, path);
+    if (value !== undefined) picked = setPath(picked, path, value);
+  }
+  return picked;
+}
+
+/**
+ * Values whose JavaScript type is wrong for their field, keyed by value path.
+ * A missing value is fine. A field type with no known shape fails whether or
+ * not it has a value: the server can't check its answers, or apply `required`.
+ */
+export function checkValueShapes(definition: FormDef, values: FormValues): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const { field, path } of locateValues(definition, values)) {
+    const value = getPath(values, path);
+    const hasShape = Object.hasOwn(VALUE_SHAPES, field.type) ? VALUE_SHAPES[field.type] : undefined;
+    if (!hasShape) errors[path] = 'The server does not accept answers for this type of field';
+    else if (value !== undefined && !hasShape(value)) errors[path] = 'This answer has the wrong type of value';
+  }
+  return errors;
+}
+
+/**
+ * Repeating groups with more items than the library will ever read
+ * (`MAX_REPEAT_ITEMS`). Refused rather than cut short, so no answers are
+ * dropped without the requester being told. Smaller `maxItems` limits are
+ * `validateForm`'s job.
+ */
+export function checkRepeatCounts(definition: FormDef, values: FormValues): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const { repeat, within } of formRepeats(definition)) {
+    if (!within && repeatItems(values, repeat).length > MAX_REPEAT_ITEMS) {
+      errors[repeat.id] = `No more than ${MAX_REPEAT_ITEMS} items are accepted`;
+    }
+  }
+  return errors;
+}
+
+/**
+ * What the server does with every submission before storing it:
+ * 1. drop hidden fields and groups (`getSubmittedValues`), as the browser does;
+ * 2. reject repeating groups with more items than the library reads;
+ * 3. drop keys that are not fields of this definition;
+ * 4. reject values of the wrong JavaScript type, or of a field type it doesn't know;
+ * 5. apply the definition's own rules (`validateForm`), exactly as the browser did.
+ */
+export function cleanAndValidate(definition: FormDef, input: unknown, registry: FieldRegistry): CleanResult {
+  if (!isPlainObject(input)) return { ok: false, fieldErrors: { '': 'Values must be an object' } };
+  const submitted = getSubmittedValues(definition, input, registry);
+  const countErrors = checkRepeatCounts(definition, submitted);
+  if (Object.keys(countErrors).length > 0) return { ok: false, fieldErrors: countErrors };
+  const values = pickFieldValues(definition, submitted);
+  const shapeErrors = checkValueShapes(definition, values);
+  if (Object.keys(shapeErrors).length > 0) return { ok: false, fieldErrors: shapeErrors };
+  const fieldErrors = validateForm(definition, values, registry);
+  return Object.keys(fieldErrors).length > 0 ? { ok: false, fieldErrors } : { ok: true, values };
+}

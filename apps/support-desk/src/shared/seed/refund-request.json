@@ -1,0 +1,64 @@
+{
+  "id": "refund-request",
+  "version": 1,
+  "title": "Refund request",
+  "description": "Ask for your money back, or a replacement, for an order.",
+  "fields": [
+    {
+      "id": "orderNumber",
+      "type": "text",
+      "label": "Order number",
+      "description": "Two letters, a dash and six digits, as on your receipt.",
+      "required": true,
+      "validation": { "pattern": "^[A-Z]{2}-[0-9]{6}$", "patternMessage": "Use the format AB-123456" }
+    },
+    {
+      "id": "reason",
+      "type": "select",
+      "label": "Reason",
+      "required": true,
+      "props": {
+        "options": [
+          { "value": "damaged", "label": "Arrived damaged" },
+          { "value": "late", "label": "Arrived late" },
+          { "value": "unwanted", "label": "No longer needed" },
+          { "value": "other", "label": "Something else" }
+        ]
+      }
+    },
+    {
+      "id": "photosAvailable",
+      "type": "checkbox",
+      "label": "I can send photos of the damage",
+      "showIf": { "field": "reason", "equals": "damaged" }
+    },
+    {
+      "id": "reasonDetails",
+      "type": "textarea",
+      "label": "Tell us more",
+      "required": true,
+      "showIf": { "field": "reason", "equals": "other" }
+    },
+    {
+      "id": "resolution",
+      "type": "select",
+      "label": "What would you like?",
+      "required": true,
+      "props": {
+        "options": [
+          { "value": "refund", "label": "A refund" },
+          { "value": "replacement", "label": "A replacement" }
+        ]
+      }
+    },
+    {
+      "id": "amount",
+      "type": "number",
+      "label": "Refund amount",
+      "required": true,
+      "props": { "step": 0.01 },
+      "validation": { "min": 0.01, "max": 5000 },
+      "showIf": { "field": "resolution", "equals": "refund" }
+    }
+  ]
+}

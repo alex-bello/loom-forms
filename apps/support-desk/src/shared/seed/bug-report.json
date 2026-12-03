@@ -1,0 +1,49 @@
+{
+  "id": "bug-report",
+  "version": 1,
+  "title": "Bug report",
+  "description": "Something in one of our apps doesn't work as expected.",
+  "fields": [
+    { "id": "summary", "type": "text", "label": "Summary", "required": true, "validation": { "maxLength": 120 } },
+    {
+      "kind": "section",
+      "id": "where",
+      "title": "Where it happened",
+      "columns": 2,
+      "fields": [
+        {
+          "id": "product",
+          "type": "select",
+          "label": "Product",
+          "required": true,
+          "props": {
+            "options": [
+              { "value": "web", "label": "Web app" },
+              { "value": "ios", "label": "iOS app" },
+              { "value": "android", "label": "Android app" }
+            ]
+          }
+        },
+        { "id": "appVersion", "type": "text", "label": "App version", "placeholder": "For example 4.2.1" }
+      ]
+    },
+    {
+      "kind": "repeat",
+      "id": "steps",
+      "title": "Steps to reproduce",
+      "itemLabel": "Step",
+      "minItems": 1,
+      "maxItems": 10,
+      "fields": [{ "id": "description", "type": "text", "label": "Description", "required": true }]
+    },
+    {
+      "kind": "section",
+      "id": "outcome",
+      "title": "What happened",
+      "fields": [
+        { "id": "expected", "type": "textarea", "label": "What you expected", "required": true },
+        { "id": "actual", "type": "textarea", "label": "What happened instead", "required": true }
+      ]
+    }
+  ]
+}
