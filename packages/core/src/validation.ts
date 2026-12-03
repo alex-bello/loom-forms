@@ -1,12 +1,33 @@
-import { getVisibleFieldIds, isFieldEmpty } from './conditions';
+import { getFormVisibility, isFieldEmpty } from './conditions';
 import { getPath } from './paths';
 import { fieldTypeContext, type CoreMessages, type MessageOverrides } from './messages';
 import type { FieldRegistry } from './registry';
-import type { FieldDef, FormDef, FormValues } from './schema';
-import { formFields } from './tree';
+import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormItem, type FormValues, type RepeatDef } from './schema';
+import { isRepeat, isSection, itemFieldPath, repeatItems } from './tree';
 
-/** Field ID → error message, for fields that currently fail validation. */
+/**
+ * Value path → error message, for values that currently fail validation:
+ * a field ID, a field in an item of a repeating group (`children[1].name`),
+ * or a repeating group's own ID for its item count.
+ */
 export type FieldErrors = Record<string, string>;
+
+/**
+ * The error for a repeating group's item count: fewer than `minItems`, or
+ * more than `maxItems` (which is at most `MAX_REPEAT_ITEMS`).
+ */
+export function validateRepeat(
+  repeat: RepeatDef,
+  values: FormValues,
+  messages?: MessageOverrides<CoreMessages>,
+): string | undefined {
+  const count = repeatItems(values, repeat).length;
+  const { messages: catalog } = fieldTypeContext(messages);
+  const max = Math.min(repeat.maxItems ?? MAX_REPEAT_ITEMS, MAX_REPEAT_ITEMS);
+  if (count < (repeat.minItems ?? 0)) return catalog.minItems(repeat.minItems!, repeat);
+  if (count > max) return catalog.maxItems(max, repeat);
+  return undefined;
+}
 
 /**
  * Validates one value. Order: required, then generic rules (min/max for
@@ -39,7 +60,11 @@ export function validateField(
   return fieldType.validate?.(value, field, context);
 }
 
-/** Validates every field; returns only the failing ones. */
+/**
+ * Validates every visible value, including each item of a repeating group,
+ * and each visible group's item count. Returns only the failing ones, keyed
+ * by value path (see `FieldErrors`), in definition order.
+ */
 export function validateForm(
   def: FormDef,
   values: FormValues,
@@ -47,12 +72,29 @@ export function validateForm(
   messages?: MessageOverrides<CoreMessages>,
 ): FieldErrors {
   const errors: FieldErrors = {};
-  const visible = getVisibleFieldIds(def, values, registry);
-  for (const field of formFields(def)) {
-    // Hidden fields are never validated, so a hidden `required` field cannot block submit.
-    if (!visible.has(field.id)) continue;
-    const error = validateField(field, getPath(values, field.id), registry, messages);
-    if (error !== undefined) errors[field.id] = error;
-  }
+  const visibility = getFormVisibility(def, values, registry);
+  // Walk the tree so errors come out in the order they appear on the page:
+  // a group's own error before its items', items one after another.
+  const visit = (items: readonly FormItem[], item: { repeat: RepeatDef; index: number } | undefined) => {
+    for (const entry of items) {
+      if (isSection(entry)) {
+        visit(entry.fields, item);
+      } else if (isRepeat(entry)) {
+        // Nested repeats are rejected by the schema; a hidden group hides its items.
+        if (item || !visibility.repeat(entry.id)) continue;
+        const error = validateRepeat(entry, values, messages);
+        if (error !== undefined) errors[entry.id] = error;
+        const count = Math.min(repeatItems(values, entry).length, MAX_REPEAT_ITEMS);
+        for (let index = 0; index < count; index += 1) visit(entry.fields, { repeat: entry, index });
+      } else {
+        // Hidden fields are never validated, so a hidden `required` field cannot block submit.
+        if (!visibility.field(entry.id, item?.index)) continue;
+        const path = item ? itemFieldPath(item.repeat, item.index, entry.id) : entry.id;
+        const error = validateField(entry, getPath(values, path), registry, messages);
+        if (error !== undefined) errors[path] = error;
+      }
+    }
+  };
+  visit(def.fields, undefined);
   return errors;
 }

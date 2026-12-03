@@ -1,4 +1,4 @@
-import { isSection, MAX_SECTION_DEPTH, type FormDef } from '@loom-forms/core';
+import { isContainer, isSection, MAX_SECTION_DEPTH, type FormDef } from '@loom-forms/core';
 import { describeProblem, findItem, problemCode, sectionHeight, type BuilderErrorCode, type BuilderProblem, type ParentId } from './model';
 
 /**
@@ -83,7 +83,7 @@ export function resolveDrop(
     }
   }
 
-  if (moving && isSection(moving.item) && parent !== null && (parent === moving.item.id || findItem(moving.item, parent))) {
+  if (moving && isContainer(moving.item) && parent !== null && (parent === moving.item.id || findItem(moving.item, parent))) {
     return refuse({ kind: 'into-own-tree' });
   }
   const height = moving ? sectionHeight(moving.item) : active.kind === 'new-section' ? 1 : 0;

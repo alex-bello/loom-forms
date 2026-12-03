@@ -4,12 +4,14 @@ import {
   formatIssuePath,
   getPath,
   isFieldEmpty,
+  isRepeat,
   isSection,
   resolveFieldProps,
   type FieldDef,
   type FormDef,
   type FormItem,
   type FormValues,
+  type RepeatDef,
   type SectionDef,
 } from '@loom-forms/core';
 import { Form, type FormComponents, type ReactFieldRegistry } from '@loom-forms/react';
@@ -19,6 +21,7 @@ import type { ItemIssue } from './issues';
 import { JsonBox } from './JsonBox';
 import { BuilderError, findItem, renameItem, updateForm, updateItem } from './model';
 import { useBuilderMessages, type BuilderMessages } from './messages';
+import { itemName } from './names';
 import { applyPropChange, jsonEqual, propsFormFromSchema } from './propsForm';
 
 /**
@@ -204,10 +207,23 @@ export function PropertyPanel(props: PropertyPanelProps) {
   const location = selectedId === null ? undefined : findItem(definition, selectedId);
   const key = `${props.selectionToken}:${props.epoch}`;
   if (!location) return <FormProperties key={key} {...props} />;
+  if (isRepeat(location.item)) return <RepeatProperties key={key} {...props} repeat={location.item} />;
   return isSection(location.item) ? (
     <SectionProperties key={key} {...props} section={location.item} />
   ) : (
     <FieldProperties key={key} {...props} field={location.item} />
+  );
+}
+
+/** A repeating group is kept as it is: this version of the builder shows it but does not edit it. */
+function RepeatProperties({ repeat, issues }: PropertyPanelProps & { repeat: RepeatDef }) {
+  const messages = useBuilderMessages();
+  return (
+    <div className="lf-builder-properties">
+      <h3>{messages.repeatHeading(itemName(repeat))}</h3>
+      <IssueList issues={issues.get(repeat.id) ?? []} />
+      <p className="lf-builder-hint">{messages.repeatJsonHint}</p>
+    </div>
   );
 }
 

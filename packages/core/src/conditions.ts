@@ -1,7 +1,20 @@
 import { deletePath, getPath } from './paths';
 import type { AnyFieldTypeCore, FieldRegistry } from './registry';
-import { formatIssuePath, type Condition, type DefinitionIssue, type FormDef, type FormValues, type SectionDef } from './schema';
-import { formFields, formSections, locateFields, type FieldLocation, type SectionLocation } from './tree';
+import { formatIssuePath, type Condition, type DefinitionIssue, type FormDef, type FormValues, type RepeatDef } from './schema';
+import {
+  formRepeats,
+  formSections,
+  isRepeat,
+  itemFieldPath,
+  locateFields,
+  locateValues,
+  repeatItems,
+  type ContainerDef,
+  type FieldLocation,
+  type RepeatLocation,
+  type SectionLocation,
+  type ValueLocation,
+} from './tree';
 
 /** Default emptiness check: null, undefined, '' and []. */
 export function isEmptyValue(value: unknown): boolean {
@@ -31,21 +44,32 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
-/** A node in the visibility graph: a field or a section, which live in separate ID namespaces. */
-type NodeKey = `field:${string}` | `section:${string}`;
-const fieldKey = (id: string): NodeKey => `field:${id}`;
-const sectionKey = (id: string): NodeKey => `section:${id}`;
+/**
+ * A node in the visibility graph: a field, section or repeating group, which
+ * live in separate ID namespaces. Nodes inside a repeating group are
+ * evaluated once per item, so their key carries the item index (`field:name@2`).
+ */
+type NodeKey = `${'field' | 'section' | 'repeat'}:${string}`;
+const fieldKey = (id: string, index?: number): NodeKey => `field:${id}${index === undefined ? '' : `@${index}`}`;
+const sectionKey = (id: string, index?: number): NodeKey => `section:${id}${index === undefined ? '' : `@${index}`}`;
+const repeatKey = (id: string): NodeKey => `repeat:${id}`;
+
+/** The item a condition is evaluated for: references to the same group's fields read this item. */
+type Scope = { repeat: RepeatDef; index: number } | undefined;
 
 /**
- * Visibility for one set of values. A field or section is visible when its
- * enclosing section is visible and its own `showIf` (if any) holds. Conditions
- * read hidden fields as missing, so a chain A → B → C hides C once A hides B.
- * Results are memoized; anything on a reference cycle is hidden (fail closed),
- * which `checkDefinition` reports.
+ * Visibility for one set of values. A field, section or repeating group is
+ * visible when its enclosing section or group is visible and its own `showIf`
+ * (if any) holds. Inside a repeating group this is decided per item, and a
+ * condition there reads the same item's values for the group's fields.
+ * Conditions read hidden fields as missing, so a chain A → B → C hides C once
+ * A hides B. Results are memoized; anything on a reference cycle is hidden
+ * (fail closed), which `checkConditions` reports.
  */
 class Visibility {
   private readonly fields = new Map<string, FieldLocation>();
   private readonly sections = new Map<string, SectionLocation>();
+  private readonly repeats = new Map<string, RepeatLocation>();
   private readonly memo = new Map<NodeKey, boolean>();
   /** Nodes currently being evaluated, outermost first. */
   private readonly path: NodeKey[] = [];
@@ -59,19 +83,41 @@ class Visibility {
   ) {
     for (const location of locateFields(def)) this.fields.set(location.field.id, location);
     for (const location of formSections(def)) this.sections.set(location.section.id, location);
+    for (const location of formRepeats(def)) this.repeats.set(location.repeat.id, location);
   }
 
-  isVisible(id: string): boolean {
+  /** The scope for a node inside `repeat` (if any) at `index`; `null` when a repeated node is asked about without an index. */
+  private scope(repeat: RepeatDef | undefined, index: number | undefined): Scope | null {
+    if (!repeat) return undefined;
+    return index === undefined ? null : { repeat, index };
+  }
+
+  /** Whether a field is visible; for a field inside a repeating group, in the item at `index`. */
+  isVisible(id: string, index?: number): boolean {
     const location = this.fields.get(id);
-    return location ? this.node(fieldKey(id), location.field.showIf, location.sections.at(-1)) : false;
+    if (!location) return false;
+    const scope = this.scope(location.repeat, index);
+    if (scope === null) return false;
+    return this.node(fieldKey(id, scope?.index), location.field.showIf, location.parent, scope);
   }
 
-  isSectionVisible(id: string): boolean {
+  /** Whether a section is visible; for a section inside a repeating group, in the item at `index`. */
+  isSectionVisible(id: string, index?: number): boolean {
     const location = this.sections.get(id);
-    return location ? this.node(sectionKey(id), location.section.showIf, location.sections.at(-1)) : false;
+    if (!location) return false;
+    const scope = this.scope(location.repeat, index);
+    if (scope === null) return false;
+    return this.node(sectionKey(id, scope?.index), location.section.showIf, location.parent, scope);
   }
 
-  private node(key: NodeKey, showIf: Condition | undefined, parent: SectionDef | undefined): boolean {
+  /** Whether a repeating group is visible: when it is hidden, all its items are. */
+  isRepeatVisible(id: string): boolean {
+    const location = this.repeats.get(id);
+    if (!location || location.within) return false;
+    return this.node(repeatKey(id), location.repeat.showIf, location.parent, undefined);
+  }
+
+  private node(key: NodeKey, showIf: Condition | undefined, parent: ContainerDef | undefined, scope: Scope): boolean {
     const known = this.memo.get(key);
     if (known !== undefined) return known;
     if (!showIf && !parent) return true;
@@ -82,25 +128,39 @@ class Visibility {
       return false;
     }
     this.path.push(key);
-    const holds = (parent === undefined || this.isSectionVisible(parent.id)) && (showIf === undefined || this.evaluate(showIf));
+    const parentVisible =
+      parent === undefined || (isRepeat(parent) ? this.isRepeatVisible(parent.id) : this.isSectionVisible(parent.id, scope?.index));
+    const holds = parentVisible && (showIf === undefined || this.evaluate(showIf, scope));
     this.path.pop();
     const visible = holds && !this.cyclic.has(key);
     this.memo.set(key, visible);
     return visible;
   }
 
-  /** The referenced field's value, or `undefined` if it is unknown or hidden. */
-  private read(id: string): unknown {
-    return this.fields.has(id) && this.isVisible(id) ? getPath(this.values, id) : undefined;
+  /**
+   * The referenced value, or `undefined` if it is unknown or hidden. A field
+   * of a repeating group can only be read from inside the same group, where
+   * it reads the current item. A repeating group reads as its items.
+   */
+  private read(id: string, scope: Scope): unknown {
+    const field = this.fields.get(id);
+    if (field) {
+      if (!field.repeat) return this.isVisible(id) ? getPath(this.values, id) : undefined;
+      if (scope?.repeat !== field.repeat || !this.isVisible(id, scope.index)) return undefined;
+      return getPath(this.values, itemFieldPath(field.repeat, scope.index, id));
+    }
+    const repeat = this.repeats.get(id);
+    if (repeat && this.isRepeatVisible(id)) return repeatItems(this.values, repeat.repeat);
+    return undefined;
   }
 
-  evaluate(condition: Condition): boolean {
-    if (condition.all) return condition.all.every((child) => this.evaluate(child));
-    if (condition.any) return condition.any.some((child) => this.evaluate(child));
-    if (condition.not) return !this.evaluate(condition.not);
+  evaluate(condition: Condition, scope: Scope = undefined): boolean {
+    if (condition.all) return condition.all.every((child) => this.evaluate(child, scope));
+    if (condition.any) return condition.any.some((child) => this.evaluate(child, scope));
+    if (condition.not) return !this.evaluate(condition.not, scope);
     if (condition.field === undefined) return false;
 
-    const value = this.read(condition.field);
+    const value = this.read(condition.field, scope);
     if (condition.equals !== undefined) return jsonEqual(value, condition.equals);
     if (condition.notEquals !== undefined) return !jsonEqual(value, condition.notEquals);
     if (condition.in !== undefined) return condition.in.some((option) => jsonEqual(value, option));
@@ -120,41 +180,85 @@ class Visibility {
 
 /**
  * Evaluates a condition against a values object, the same way `showIf` is
- * evaluated: references to hidden or unknown fields read as missing.
+ * evaluated outside repeating groups: references to hidden or unknown fields,
+ * and to fields inside repeating groups, read as missing.
  */
 export function evaluateCondition(condition: Condition, values: FormValues, def: FormDef, registry: FieldRegistry): boolean {
   return new Visibility(def, values, registry).evaluate(condition);
 }
 
-/**
- * IDs of the visible fields: those whose enclosing sections are all visible
- * and whose own `showIf` (if any) holds.
- */
-export function getVisibleFieldIds(def: FormDef, values: FormValues, registry: FieldRegistry): ReadonlySet<string> {
+/** What is visible for one set of values. Each answer is computed once and remembered. */
+export interface FormVisibility {
+  /** Whether a field is visible; for a field inside a repeating group, pass the item's index. */
+  field(id: string, index?: number): boolean;
+  /** Whether a section is visible; for a section inside a repeating group, pass the item's index. */
+  section(id: string, index?: number): boolean;
+  /** Whether a repeating group is visible. A hidden group hides all its items. */
+  repeat(id: string): boolean;
+  /** Whether a value location (see `locateValues`) is visible. */
+  location(location: Pick<ValueLocation, 'field' | 'repeat'>): boolean;
+}
+
+/** Visibility of every field, section and repeating group for one set of values. */
+export function getFormVisibility(def: FormDef, values: FormValues, registry: FieldRegistry): FormVisibility {
   const visibility = new Visibility(def, values, registry);
-  return new Set(formFields(def).filter((field) => visibility.isVisible(field.id)).map((field) => field.id));
+  return {
+    field: (id, index) => visibility.isVisible(id, index),
+    section: (id, index) => visibility.isSectionVisible(id, index),
+    repeat: (id) => visibility.isRepeatVisible(id),
+    location: ({ field, repeat }) => visibility.isVisible(field.id, repeat?.index),
+  };
 }
 
 /**
- * IDs of the visible sections. A visible section may still have no visible
- * fields; renderers skip sections with nothing to show.
+ * IDs of the visible fields outside repeating groups: those whose enclosing
+ * sections are all visible and whose own `showIf` (if any) holds. Fields
+ * inside repeating groups are visible per item; see `getVisiblePaths`.
+ */
+export function getVisibleFieldIds(def: FormDef, values: FormValues, registry: FieldRegistry): ReadonlySet<string> {
+  const visibility = new Visibility(def, values, registry);
+  return new Set(
+    locateFields(def)
+      .filter(({ field, repeat }) => !repeat && visibility.isVisible(field.id))
+      .map(({ field }) => field.id),
+  );
+}
+
+/**
+ * IDs of the visible sections outside repeating groups. A visible section may
+ * still have no visible fields; renderers skip sections with nothing to show.
  */
 export function getVisibleSectionIds(def: FormDef, values: FormValues, registry: FieldRegistry): ReadonlySet<string> {
   const visibility = new Visibility(def, values, registry);
   return new Set(
     formSections(def)
-      .filter(({ section }) => visibility.isSectionVisible(section.id))
+      .filter(({ section, repeat }) => !repeat && visibility.isSectionVisible(section.id))
       .map(({ section }) => section.id),
   );
 }
 
+/** Value paths (see `locateValues`) of the visible values, e.g. `email` and `children[1].name`. */
+export function getVisiblePaths(def: FormDef, values: FormValues, registry: FieldRegistry): ReadonlySet<string> {
+  const visibility = getFormVisibility(def, values, registry);
+  return new Set(locateValues(def, values).filter((location) => visibility.location(location)).map((location) => location.path));
+}
+
 /**
- * The values to submit: `values` without the values of hidden fields. Keys that
- * belong to no field are kept, and so are parent objects that end up empty.
+ * The values to submit: `values` without the values of hidden fields. Inside
+ * a repeating group this is decided per item, and a hidden group is removed
+ * whole. Keys that belong to no field are kept, and so are parent objects that
+ * end up empty.
  */
 export function getSubmittedValues(def: FormDef, values: FormValues, registry: FieldRegistry): FormValues {
-  const visible = getVisibleFieldIds(def, values, registry);
-  return formFields(def).reduce((result, field) => (visible.has(field.id) ? result : deletePath(result, field.id)), values);
+  const visibility = getFormVisibility(def, values, registry);
+  let result = locateValues(def, values).reduce(
+    (out, location) => (visibility.location(location) ? out : deletePath(out, location.path)),
+    values,
+  );
+  for (const { repeat, within } of formRepeats(def)) {
+    if (!within && !visibility.repeat(repeat.id)) result = deletePath(result, repeat.id);
+  }
+  return result;
 }
 
 /** Built-in types whose values are never numbers, so `gt` / `gte` / `lt` / `lte` on them is a mistake. */
@@ -193,36 +297,63 @@ interface GraphNode {
 
 /**
  * Problems with `showIf` conditions that the schema cannot see: references to
- * unknown fields, a field depending on itself, and reference cycles, including
- * through enclosing sections (errors); numeric comparisons on built-in text,
- * checkbox or select fields (warnings).
+ * unknown fields, a field depending on itself, references into a repeating
+ * group from outside it, and reference cycles, including through enclosing
+ * sections and groups (errors); numeric comparisons on built-in text,
+ * checkbox or select fields, or on a repeating group (warnings).
  */
 export function checkConditions(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
   const fieldsById = new Map(locateFields(def).map((location) => [location.field.id, location] as const));
+  const repeatsById = new Map(formRepeats(def).map((location) => [location.repeat.id, location] as const));
   const nodes = new Map<NodeKey, GraphNode>();
+  const containerKey = (container: ContainerDef): NodeKey => (isRepeat(container) ? repeatKey(container.id) : sectionKey(container.id));
 
   const addNode = (
     key: NodeKey,
     label: string,
     path: PropertyKey[],
     showIf: Condition | undefined,
-    parent: SectionDef | undefined,
-    selfFieldId: string | undefined,
+    parent: ContainerDef | undefined,
+    /** The repeating group the node is inside, whose fields its condition may read. */
+    ownRepeat: RepeatDef | undefined,
+    /** The ID this node holds a value under (a field or a repeating group). */
+    selfId: string | undefined,
   ) => {
-    const dependsOn = new Set<NodeKey>(parent ? [sectionKey(parent.id)] : []);
+    const dependsOn = new Set<NodeKey>(parent ? [containerKey(parent)] : []);
     if (showIf) {
       const references: ConditionReference[] = [];
       collectReferences(showIf, [...path, 'showIf'], references);
       for (const reference of references) {
-        const target = fieldsById.get(reference.field)?.field;
         const at = formatIssuePath([...reference.path, 'field']);
-        if (!target) {
+        if (reference.field === selfId) {
+          issues.push({ path: at, message: `Field "${reference.field}" cannot depend on itself`, severity: 'error' });
+          continue;
+        }
+        const repeat = repeatsById.get(reference.field)?.repeat;
+        if (repeat) {
+          dependsOn.add(repeatKey(repeat.id));
+          if (reference.numericOperator) {
+            issues.push({
+              path: formatIssuePath([...reference.path, reference.numericOperator]),
+              message: `"${reference.numericOperator}" compares numbers, but "${repeat.id}" is a repeating group`,
+              severity: 'warning',
+            });
+          }
+          continue;
+        }
+        const location = fieldsById.get(reference.field);
+        if (!location) {
           issues.push({ path: at, message: `Condition references unknown field "${reference.field}"`, severity: 'error' });
           continue;
         }
-        if (target.id === selfFieldId) {
-          issues.push({ path: at, message: `Field "${target.id}" cannot depend on itself`, severity: 'error' });
+        const target = location.field;
+        if (location.repeat && location.repeat !== ownRepeat) {
+          issues.push({
+            path: at,
+            message: `Condition references "${target.id}" in repeating group "${location.repeat.id}"; only fields of the same group can refer to it`,
+            severity: 'error',
+          });
           continue;
         }
         dependsOn.add(fieldKey(target.id));
@@ -238,11 +369,14 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
     nodes.set(key, { key, label, reportPath: showIf ? [...path, 'showIf'] : path, dependsOn });
   };
 
-  for (const { section, path, sections } of formSections(def)) {
-    addNode(sectionKey(section.id), `section "${section.id}"`, path, section.showIf, sections.at(-1), undefined);
+  for (const { section, path, parent, repeat } of formSections(def)) {
+    addNode(sectionKey(section.id), `section "${section.id}"`, path, section.showIf, parent, repeat, undefined);
   }
-  for (const { field, path, sections } of fieldsById.values()) {
-    addNode(fieldKey(field.id), field.id, path, field.showIf, sections.at(-1), field.id);
+  for (const { repeat, path, parent, within } of repeatsById.values()) {
+    addNode(repeatKey(repeat.id), `repeating group "${repeat.id}"`, path, repeat.showIf, parent, within, repeat.id);
+  }
+  for (const { field, path, parent, repeat } of fieldsById.values()) {
+    addNode(fieldKey(field.id), field.id, path, field.showIf, parent, repeat, field.id);
   }
 
   // Depth-first search for cycles; each node on a cycle is reported once.

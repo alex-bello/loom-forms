@@ -31,4 +31,30 @@ assert.equal(renderText(definition, values), 'Name: Ada\nEmail: ada@example.com\
 assert.match(renderMarkdown(definition, values, coreRegistry, { title: true }), /^## Sign up/);
 assert.equal(parseFormDefJson('{"id":1}').success, false);
 
-console.log('core: parsed, validated and rendered text and Markdown in Node without React');
+// A repeating group: errors at indexed paths, an item-scoped condition, and a heading per item.
+const family = parseFormDefJson(
+  JSON.stringify({
+    id: 'family',
+    version: 1,
+    fields: [
+      {
+        kind: 'repeat',
+        id: 'kids',
+        title: 'Children',
+        itemLabel: 'Child',
+        minItems: 1,
+        fields: [
+          { id: 'kidName', type: 'text', label: 'Name', required: true },
+          { id: 'kidNote', type: 'text', label: 'Note', showIf: { field: 'kidName', equals: 'Bo' } },
+        ],
+      },
+    ],
+  }),
+);
+assert.ok(family.success, 'the repeating group parses');
+const kids = { kids: [{ kidName: 'Ada', kidNote: 'hidden' }, { kidName: '' }, { kidName: 'Bo', kidNote: 'shown' }] };
+assert.deepEqual(Object.keys(validateForm(family.data, kids, coreRegistry)), ['kids[1].kidName']);
+assert.deepEqual(Object.keys(validateForm(family.data, { kids: [] }, coreRegistry)), ['kids']);
+assert.equal(renderText(family.data, kids), 'Children\nChild 1\nName: Ada\n\nChild 3\nName: Bo\nNote: shown');
+
+console.log('core: parsed, validated and rendered text and Markdown in Node without React, with a repeating group');

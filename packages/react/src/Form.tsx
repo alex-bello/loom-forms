@@ -1,19 +1,26 @@
 import {
   formFields,
+  formRepeats,
+  getFormVisibility,
   getPath,
   getSubmittedValues,
   getTextEntries,
-  getVisibleFieldIds,
-  getVisibleSectionIds,
+  isRepeat,
   isSection,
+  itemFieldPath,
+  locateFields,
+  locateValues,
+  MAX_REPEAT_ITEMS,
+  repeatItems,
   type FormItem,
+  type RepeatDef,
   type TextEntry,
   resolveFieldProps,
   type FieldDef,
   type FormDef,
   type FormValues,
 } from '@loom-forms/core';
-import { useId, useMemo, type FormEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { defaultComponents } from './components';
 import { useLoomFormsContext } from './context';
 import { defaultRegistry } from './fields/builtins';
@@ -99,47 +106,101 @@ function useFormConfig(registryProp: ReactFieldRegistry | undefined, componentsP
   return { registry, components };
 }
 
+/** Visually hidden but read by screen readers; inline so it works without the stylesheet. */
+const visuallyHidden: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
+
+/** The item a part of the form is rendered for, inside a repeating group. */
+interface ItemScope {
+  repeat: RepeatDef;
+  index: number;
+  /** The item's stable key (edit mode), used in DOM IDs. */
+  key: string;
+}
+
 function DisplayForm({ definition, values, emptyText, registry: registryProp, components: componentsProp, messages: ownMessages }: DisplayFormProps) {
   const { registry, components } = useFormConfig(registryProp, componentsProp);
   const messages = useResolvedMessages(ownMessages);
-  const { DisplayRoot, DisplayList, DisplayField, DisplaySection } = components;
+  const { DisplayRoot, DisplayList, DisplayField, DisplaySection, DisplayRepeat, DisplayRepeatItem } = components;
   // Hidden fields have no entry, so they and sections without entries are skipped.
-  const entries = new Map(getTextEntries(definition, values, registry, { messages }).map((entry) => [entry.field.id, entry]));
+  const entries = new Map(getTextEntries(definition, values, registry, { messages }).map((entry) => [entry.path, entry]));
+  const visibility = getFormVisibility(definition, values, registry);
 
-  const renderField = ({ field, label, text, empty }: TextEntry) => {
+  const renderField = ({ field, label, text, empty, path }: TextEntry) => {
     const fieldType = registry.get(field.type);
     let content: ReactNode = text;
     if (empty) {
       content = emptyText ?? messages.emptyValue;
     } else if (fieldType?.Display) {
-      content = <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, field.id)} />;
+      content = <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, path)} />;
     }
     return (
-      <DisplayField key={field.id} field={field} fieldType={fieldType} label={label} text={text} empty={empty}>
+      <DisplayField key={path} field={field} fieldType={fieldType} label={label} text={text} empty={empty}>
         {content}
       </DisplayField>
     );
   };
 
+  const pathOf = (fieldId: string, scope: Omit<ItemScope, 'key'> | undefined) =>
+    scope ? itemFieldPath(scope.repeat, scope.index, fieldId) : fieldId;
+
   /** Runs of consecutive fields go in one `DisplayList`, so `dt`/`dd` always sit inside a `dl`. */
-  const renderItems = (items: readonly FormItem[], depth: number): ReactNode[] => {
+  const renderItems = (items: readonly FormItem[], depth: number, scope: Omit<ItemScope, 'key'> | undefined): ReactNode[] => {
     const out: ReactNode[] = [];
     let run: TextEntry[] = [];
     const flush = () => {
-      if (run.length > 0) out.push(<DisplayList key={`list-${run[0]!.field.id}`}>{run.map(renderField)}</DisplayList>);
+      if (run.length > 0) out.push(<DisplayList key={`list-${run[0]!.path}`}>{run.map(renderField)}</DisplayList>);
       run = [];
     };
     for (const item of items) {
+      if (isRepeat(item)) {
+        if (scope || !visibility.repeat(item.id)) continue;
+        flush();
+        const all = repeatItems(values, item);
+        const shown = Math.min(all.length, MAX_REPEAT_ITEMS);
+        const itemsDepth = depth + 1;
+        // Sections' headings follow their depth (h3 at the top); an item's sits under its group's title, or in its place.
+        const itemHeadingLevel = depth + 2 + (item.title ? 1 : 0);
+        out.push(
+          <DisplayRepeat
+            key={`repeat-${item.id}`}
+            repeat={item}
+            title={item.title}
+            description={item.description}
+            depth={depth}
+            count={all.length}
+            more={all.length > shown ? messages.moreItems(all.length - shown, item) : undefined}
+          >
+            {shown === 0
+              ? (emptyText ?? messages.emptyValue)
+              : Array.from({ length: shown }, (_value, index) => (
+                  <DisplayRepeatItem key={index} repeat={item} index={index} heading={messages.itemHeading(item, index + 1)} depth={itemsDepth} headingLevel={itemHeadingLevel}>
+                    {renderItems(item.fields, itemsDepth + 1, { repeat: item, index })}
+                  </DisplayRepeatItem>
+                ))}
+          </DisplayRepeat>,
+        );
+        continue;
+      }
       if (!isSection(item)) {
-        const entry = entries.get(item.id);
+        const entry = entries.get(pathOf(item.id, scope));
         if (entry) run.push(entry);
         continue;
       }
-      if (!formFields(item).some((field) => entries.has(field.id))) continue;
+      if (!formFields(item).some((field) => entries.has(pathOf(field.id, scope)))) continue;
       flush();
       out.push(
         <DisplaySection key={`section-${item.id}`} section={item} title={item.title} description={item.description} depth={depth}>
-          {renderItems(item.fields, depth + 1)}
+          {renderItems(item.fields, depth + 1, scope)}
         </DisplaySection>,
       );
     }
@@ -149,10 +210,16 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
 
   return (
     <FormMessagesProvider messages={messages}>
-      <DisplayRoot definition={definition}>{renderItems(definition.fields, 1)}</DisplayRoot>
+      <DisplayRoot definition={definition}>{renderItems(definition.fields, 1, undefined)}</DisplayRoot>
     </FormMessagesProvider>
   );
 }
+
+/** Where focus goes after the next render: resolved then, when the new DOM exists. */
+type PendingFocus =
+  | { kind: 'first-control'; repeat: RepeatDef; key: string }
+  | { kind: 'after-remove'; repeat: RepeatDef; index: number }
+  | { kind: 'element'; id: string; fallback: string };
 
 function EditForm({
   definition,
@@ -169,21 +236,70 @@ function EditForm({
   const messages = useResolvedMessages(ownMessages);
   const state = useFormState(definition, registry, initialValues, onChange, messages);
   // Hidden fields and sections are not rendered; field values stay in state (D15).
-  const visible = useMemo(() => getVisibleFieldIds(definition, state.values, registry), [definition, state.values, registry]);
-  const visibleSections = useMemo(
-    () => getVisibleSectionIds(definition, state.values, registry),
-    [definition, state.values, registry],
-  );
+  const visibility = useMemo(() => getFormVisibility(definition, state.values, registry), [definition, state.values, registry]);
   const idPrefix = useId();
-  const controlId = (field: FieldDef) => `${idPrefix}-${field.id}`;
+  const controlId = (field: FieldDef, scope: ItemScope | undefined) =>
+    scope ? `${idPrefix}-${scope.repeat.id}-${scope.key}-${field.id}` : `${idPrefix}-${field.id}`;
+  const itemIds = (repeat: RepeatDef, key: string) => {
+    const base = `${idPrefix}-${repeat.id}-${key}`;
+    return { heading: `${base}-heading`, remove: `${base}-remove`, moveUp: `${base}-up`, moveDown: `${base}-down` };
+  };
+  const repeatIds = (repeat: RepeatDef) => {
+    const base = `${idPrefix}-${repeat.id}`;
+    return { description: `${base}-description`, error: `${base}-error`, add: `${base}-add` };
+  };
+
+  // Announcements for item actions. A trailing no-break space alternates so
+  // the same words twice in a row are still announced.
+  const [announcement, setAnnouncement] = useState('');
+  const announce = (text: string) => setAnnouncement((previous) => (previous === text ? `${text} ` : text));
+
+  /** The first visible control of an item, for focus after Add (a field is visible only inside visible sections). */
+  const firstControlId = (repeat: RepeatDef, index: number, key: string): string | undefined => {
+    const first = locateFields(repeat).find(({ field }) => visibility.field(field.id, index) && registry.has(field.type));
+    return first ? controlId(first.field, { repeat, index, key }) : undefined;
+  };
+
+  const pendingFocus = useRef<PendingFocus | null>(null);
+  useLayoutEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending) return;
+    pendingFocus.current = null;
+    const byId = (id: string | undefined) => (id ? document.getElementById(id) : null);
+    let target: HTMLElement | null = null;
+    if (pending.kind === 'first-control') {
+      const keys = state.itemKeys(pending.repeat.id);
+      const index = keys.indexOf(pending.key);
+      const control = firstControlId(pending.repeat, index, pending.key);
+      const heading = itemIds(pending.repeat, pending.key).heading;
+      if (control && !byId(control)) {
+        // Some design systems (Base UI's Field) apply the `id` they are given in
+        // a layout effect of their own, re-rendering once more before it is in
+        // the DOM; try again once that render is done.
+        queueMicrotask(() => (byId(control) ?? byId(heading))?.focus());
+        return;
+      }
+      target = byId(control) ?? byId(heading);
+    } else if (pending.kind === 'after-remove') {
+      // The next item (now at the removed index), else the previous one, else Add.
+      const keys = state.itemKeys(pending.repeat.id);
+      const key = keys[pending.index] ?? keys[pending.index - 1];
+      target = byId(key ? itemIds(pending.repeat, key).heading : undefined) ?? byId(repeatIds(pending.repeat).add);
+    } else {
+      const element = byId(pending.id);
+      target = element && !(element as HTMLButtonElement).disabled ? element : byId(pending.fallback);
+    }
+    target?.focus();
+  });
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state.isSubmitting) return;
     const { values, errors } = state.attemptSubmit();
-    const firstInvalid = formFields(definition).find((field) => errors[field.id] !== undefined);
-    if (firstInvalid) {
-      document.getElementById(controlId(firstInvalid))?.focus();
+    // Errors come in page order (see `validateForm`).
+    const firstInvalid = Object.keys(errors)[0];
+    if (firstInvalid !== undefined) {
+      focusPath(firstInvalid);
       return;
     }
     if (!onSubmit) return;
@@ -195,12 +311,107 @@ function EditForm({
     }
   }
 
-  /** Fields and sections at one level; `columns` is the enclosing section's (1 at the top). */
-  const renderItems = (items: readonly FormItem[], columns: number, depth: number): ReactNode[] =>
+  /** Focuses the control for a value path; a group's own error focuses its Add button. */
+  function focusPath(path: string) {
+    const repeat = formRepeats(definition).find((location) => location.repeat.id === path)?.repeat;
+    if (repeat) {
+      document.getElementById(repeatIds(repeat).add)?.focus();
+      return;
+    }
+    const location = locateValues(definition, state.values).find((candidate) => candidate.path === path);
+    if (!location) return;
+    const scope = location.repeat && {
+      ...location.repeat,
+      key: state.itemKeys(location.repeat.repeat.id)[location.repeat.index] ?? '',
+    };
+    document.getElementById(controlId(location.field, scope))?.focus();
+  }
+
+  const renderRepeat = (repeat: RepeatDef, columns: number, depth: number): ReactNode => {
+    const keys = state.itemKeys(repeat.id);
+    const count = keys.length;
+    const min = repeat.minItems ?? 0;
+    const max = Math.min(repeat.maxItems ?? MAX_REPEAT_ITEMS, MAX_REPEAT_ITEMS);
+    const error = state.visibleError(repeat.id);
+    const heading = (index: number) => messages.itemHeading(repeat, index + 1);
+    const ids = repeatIds(repeat);
+    const itemDepth = depth + 1;
+    return (
+      <components.Repeat
+        key={`repeat-${repeat.id}`}
+        repeat={repeat}
+        title={repeat.title}
+        description={repeat.description}
+        error={error}
+        invalid={error !== undefined}
+        ids={ids}
+        count={count}
+        canAdd={!disabled && count < max}
+        onAdd={() => {
+          const key = state.addItem(repeat);
+          pendingFocus.current = { kind: 'first-control', repeat, key };
+          announce(messages.itemAdded(heading(count), repeat));
+        }}
+        addLabel={messages.addItem(repeat)}
+        depth={depth}
+        disabled={disabled}
+      >
+        {keys.slice(0, MAX_REPEAT_ITEMS).map((key, index) => {
+          const scope: ItemScope = { repeat, index, key };
+          const itemIdsForKey = itemIds(repeat, key);
+          const move = (to: number, button: 'moveUp' | 'moveDown') => {
+            state.moveItem(repeat, index, to);
+            pendingFocus.current = { kind: 'element', id: itemIdsForKey[button], fallback: itemIdsForKey.heading };
+            announce(messages.itemMoved(heading(index), heading(to), repeat));
+          };
+          return (
+            <components.RepeatItem
+              key={key}
+              repeat={repeat}
+              index={index}
+              count={count}
+              heading={heading(index)}
+              ids={itemIdsForKey}
+              labels={{
+                remove: messages.removeItem(heading(index), repeat),
+                moveUp: messages.moveItemUp(heading(index), repeat),
+                moveDown: messages.moveItemDown(heading(index), repeat),
+              }}
+              canRemove={!disabled && count > min}
+              canMoveUp={!disabled && index > 0}
+              canMoveDown={!disabled && index < count - 1}
+              onRemove={() => {
+                state.removeItem(repeat, index);
+                pendingFocus.current = { kind: 'after-remove', repeat, index };
+                announce(messages.itemRemoved(heading(index), repeat));
+              }}
+              onMoveUp={() => move(index - 1, 'moveUp')}
+              onMoveDown={() => move(index + 1, 'moveDown')}
+              columns={repeat.columns ?? 1}
+              depth={itemDepth}
+              // Edit-mode titles are legends, so the closest heading above is the form title (h2).
+              headingLevel={3}
+              disabled={disabled}
+            >
+              {renderItems(repeat.fields, repeat.columns ?? 1, itemDepth + 1, scope)}
+            </components.RepeatItem>
+          );
+        })}
+      </components.Repeat>
+    );
+  };
+
+  /** Fields, sections and groups at one level; `columns` is the enclosing container's (1 at the top). */
+  const renderItems = (items: readonly FormItem[], columns: number, depth: number, scope: ItemScope | undefined): ReactNode[] =>
     items.map((item) => {
+      if (isRepeat(item)) {
+        // Repeats cannot nest (the schema rejects it); a hidden group hides all its items.
+        if (scope || !visibility.repeat(item.id)) return null;
+        return renderRepeat(item, columns, depth);
+      }
       if (isSection(item)) {
-        const hasContent = formFields(item).some((field) => visible.has(field.id));
-        if (!visibleSections.has(item.id) || !hasContent) return null;
+        const hasContent = locateFields(item).some(({ field }) => visibility.field(field.id, scope?.index));
+        if (!visibility.section(item.id, scope?.index) || !hasContent) return null;
         const sectionColumns = item.columns ?? 1;
         return (
           <components.Section
@@ -211,19 +422,20 @@ function EditForm({
             columns={sectionColumns}
             depth={depth}
           >
-            {renderItems(item.fields, sectionColumns, depth + 1)}
+            {renderItems(item.fields, sectionColumns, depth + 1, scope)}
           </components.Section>
         );
       }
-      if (!visible.has(item.id)) return null;
+      if (!visibility.field(item.id, scope?.index)) return null;
       return (
         <FieldSlot
           key={item.id}
           field={item}
+          path={scope ? itemFieldPath(scope.repeat, scope.index, item.id) : item.id}
           registry={registry}
           components={components}
           state={state}
-          controlId={controlId(item)}
+          controlId={controlId(item, scope)}
           formDisabled={disabled}
           span={Math.min(Math.max(item.span ?? 1, 1), columns)}
         />
@@ -231,10 +443,16 @@ function EditForm({
     });
 
   const { Root, SubmitButton } = components;
+  const hasRepeats = formRepeats(definition).length > 0;
   return (
     <FormMessagesProvider messages={messages}>
       <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
-        {renderItems(definition.fields, 1, 1)}
+        {renderItems(definition.fields, 1, 1, undefined)}
+        {hasRepeats && (
+          <div role="status" className="lf-announcer" style={visuallyHidden}>
+            {announcement}
+          </div>
+        )}
         <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
           {submitLabel ?? messages.submit}
         </SubmitButton>
@@ -245,6 +463,8 @@ function EditForm({
 
 interface FieldSlotProps {
   field: FieldDef;
+  /** Where the value is stored: the field ID, or e.g. `children[1].name` in an item. */
+  path: string;
   registry: ReactFieldRegistry;
   components: FormComponents;
   state: FormState;
@@ -254,11 +474,11 @@ interface FieldSlotProps {
 }
 
 /** Looks up the field's type and renders its `Edit` inside the wrapper. */
-function FieldSlot({ field, registry, components, state, controlId, formDisabled, span }: FieldSlotProps) {
+function FieldSlot({ field, path, registry, components, state, controlId, formDisabled, span }: FieldSlotProps) {
   const fieldType = registry.get(field.type);
   if (!fieldType) return <components.UnknownField field={field} span={span} />;
 
-  const error = state.visibleError(field.id);
+  const error = state.visibleError(path);
   const descriptionId = `${controlId}-description`;
   const errorId = `${controlId}-error`;
   const describedBy = [field.description ? descriptionId : undefined, error ? errorId : undefined]
@@ -277,6 +497,7 @@ function FieldSlot({ field, registry, components, state, controlId, formDisabled
       description={field.description}
       error={error}
       controlId={controlId}
+      name={path}
       descriptionId={descriptionId}
       errorId={errorId}
       labelPlacement={fieldType.labelPlacement ?? 'before'}
@@ -288,11 +509,11 @@ function FieldSlot({ field, registry, components, state, controlId, formDisabled
       <Edit
         field={field}
         props={resolveFieldProps(fieldType, field)}
-        value={getPath(state.values, field.id)}
-        onChange={(value: unknown) => state.setValue(field.id, value)}
-        onBlur={() => state.blur(field.id)}
+        value={getPath(state.values, path)}
+        onChange={(value: unknown) => state.setValue(path, value)}
+        onBlur={() => state.blur(path)}
         id={controlId}
-        name={field.id}
+        name={path}
         describedBy={describedBy || undefined}
         invalid={invalid}
         required={required}

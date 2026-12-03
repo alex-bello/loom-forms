@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { formSections, locateFields } from './tree';
+import { formRepeats, formSections, locateFields } from './tree';
 
 /**
  * Field IDs are the keys used in the values object, so they must be stable and
@@ -166,6 +166,55 @@ export const sectionDefSchema = z.strictObject({
   },
 });
 
+/** The most items a repeating group may hold; also its default `maxItems`. */
+export const MAX_REPEAT_ITEMS = 100;
+
+/**
+ * Where a migration step reads or writes: a field ID, or `repeat[].field` for
+ * a field inside every item of a repeating group (e.g. `children[].name`).
+ */
+const migrationPathSchema = z
+  .string()
+  .refine((path) => {
+    const parts = path.split('[].');
+    return parts.length <= 2 && parts.every((part) => fieldIdSchema.safeParse(part).success);
+  }, 'Must be a field id, or "group[].field" for a field in every item of a repeating group (e.g. "children[].name")');
+
+/** The repeating group a migration path reaches into, or `undefined` for a plain field ID. */
+export function repeatOfMigrationPath(path: string): string | undefined {
+  const index = path.indexOf('[].');
+  return index === -1 ? undefined : path.slice(0, index);
+}
+
+/**
+ * A repeating group: its fields are answered once per item. The group's `id`
+ * holds the value, an array of item objects, so it shares the field-ID
+ * namespace. Inside an item, field IDs are relative: field `name` in repeat
+ * `children` is stored at `children[0].name`. Repeats may hold sections but
+ * not other repeats.
+ */
+export const repeatDefSchema = z.strictObject({
+  kind: z.literal('repeat'),
+  id: fieldIdSchema,
+  /** The group's heading (a `legend` in the form, a heading in text outputs). */
+  title: z.string().optional(),
+  description: z.string().optional(),
+  /** What one item is called, e.g. "Child": items are headed "Child 1", "Child 2". */
+  itemLabel: z.string().optional(),
+  /** Fewest items the group accepts; also how many a new form starts with. Defaults to 0. */
+  minItems: z.number().int().min(0).max(MAX_REPEAT_ITEMS).optional(),
+  /** Most items the group accepts, at most `MAX_REPEAT_ITEMS` (its default). */
+  maxItems: z.number().int().min(1).max(MAX_REPEAT_ITEMS).optional(),
+  /** Grid columns for each item's direct children, 1–4. Defaults to 1. */
+  columns: z.number().int().min(1).max(4).optional(),
+  showIf: conditionSchema.optional(),
+  /** Starting items when `initialValues` has none; otherwise `minItems` new items. */
+  defaultValue: z.array(z.record(z.string(), z.unknown())).optional(),
+  get fields(): z.ZodArray<typeof formItemSchema> {
+    return z.array(formItemSchema);
+  },
+});
+
 /**
  * One step that turns values collected with the previous definition version
  * into values for this one. Steps are data, so they can be stored with the
@@ -173,20 +222,26 @@ export const sectionDefSchema = z.strictObject({
  */
 export const migrationStepSchema = z.discriminatedUnion('op', [
   /** Moves the value at `from` to `to` (overwriting `to`). */
-  z.strictObject({ op: z.literal('rename'), from: fieldIdSchema, to: fieldIdSchema }),
+  z
+    .strictObject({ op: z.literal('rename'), from: migrationPathSchema, to: migrationPathSchema })
+    .refine((step) => repeatOfMigrationPath(step.from) === repeatOfMigrationPath(step.to), {
+      message: 'A rename with a "[]" path must stay inside the same repeating group (e.g. "children[].name" to "children[].fullName")',
+      path: ['to'],
+    }),
   /** Removes the value at `field`. */
-  z.strictObject({ op: z.literal('drop'), field: fieldIdSchema }),
+  z.strictObject({ op: z.literal('drop'), field: migrationPathSchema }),
   /** Replaces a string value at `field` that is a key of `map` with the mapped value. */
-  z.strictObject({ op: z.literal('mapValues'), field: fieldIdSchema, map: z.record(z.string(), z.json()) }),
+  z.strictObject({ op: z.literal('mapValues'), field: migrationPathSchema, map: z.record(z.string(), z.json()) }),
   /** Sets `value` at `field` when it has no value. */
-  z.strictObject({ op: z.literal('setDefault'), field: fieldIdSchema, value: z.json() }),
+  z.strictObject({ op: z.literal('setDefault'), field: migrationPathSchema, value: z.json() }),
 ]);
 
 export type MigrationStep = z.infer<typeof migrationStepSchema>;
 
 /** An entry in a `fields` array: a field, or a section holding more entries. */
-export const formItemSchema: z.ZodUnion<[typeof sectionDefSchema, typeof fieldDefSchema]> = z.union([
+export const formItemSchema: z.ZodUnion<[typeof sectionDefSchema, typeof repeatDefSchema, typeof fieldDefSchema]> = z.union([
   sectionDefSchema,
+  repeatDefSchema,
   fieldDefSchema,
 ]);
 
@@ -212,32 +267,60 @@ export const formDefSchema = z
     const depthMessage = `Conditions may nest at most ${MAX_CONDITION_DEPTH} levels deep`;
 
     const fields = locateFields(def);
+    const repeats = formRepeats(def);
+    // Fields and repeats both hold values, so they share one ID namespace.
     const seen = new Map<string, Array<string | number>>();
+    const claim = (id: string, path: Array<string | number>) => {
+      if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [...path, 'id'], message: `Duplicate field id "${id}"` });
+      else seen.set(id, path);
+    };
     for (const { field, path } of fields) {
-      if (seen.has(field.id)) {
-        ctx.addIssue({ code: 'custom', path: [...path, 'id'], message: `Duplicate field id "${field.id}"` });
-      } else {
-        seen.set(field.id, path);
-      }
+      claim(field.id, path);
       if (tooDeep(field.showIf)) ctx.addIssue({ code: 'custom', path: [...path, 'showIf'], message: depthMessage });
     }
-
-    // "address" and "address.city" cannot both be fields: one would overwrite
-    // the other in the values object.
-    const ids = [...seen.keys()];
-    for (const [id, path] of seen) {
-      const parent = ids.find((other) => id.startsWith(`${other}.`));
-      if (parent !== undefined) {
+    for (const { repeat, path, within } of repeats) {
+      claim(repeat.id, path);
+      if (within) {
         ctx.addIssue({
           code: 'custom',
-          path: [...path, 'id'],
-          message: `Field id "${id}" is nested under field "${parent}", which already holds a value`,
+          path,
+          message: `Repeating group "${repeat.id}" is inside repeating group "${within.id}"; repeating groups cannot be nested`,
         });
+      }
+      const max = repeat.maxItems ?? MAX_REPEAT_ITEMS;
+      if (repeat.minItems !== undefined && repeat.minItems > max) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'minItems'],
+          message: `minItems (${repeat.minItems}) is more than maxItems (${max})`,
+        });
+      }
+      if (tooDeep(repeat.showIf)) ctx.addIssue({ code: 'custom', path: [...path, 'showIf'], message: depthMessage });
+    }
+
+    // "address" and "address.city" cannot both hold values in the same scope:
+    // one would overwrite the other. Each repeating group's items are a scope
+    // of their own; everything else is the top-level scope.
+    const scopes = new Map<string | undefined, Array<[string, Array<string | number>]>>();
+    const addToScope = (scope: string | undefined, id: string, path: Array<string | number>) =>
+      scopes.set(scope, [...(scopes.get(scope) ?? []), [id, path]]);
+    for (const { field, path, repeat } of fields) addToScope(repeat?.id, field.id, path);
+    for (const { repeat, path, within } of repeats) addToScope(within?.id, repeat.id, path);
+    for (const entries of scopes.values()) {
+      for (const [id, path] of entries) {
+        const parent = entries.find(([other]) => id.startsWith(`${other}.`))?.[0];
+        if (parent !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...path, 'id'],
+            message: `Field id "${id}" is nested under field "${parent}", which already holds a value`,
+          });
+        }
       }
     }
 
     const sectionIds = new Set<string>();
-    for (const { section, path, sections } of formSections(def)) {
+    for (const { section, path, containers } of formSections(def)) {
       if (sectionIds.has(section.id)) {
         ctx.addIssue({ code: 'custom', path: [...path, 'id'], message: `Duplicate section id "${section.id}"` });
       }
@@ -249,16 +332,29 @@ export const formDefSchema = z
           message: `Section id "${section.id}" is also a field id; section and field ids must differ`,
         });
       }
-      if (sections.length + 1 > MAX_SECTION_DEPTH) {
+      if (containers.length + 1 > MAX_SECTION_DEPTH) {
         ctx.addIssue({ code: 'custom', path, message: `Sections may nest at most ${MAX_SECTION_DEPTH} levels deep` });
       }
       if (tooDeep(section.showIf)) ctx.addIssue({ code: 'custom', path: [...path, 'showIf'], message: depthMessage });
+    }
+    for (const { repeat, path, containers } of repeats) {
+      if (sectionIds.has(repeat.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'id'],
+          message: `Repeating group id "${repeat.id}" is also a section id; section and field ids must differ`,
+        });
+      }
+      if (containers.length + 1 > MAX_SECTION_DEPTH) {
+        ctx.addIssue({ code: 'custom', path, message: `Sections and repeating groups may nest at most ${MAX_SECTION_DEPTH} levels deep` });
+      }
     }
   });
 
 export type ValidationRules = z.infer<typeof validationRulesSchema>;
 export type FieldDef = z.infer<typeof fieldDefSchema>;
 export type SectionDef = z.infer<typeof sectionDefSchema>;
+export type RepeatDef = z.infer<typeof repeatDefSchema>;
 export type FormItem = z.infer<typeof formItemSchema>;
 export type FormDef = z.infer<typeof formDefSchema>;
 
@@ -337,20 +433,22 @@ function valueAt(input: unknown, path: ReadonlyArray<PropertyKey>): unknown {
 type ParseIssue = z.core.$ZodIssue;
 
 /**
- * Zod reports a failed field-or-section union as one "Invalid input" at the
- * entry. Report the issues of the branch the author meant instead (a `kind`
- * key means a section, anything else a field), at their full paths, so a typo
+ * Zod reports a failed field, section or repeat union as one "Invalid input"
+ * at the entry. Report the issues of the branch the author meant instead (see
+ * below), at their full paths, so a typo
  * deep inside a section points at `fields[2].fields[0].type`.
  */
 function expandItemUnionIssues(issues: readonly ParseIssue[], base: PropertyKey[], input: unknown): Array<{ path: PropertyKey[]; message: string }> {
   return issues.flatMap((issue) => {
     const path = [...base, ...issue.path];
     const isItemUnion =
-      issue.code === 'invalid_union' && issue.errors.length === 2 && path.at(-2) === 'fields' && typeof path.at(-1) === 'number';
+      issue.code === 'invalid_union' && issue.errors.length === 3 && path.at(-2) === 'fields' && typeof path.at(-1) === 'number';
     if (!isItemUnion) return [{ path, message: issue.message }];
     const value = valueAt(input, path);
-    const meantSection = typeof value === 'object' && value !== null && Object.hasOwn(value, 'kind');
-    return expandItemUnionIssues(issue.errors[meantSection ? 0 : 1]!, path, input);
+    const kind = typeof value === 'object' && value !== null && Object.hasOwn(value, 'kind') ? (value as { kind: unknown }).kind : undefined;
+    // `kind: "repeat"` means a repeating group, any other `kind` a section, none a field.
+    const branch = kind === 'repeat' ? 1 : kind !== undefined ? 0 : 2;
+    return expandItemUnionIssues(issue.errors[branch]!, path, input);
   });
 }
 

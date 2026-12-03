@@ -1,4 +1,4 @@
-import { defaultCoreMessages, mergeMessages, type CoreMessages, type MessageOverrides } from '@loom-forms/core';
+import { defaultCoreMessages, mergeMessages, type CoreMessages, type MessageOverrides, type RepeatDef } from '@loom-forms/core';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useLoomFormsContext } from './context';
 
@@ -18,6 +18,20 @@ export interface FormMessages extends CoreMessages {
   selectPlaceholder: string;
   /** The placeholder for a field whose type isn't registered. */
   unknownField(type: string, id: string): string;
+  /** The button that adds an item to a repeating group. */
+  addItem(repeat: RepeatDef): string;
+  /** The button that removes an item; `item` is its heading, e.g. "Child 2". */
+  removeItem(item: string, repeat: RepeatDef): string;
+  /** The button that moves an item one place up. */
+  moveItemUp(item: string, repeat: RepeatDef): string;
+  /** The button that moves an item one place down. */
+  moveItemDown(item: string, repeat: RepeatDef): string;
+  /** Announced after an item is added; `item` is its heading. */
+  itemAdded(item: string, repeat: RepeatDef): string;
+  /** Announced after an item is removed; `item` is the heading it had. */
+  itemRemoved(item: string, repeat: RepeatDef): string;
+  /** Announced after an item is moved: its heading before (`from`) and after (`to`). */
+  itemMoved(from: string, to: string, repeat: RepeatDef): string;
 }
 
 /** The English catalog `<Form>` uses when no messages are given. */
@@ -28,6 +42,13 @@ export const defaultFormMessages: FormMessages = {
   emptyValue: '—',
   selectPlaceholder: 'Select…',
   unknownField: (type, id) => `Unknown field type “${type}” for field “${id}”`,
+  addItem: (repeat) => `Add ${repeat.itemLabel ?? 'item'}`,
+  removeItem: (item) => `Remove ${item}`,
+  moveItemUp: (item) => `Move ${item} up`,
+  moveItemDown: (item) => `Move ${item} down`,
+  itemAdded: (item) => `${item} added`,
+  itemRemoved: (item) => `${item} removed`,
+  itemMoved: (from, to) => `${from} is now ${to}`,
 };
 
 /** The catalog in effect inside a `<Form>`, after its own `messages` prop. */

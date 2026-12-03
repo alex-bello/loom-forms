@@ -1,4 +1,4 @@
-import type { FieldDef } from './schema';
+import type { FieldDef, RepeatDef } from './schema';
 
 /**
  * Error messages for the generic validation rules. Part of `CoreMessages`;
@@ -27,6 +27,14 @@ export interface CoreMessages extends ValidationMessages {
   yes: string;
   /** How an unchecked checkbox reads in text output. */
   no: string;
+  /** A repeating group with fewer items than its `minItems`. */
+  minItems(min: number, repeat: RepeatDef): string;
+  /** A repeating group with more items than its `maxItems`. */
+  maxItems(max: number, repeat: RepeatDef): string;
+  /** The heading of one item of a repeating group; `position` counts from 1. */
+  itemHeading(repeat: RepeatDef, position: number): string;
+  /** After the items read-only outputs show, when a group holds more than `MAX_REPEAT_ITEMS`. */
+  moreItems(count: number, repeat: RepeatDef): string;
 }
 
 export const defaultValidationMessages: ValidationMessages = {
@@ -45,6 +53,10 @@ export const defaultCoreMessages: CoreMessages = {
   invalidOption: () => 'Choose one of the listed options',
   yes: 'Yes',
   no: 'No',
+  minItems: (n) => `Add at least ${n} item${n === 1 ? '' : 's'}`,
+  maxItems: (n) => `Add at most ${n} item${n === 1 ? '' : 's'}`,
+  itemHeading: (repeat, position) => `${repeat.itemLabel ?? 'Item'} ${position}`,
+  moreItems: (n) => `…and ${n} more item${n === 1 ? '' : 's'}`,
 };
 
 /**

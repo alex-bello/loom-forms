@@ -1,4 +1,4 @@
-import type { FormDef } from '@loom-forms/core';
+import { MAX_REPEAT_ITEMS, type FormDef } from '@loom-forms/core';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -121,6 +121,38 @@ describe('the pseudo-locale', () => {
   it('leaves no built-in text untranslated in the read-only view', () => {
     const { container } = render(<Form mode="display" definition={sample} values={{ news: false, age: 40 }} messages={pseudo(defaultFormMessages)} />);
     expect(screen.getByText('⟦No⟧')).toBeInTheDocument();
+    expect(untranslated(container)).toEqual([]);
+  });
+
+  const family: FormDef = {
+    id: 'family',
+    version: 1,
+    fields: [
+      { kind: 'repeat', id: 'kids', title: '§Kids', itemLabel: '§Kid', minItems: 2, fields: [{ id: 'kidName', type: 'text', label: '§Name', required: true }] },
+      { kind: 'repeat', id: 'pets', title: '§Pets', fields: [{ id: 'petName', type: 'text', label: '§Name' }] },
+    ],
+  };
+
+  it('leaves no built-in text untranslated in repeating groups: buttons, headings, errors and announcements', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Form definition={family} initialValues={{ kids: [{}] }} messages={pseudo(defaultFormMessages)} />);
+    const status = () => screen.getByRole('status').textContent!.trim();
+    await user.click(screen.getByRole('button', { name: '⟦Submit⟧' }));
+    expect(screen.getByText('⟦Add at least 2 items⟧')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '⟦Add §Kid⟧' }));
+    expect(status()).toBe('⟦⟦§Kid 2⟧ added⟧');
+    for (let n = 0; n < 3; n += 1) await user.click(screen.getByRole('button', { name: '⟦Add item⟧' }));
+    await user.click(screen.getByRole('button', { name: '⟦Move ⟦Item 1⟧ down⟧' }));
+    expect(status()).toMatch(/^⟦.*⟧$/);
+    await user.click(screen.getByRole('button', { name: '⟦Remove ⟦Item 3⟧⟧' }));
+    expect(status()).toBe('⟦⟦Item 3⟧ removed⟧');
+    expect(untranslated(container)).toEqual([]);
+  });
+
+  it('leaves no built-in text untranslated in a read-only repeating group, including the line past the cap', () => {
+    const kids = Array.from({ length: MAX_REPEAT_ITEMS + 2 }, (_item, index) => ({ kidName: `§${index}` }));
+    const { container } = render(<Form mode="display" definition={family} values={{ kids, pets: [] }} messages={pseudo(defaultFormMessages)} />);
+    expect(screen.getByText('⟦…and 2 more items⟧')).toBeInTheDocument();
     expect(untranslated(container)).toEqual([]);
   });
 

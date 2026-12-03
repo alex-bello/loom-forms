@@ -1,4 +1,4 @@
-import type { FieldDef, FieldRegistry, FieldTypeCore, FormDef, SectionDef } from '@loom-forms/core';
+import type { FieldDef, FieldRegistry, FieldTypeCore, FormDef, RepeatDef, SectionDef } from '@loom-forms/core';
 import type { ComponentType, FormEvent, ReactNode } from 'react';
 
 /**
@@ -18,7 +18,10 @@ export interface FieldEditProps<V = unknown> {
   onBlur(): void;
   /** DOM id for the focusable control; the label's `htmlFor` points here. */
   id: string;
-  /** The field ID, suitable for the `name` attribute. */
+  /**
+   * The value path, for the `name` attribute: the field ID, or e.g.
+   * `children[0].name` for a field inside a repeating group.
+   */
   name: string;
   /** Space-separated ids of the description and error elements, if shown. */
   describedBy: string | undefined;
@@ -73,6 +76,8 @@ export interface FieldWrapperProps {
   error: string | undefined;
   /** The control's DOM id (for `<label htmlFor>`). */
   controlId: string;
+  /** As `FieldEditProps.name`: the value path, for wrappers that name the control themselves. */
+  name: string;
   /** Put this id on the description element, if one is rendered. */
   descriptionId: string;
   /** Put this id on the error element, if one is rendered. */
@@ -126,6 +131,112 @@ export interface DisplaySectionProps {
   children: ReactNode;
 }
 
+/**
+ * Edit mode: a repeating group, with its items, its own error and the Add
+ * button. The default is a `<fieldset>` whose `<legend>` is the title.
+ */
+export interface RepeatProps {
+  repeat: RepeatDef;
+  title: string | undefined;
+  description: string | undefined;
+  /** The group's own error (too few or too many items), once it is shown. */
+  error: string | undefined;
+  invalid: boolean;
+  /**
+   * Element IDs: put `description` and `error` on those elements and in the
+   * group's `aria-describedby`, and `add` on the Add button, which receives
+   * focus when the last item is removed.
+   */
+  ids: { description: string; error: string; add: string };
+  /** How many items the group holds. */
+  count: number;
+  /** False at `maxItems` or while the form or group is disabled. */
+  canAdd: boolean;
+  onAdd(): void;
+  /** The Add button's text (`messages.addItem`). */
+  addLabel: string;
+  /** Nesting level: 1 for a top-level group. Its items are one deeper. */
+  depth: number;
+  disabled: boolean;
+  /** One `RepeatItem` per item. */
+  children: ReactNode;
+}
+
+/** Edit mode: one item of a repeating group, with its heading and its Remove and Move buttons. */
+export interface RepeatItemProps {
+  repeat: RepeatDef;
+  /** The item's position, counting from 0. */
+  index: number;
+  /** How many items the group holds. */
+  count: number;
+  /** The item's heading (`messages.itemHeading`), e.g. "Child 2". */
+  heading: string;
+  /**
+   * Element IDs the form moves focus to after an action: put `heading` on the
+   * heading (with `tabIndex={-1}`) and the others on their buttons. Name the
+   * item's group by the heading (`aria-labelledby`).
+   */
+  ids: { heading: string; remove: string; moveUp: string; moveDown: string };
+  /** The buttons' text, which names the item, e.g. "Remove Child 2". */
+  labels: { remove: string; moveUp: string; moveDown: string };
+  /** False at `minItems` or while the form is disabled. */
+  canRemove: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onRemove(): void;
+  onMoveUp(): void;
+  onMoveDown(): void;
+  /** The group's `columns`, 1–4 (default 1), for the item's fields. */
+  columns: number;
+  /** Nesting level: one more than its group's. */
+  depth: number;
+  /**
+   * The level of the item's heading, 3–6: one below the closest heading above
+   * it. In edit mode titles are `<legend>`s, not headings, so this is 3 (under
+   * the form's `h2` title).
+   */
+  headingLevel: number;
+  disabled: boolean;
+  /** The item's visible fields and sections. */
+  children: ReactNode;
+}
+
+/** Display mode: a repeating group in the read-only view. */
+export interface DisplayRepeatProps {
+  repeat: RepeatDef;
+  title: string | undefined;
+  description: string | undefined;
+  /** Nesting level: 1 for a top-level group. Its items are one deeper. */
+  depth: number;
+  /** How many items the values hold. */
+  count: number;
+  /**
+   * Set when the group holds more than `MAX_REPEAT_ITEMS` items: those are not
+   * shown, and this text (`messages.moreItems`) says how many.
+   */
+  more: string | undefined;
+  /** `DisplayRepeatItem`s, or the `emptyText` when there are no items. */
+  children: ReactNode;
+}
+
+/** Display mode: one item of a repeating group in the read-only view. */
+export interface DisplayRepeatItemProps {
+  repeat: RepeatDef;
+  /** The item's position, counting from 0. */
+  index: number;
+  /** The item's heading (`messages.itemHeading`), e.g. "Child 2". */
+  heading: string;
+  /** Nesting level: one more than its group's. */
+  depth: number;
+  /**
+   * The level of the item's heading, 3–6: one below the group's title heading,
+   * or the level that title would have when the group has none.
+   */
+  headingLevel: number;
+  /** `DisplayList`s and `DisplaySection`s. */
+  children: ReactNode;
+}
+
 /** Display mode: wraps each run of consecutive `DisplayField`s (a `<dl>` by default). */
 export interface DisplayListProps {
   children: ReactNode;
@@ -176,4 +287,12 @@ export interface FormComponents {
   DisplayField: ComponentType<DisplayFieldProps>;
   /** Display mode: a section with its heading. */
   DisplaySection: ComponentType<DisplaySectionProps>;
+  /** Edit mode: a repeating group with its Add button. */
+  Repeat: ComponentType<RepeatProps>;
+  /** Edit mode: one item of a repeating group, with Remove and Move buttons. */
+  RepeatItem: ComponentType<RepeatItemProps>;
+  /** Display mode: a repeating group with its heading. */
+  DisplayRepeat: ComponentType<DisplayRepeatProps>;
+  /** Display mode: one item of a repeating group with its heading. */
+  DisplayRepeatItem: ComponentType<DisplayRepeatItemProps>;
 }

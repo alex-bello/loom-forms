@@ -1,4 +1,7 @@
 import {
+  createRepeatItem,
+  formRepeats,
+  repeatItems,
   resolveInitialValues,
   setPath,
   validateForm,
@@ -6,20 +9,26 @@ import {
   type FormDef,
   type FormValues,
   type CoreMessages,
+  type RepeatDef,
 } from '@loom-forms/core';
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { ReactFieldRegistry } from './types';
 
+/** Stable identities for the items of each repeating group, by group ID, in item order. */
+type ItemKeys = Readonly<Record<string, readonly string[]>>;
+
 interface State {
   values: FormValues;
-  /** Fields the user has left at least once; their errors become visible. */
+  /** Value paths the user has left at least once; their errors become visible. */
   touched: Readonly<Record<string, true>>;
+  itemKeys: ItemKeys;
   submitCount: number;
   isSubmitting: boolean;
 }
 
 type Action =
   | { type: 'setValues'; values: FormValues }
+  | { type: 'setItems'; values: FormValues; itemKeys: ItemKeys; touched: Readonly<Record<string, true>> }
   | { type: 'blur'; id: string }
   | { type: 'submitAttempt' }
   | { type: 'submitting'; isSubmitting: boolean };
@@ -28,6 +37,8 @@ function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'setValues':
       return { ...state, values: action.values };
+    case 'setItems':
+      return { ...state, values: action.values, itemKeys: action.itemKeys, touched: action.touched };
     case 'blur':
       return state.touched[action.id] ? state : { ...state, touched: { ...state.touched, [action.id]: true } };
     case 'submitAttempt':
@@ -39,21 +50,57 @@ function reducer(state: State, action: Action): State {
 
 export interface FormState {
   values: FormValues;
-  /** Every current error, whether or not it is shown yet. */
+  /** Every current error by value path, whether or not it is shown yet. */
   errors: FieldErrors;
   isSubmitting: boolean;
-  /** The error to display: shown once the field is touched or a submit was attempted. */
-  visibleError(id: string): string | undefined;
-  setValue(id: string, value: unknown): void;
-  blur(id: string): void;
+  /** The error to display at a value path: shown once it is touched or a submit was attempted. */
+  visibleError(path: string): string | undefined;
+  setValue(path: string, value: unknown): void;
+  blur(path: string): void;
+  /** Stable keys for a repeating group's items, in item order; they follow items when others are removed or moved. */
+  itemKeys(repeatId: string): readonly string[];
+  /** Appends a new item (with its fields' defaults) and returns its key. */
+  addItem(repeat: RepeatDef): string;
+  removeItem(repeat: RepeatDef, index: number): void;
+  /** Moves the item at `from` to `to`; the items in between shift by one. */
+  moveItem(repeat: RepeatDef, from: number, to: number): void;
   /** Marks a submit attempt and returns the latest values and errors. */
   attemptSubmit(): { values: FormValues; errors: FieldErrors };
   setSubmitting(isSubmitting: boolean): void;
 }
 
+/** Splits `children[2].name` into the group, the index and the rest (`.name`, or `''` for the item itself). */
+const ITEM_PATH = /^([^[\]]+)\[(\d+)\](.*)$/;
+
+/**
+ * Touched paths after a group's items were reordered: `order[newIndex]` is the
+ * item's old index, or `undefined` for a new item. Paths of removed items are dropped.
+ */
+function remapTouched(touched: Readonly<Record<string, true>>, repeatId: string, order: ReadonlyArray<number | undefined>) {
+  const newIndexOf = new Map<number, number>();
+  order.forEach((oldIndex, newIndex) => {
+    if (oldIndex !== undefined) newIndexOf.set(oldIndex, newIndex);
+  });
+  const out: Record<string, true> = {};
+  for (const path of Object.keys(touched)) {
+    const match = ITEM_PATH.exec(path);
+    if (!match || match[1] !== repeatId) {
+      out[path] = true;
+      continue;
+    }
+    const newIndex = newIndexOf.get(Number(match[2]));
+    if (newIndex !== undefined) out[`${repeatId}[${newIndex}]${match[3]}`] = true;
+  }
+  // The group itself counts as touched once its items have been changed.
+  out[repeatId] = true;
+  return out;
+}
+
 /**
  * Form state with no dependencies. Errors are derived from values on every
- * render instead of stored, so they can never go stale.
+ * render instead of stored, so they can never go stale. Items of repeating
+ * groups carry stable keys beside the values (never in them), so DOM IDs,
+ * touched state and focus follow an item when another is removed or moved.
  */
 export function useFormState(
   definition: FormDef,
@@ -62,20 +109,25 @@ export function useFormState(
   onChange: ((values: FormValues) => void) | undefined,
   messages?: CoreMessages,
 ): FormState {
-  const [state, dispatch] = useReducer(reducer, undefined, (): State => ({
-    values: resolveInitialValues(definition, registry, initialValues),
-    touched: {},
-    submitCount: 0,
-    isSubmitting: false,
-  }));
+  const nextKey = useRef(0);
+  const newKey = () => `i${(nextKey.current += 1)}`;
+  const [state, dispatch] = useReducer(reducer, undefined, (): State => {
+    const values = resolveInitialValues(definition, registry, initialValues);
+    const itemKeys: Record<string, string[]> = {};
+    for (const { repeat } of formRepeats(definition)) itemKeys[repeat.id] = repeatItems(values, repeat).map(() => newKey());
+    return { values, touched: {}, itemKeys, submitCount: 0, isSubmitting: false };
+  });
 
-  // Event handlers read and write this ref so several changes in one tick each
-  // see the previous one, and so onChange runs in the handler (once, with the
-  // new values) rather than in an effect.
+  // Event handlers read and write these refs so several changes in one tick
+  // each see the previous one, and so onChange runs in the handler (once, with
+  // the new values) rather than in an effect.
   const valuesRef = useRef(state.values);
+  const keysRef = useRef(state.itemKeys);
+  const touchedRef = useRef(state.touched);
   const onChangeRef = useRef(onChange);
   useLayoutEffect(() => {
     onChangeRef.current = onChange;
+    touchedRef.current = state.touched;
   });
 
   const errors = useMemo(
@@ -83,14 +135,73 @@ export function useFormState(
     [definition, state.values, registry, messages],
   );
 
-  const setValue = useCallback((id: string, value: unknown) => {
-    const next = setPath(valuesRef.current, id, value);
+  const setValue = useCallback((path: string, value: unknown) => {
+    const next = setPath(valuesRef.current, path, value);
     valuesRef.current = next;
     dispatch({ type: 'setValues', values: next });
     onChangeRef.current?.(next);
   }, []);
 
-  const blur = useCallback((id: string) => dispatch({ type: 'blur', id }), []);
+  /** Replaces a group's items and keys; `order[newIndex]` is each item's old index (`undefined` if new). */
+  const setItems = useCallback(
+    (repeat: RepeatDef, items: unknown[], keys: string[], order: ReadonlyArray<number | undefined>) => {
+      const values = setPath(valuesRef.current, repeat.id, items);
+      const itemKeys = { ...keysRef.current, [repeat.id]: keys };
+      const touched = remapTouched(touchedRef.current, repeat.id, order);
+      valuesRef.current = values;
+      keysRef.current = itemKeys;
+      touchedRef.current = touched;
+      dispatch({ type: 'setItems', values, itemKeys, touched });
+      onChangeRef.current?.(values);
+    },
+    [],
+  );
+
+  /** The group's current items and keys, with keys made up for items that have none (never expected). */
+  const current = (repeat: RepeatDef) => {
+    const items = [...repeatItems(valuesRef.current, repeat)];
+    const known = keysRef.current[repeat.id] ?? [];
+    const keys = items.map((_item, index) => known[index] ?? newKey());
+    return { items, keys, order: items.map((_item, index) => index as number | undefined) };
+  };
+
+  const addItem = useCallback(
+    (repeat: RepeatDef) => {
+      const { items, keys, order } = current(repeat);
+      const key = newKey();
+      setItems(repeat, [...items, createRepeatItem(repeat, registry)], [...keys, key], [...order, undefined]);
+      return key;
+    },
+    [registry, setItems],
+  );
+
+  const removeItem = useCallback(
+    (repeat: RepeatDef, index: number) => {
+      const { items, keys, order } = current(repeat);
+      const keep = (_item: unknown, at: number) => at !== index;
+      setItems(repeat, items.filter(keep), keys.filter(keep), order.filter(keep));
+    },
+    [setItems],
+  );
+
+  const moveItem = useCallback(
+    (repeat: RepeatDef, from: number, to: number) => {
+      const { items, keys, order } = current(repeat);
+      if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return;
+      const move = <T,>(list: T[]) => {
+        const out = [...list];
+        const [moved] = out.splice(from, 1);
+        out.splice(to, 0, moved!);
+        return out;
+      };
+      setItems(repeat, move(items), move(keys), move(order));
+    },
+    [setItems],
+  );
+
+  const itemKeys = useCallback((repeatId: string) => state.itemKeys[repeatId] ?? [], [state.itemKeys]);
+
+  const blur = useCallback((path: string) => dispatch({ type: 'blur', id: path }), []);
 
   const attemptSubmit = useCallback(() => {
     dispatch({ type: 'submitAttempt' });
@@ -102,7 +213,7 @@ export function useFormState(
 
   const { touched, submitCount } = state;
   const visibleError = useCallback(
-    (id: string) => (touched[id] || submitCount > 0 ? errors[id] : undefined),
+    (path: string) => (touched[path] || submitCount > 0 ? errors[path] : undefined),
     [touched, submitCount, errors],
   );
 
@@ -113,6 +224,10 @@ export function useFormState(
     visibleError,
     setValue,
     blur,
+    itemKeys,
+    addItem,
+    removeItem,
+    moveItem,
     attemptSubmit,
     setSubmitting,
   };

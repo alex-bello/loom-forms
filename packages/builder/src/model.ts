@@ -1,6 +1,8 @@
 import {
   FIELD_ID_PATTERN,
   FORBIDDEN_PATH_SEGMENTS,
+  isContainer,
+  isRepeat,
   isSection,
   MAX_SECTION_DEPTH,
   type AnyFieldTypeCore,
@@ -114,8 +116,10 @@ export interface ItemLocation {
   /** The enclosing section's ID, or `null` at the root. */
   parent: ParentId;
   index: number;
-  /** Number of enclosing sections. */
+  /** Number of enclosing sections and repeating groups. */
   depth: number;
+  /** The enclosing repeating group's ID, for items inside one. */
+  repeat: string | undefined;
 }
 
 /** Field and section properties that `updateItem` may change (not `id`, `kind` or `fields`). */
@@ -125,16 +129,22 @@ export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description'>>;
 
 const clone = <T>(value: T): T => structuredClone(value);
 
-function visit(items: readonly FormItem[], parent: ParentId, depth: number, fn: (location: ItemLocation) => boolean | void): boolean {
+function visit(
+  items: readonly FormItem[],
+  parent: ParentId,
+  depth: number,
+  fn: (location: ItemLocation) => boolean | void,
+  repeat?: string,
+): boolean {
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index]!;
-    if (fn({ item, parent, index, depth }) === true) return true;
-    if (isSection(item) && visit(item.fields, item.id, depth + 1, fn)) return true;
+    if (fn({ item, parent, index, depth, repeat }) === true) return true;
+    if (isContainer(item) && visit(item.fields, item.id, depth + 1, fn, isRepeat(item) ? item.id : repeat)) return true;
   }
   return false;
 }
 
-/** Every item with its location, depth-first in definition order. */
+/** Every item with its location, depth-first in definition order, including items inside repeating groups. */
 export function listItems(def: Pick<FormDef, 'fields'>): ItemLocation[] {
   const out: ItemLocation[] = [];
   visit(def.fields, null, 0, (location) => void out.push(location));
@@ -156,17 +166,23 @@ export function itemIds(def: Pick<FormDef, 'fields'>): Set<string> {
   return new Set(listItems(def).map(({ item }) => item.id));
 }
 
-/** How many section levels an item occupies: 0 for a field, 1 + its deepest child for a section. */
+/** How many nesting levels an item occupies: 0 for a field, 1 + its deepest child for a section or repeating group. */
 export function sectionHeight(item: FormItem): number {
-  return isSection(item) ? 1 + Math.max(0, ...item.fields.map(sectionHeight)) : 0;
+  return isContainer(item) ? 1 + Math.max(0, ...item.fields.map(sectionHeight)) : 0;
 }
 
-function childrenOf(def: FormDef, parent: ParentId): FormItem[] {
+/**
+ * The list of items in `parent`. As a `target` for inserting or moving, the
+ * parent must be a section: repeating groups are kept but not edited by this
+ * version of the builder.
+ */
+function childrenOf(def: FormDef, parent: ParentId, target = false): FormItem[] {
   if (parent === null) return def.fields;
   const location = findItem(def, parent);
   if (!location) throw new BuilderError({ kind: 'no-section', id: parent });
-  if (!isSection(location.item)) throw new BuilderError({ kind: 'not-a-section', id: parent });
-  return location.item.fields;
+  const { item } = location;
+  if (!isContainer(item) || (target && !isSection(item))) throw new BuilderError({ kind: 'not-a-section', id: parent });
+  return item.fields;
 }
 
 function parentDepth(def: FormDef, parent: ParentId): number {
@@ -214,12 +230,12 @@ export function uniqueId(def: Pick<FormDef, 'fields'>, base: string, taken: Read
 /** Inserts `item` (with everything inside it) into `parent` at `index` (clamped to the list). */
 export function insertItem(def: FormDef, item: FormItem, parent: ParentId, index: number): FormDef {
   const next = clone(def);
-  const siblings = childrenOf(next, parent);
+  const siblings = childrenOf(next, parent, true);
   if (parentDepth(next, parent) + sectionHeight(item) > MAX_SECTION_DEPTH) {
     throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
   }
   const taken = itemIds(next);
-  for (const { item: inner } of [{ item }, ...listItems(isSection(item) ? item : { fields: [] })]) {
+  for (const { item: inner } of [{ item }, ...listItems(isContainer(item) ? item : { fields: [] })]) {
     if (clashes(inner.id, taken)) throw new BuilderError({ kind: 'duplicate-id', id: inner.id });
     taken.add(inner.id);
   }
@@ -236,9 +252,9 @@ export function moveItem(def: FormDef, id: string, parent: ParentId, index: numb
   const location = requireItem(next, id);
   if (parent !== null) {
     if (parent === id) throw new BuilderError({ kind: 'into-itself' });
-    if (isSection(location.item) && findItem(location.item, parent)) throw new BuilderError({ kind: 'into-descendant' });
+    if (isContainer(location.item) && findItem(location.item, parent)) throw new BuilderError({ kind: 'into-descendant' });
   }
-  const target = childrenOf(next, parent);
+  const target = childrenOf(next, parent, true);
   const depthAfterRemoval = parentDepth(next, parent);
   if (depthAfterRemoval + sectionHeight(location.item) > MAX_SECTION_DEPTH) {
     throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
@@ -269,17 +285,17 @@ export function duplicateItem(def: FormDef, id: string): { definition: FormDef; 
   const copy = (item: FormItem): FormItem => {
     const id = fresh(item.id);
     if (!isSection(item)) renames.set(item.id, id);
-    return isSection(item) ? { ...clone(item), id, fields: item.fields.map(copy) } : { ...clone(item), id };
+    return isContainer(item) ? { ...clone(item), id, fields: item.fields.map(copy) } : { ...clone(item), id };
   };
   // Conditions inside a duplicated section that refer to its own fields follow the copies.
   const remap = (item: FormItem): FormItem => {
     let showIf = item.showIf;
     if (showIf) for (const [from, to] of renames) showIf = renameInCondition(showIf, from, to);
     const out = { ...item, ...(showIf ? { showIf } : {}) } as FormItem;
-    return isSection(out) ? { ...out, fields: out.fields.map(remap) } : out;
+    return isContainer(out) ? { ...out, fields: out.fields.map(remap) } : out;
   };
   const duplicate = copy(location.item);
-  const remapped = isSection(duplicate) ? remap(duplicate) : duplicate;
+  const remapped = isContainer(duplicate) ? remap(duplicate) : duplicate;
   return { definition: insertItem(def, remapped, location.parent, location.index + 1), id: remapped.id };
 }
 

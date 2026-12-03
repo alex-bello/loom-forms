@@ -26,6 +26,7 @@ const definition: FormDef = {
     { id: 'name', type: 'text', label: 'Name', required: true },
     { kind: 'section', id: 'contact', title: 'Contact', columns: 2, fields: [{ id: 'email', type: 'text', label: 'Email' }] },
     { kind: 'section', id: 'extra', title: 'Extra', fields: [] },
+    { kind: 'repeat', id: 'kids', title: 'Children', itemLabel: 'Child', minItems: 1, fields: [{ id: 'kidName', type: 'text', label: 'Name of child' }] },
     { id: 'plan', type: 'select', label: 'Plan', props: { options: [{ value: 'a', label: 'A' }] } },
     { id: 'look', type: 'card', label: 'Look' },
     { id: 'sig', type: 'signature', label: 'Signature' },
@@ -79,6 +80,7 @@ describe('accessibility of the builder (axe)', () => {
     ['a custom type with generated settings', 'look'],
     ['a field of an unknown type', 'sig'],
     ['a field with problems', 'broken'],
+    ['a repeating group', 'kids'],
   ])('has no violations with %s selected', async (_name, id) => {
     const { view, select } = setup();
     await select(id);

@@ -27,6 +27,8 @@ import {
   type FieldEditProps,
   type FieldWrapperProps,
   type FormComponents,
+  type RepeatItemProps,
+  type RepeatProps,
   type SectionProps,
   type SubmitButtonProps,
 } from '@loom-forms/react';
@@ -38,6 +40,7 @@ const NON_NATIVE_LABEL_TYPES = new Set(['select', 'rating', 'address']);
 
 function BaseUiFieldWrapper({
   field,
+  name,
   label,
   description,
   error,
@@ -83,7 +86,7 @@ function BaseUiFieldWrapper({
 
   return (
     <Field.Root
-      name={field.id}
+      name={name}
       invalid={invalid}
       disabled={disabled}
       className="bui-field"
@@ -269,8 +272,69 @@ function BaseUiSection({ section, title, description, columns, children }: Secti
   );
 }
 
+/**
+ * A repeating group as a section card. The form decides focus and
+ * announcements; the adapter only has to put each ID it is given on the
+ * matching element.
+ */
+function BaseUiRepeat({ repeat, title, description, error, invalid, ids, count, canAdd, onAdd, addLabel, children }: RepeatProps) {
+  const describedBy = [description ? ids.description : undefined, error ? ids.error : undefined].filter(Boolean).join(' ');
+  return (
+    <Fieldset.Root
+      className={title ? 'bui-section bui-repeat' : 'bui-section bui-section-plain bui-repeat'}
+      data-repeat={repeat.id}
+      data-invalid={invalid || undefined}
+      aria-describedby={describedBy || undefined}
+    >
+      {title && <Fieldset.Legend className="bui-section-title">{title}</Fieldset.Legend>}
+      {description && (
+        <p id={ids.description} className="bui-section-description">
+          {description}
+        </p>
+      )}
+      {count > 0 && <div className="bui-repeat-items">{children}</div>}
+      {error && (
+        <p id={ids.error} className="bui-error">
+          {error}
+        </p>
+      )}
+      <Button type="button" id={ids.add} className="bui-button bui-button-outline" onClick={onAdd} disabled={!canAdd}>
+        {addLabel}
+      </Button>
+    </Fieldset.Root>
+  );
+}
+
+function BaseUiRepeatItem(p: RepeatItemProps) {
+  const Heading = `h${Math.max(3, Math.min(p.headingLevel, 6))}` as 'h3' | 'h4' | 'h5' | 'h6';
+  const action = (id: string, label: string, onClick: () => void, enabled: boolean) => (
+    <Button type="button" id={id} className="bui-button bui-button-ghost" onClick={onClick} disabled={!enabled}>
+      {label}
+    </Button>
+  );
+  return (
+    <div className="bui-repeat-item" role="group" aria-labelledby={p.ids.heading} data-index={p.index}>
+      <div className="bui-repeat-item-header">
+        <Heading id={p.ids.heading} className="bui-repeat-item-title" tabIndex={-1}>
+          {p.heading}
+        </Heading>
+        <div className="bui-repeat-item-actions">
+          {action(p.ids.moveUp, p.labels.moveUp, p.onMoveUp, p.canMoveUp)}
+          {action(p.ids.moveDown, p.labels.moveDown, p.onMoveDown, p.canMoveDown)}
+          {action(p.ids.remove, p.labels.remove, p.onRemove, p.canRemove)}
+        </div>
+      </div>
+      <div className="bui-section-body" style={{ '--bui-columns': p.columns } as CSSProperties}>
+        {p.children}
+      </div>
+    </div>
+  );
+}
+
 export const baseUiComponents: Partial<FormComponents> = {
   FieldWrapper: BaseUiFieldWrapper,
   SubmitButton: BaseUiSubmitButton,
   Section: BaseUiSection,
+  Repeat: BaseUiRepeat,
+  RepeatItem: BaseUiRepeatItem,
 };

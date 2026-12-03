@@ -14,9 +14,9 @@ Components you supply (field `Edit` and `Display` components, layout components,
 
 | Package | States checked |
 | --- | --- |
-| react | Edit form pristine; with every error showing after a failed submit; with a field shown by a condition; disabled; with an unregistered type. Read-only view with answers, empty fields and sections. Every built-in type and sections with columns are included. |
-| builder | Form selected (with reported problems); empty form; a field, a section, an empty section, a dropdown with its options editor, a custom type with generated settings, an unknown type and a field with problems each selected; a refused rename; the JSON tab and a failed import; invalid JSON in a JSON box; mid keyboard drag, with the status line and drop areas showing. |
-| playground | The sample form, including the custom address and rating types, with the unstyled defaults and with the Base UI adapter: pristine, with errors, and read-only. |
+| react | Edit form pristine; with every error showing after a failed submit; with a field shown by a condition; disabled; with an unregistered type. Read-only view with answers, empty fields and sections. Every built-in type and sections with columns are included. Repeating groups pristine, with errors inside items and with the group's own error, and read-only. |
+| builder | Form selected (with reported problems); empty form; a field, a section, an empty section, a dropdown with its options editor, a custom type with generated settings, an unknown type, a field with problems and a repeating group each selected; a refused rename; the JSON tab and a failed import; invalid JSON in a JSON box; mid keyboard drag, with the status line and drop areas showing. |
+| playground | The sample form, including the custom address and rating types and its repeating group, with the unstyled defaults and with the Base UI adapter: pristine, with errors, and read-only; the repeating group again after adding, moving and removing items. |
 
 **Rules switched off in jsdom,** because a single component can't satisfy them or jsdom can't evaluate them:
 
@@ -25,12 +25,14 @@ Components you supply (field `Edit` and `Display` components, layout components,
 
 **Also tested:**
 - **Label in Name (WCAG 2.5.3):** every builder control with visible text has that text in its accessible name. axe checks this only in browsers, so the builder tests check it directly.
-- **Keyboard behaviour:** the dropdown's "Move to…", the Preview and JSON tabs, keyboard drag and drop, focus after each action, and focus on the first invalid field after a failed submit.
+- **Heading order:** item headings in repeating groups never skip a level, including inside the builder's preview.
+- **Keyboard behaviour:** adding, moving and removing items of a repeating group, with focus and announcements after each; the dropdown's "Move to…", the Preview and JSON tabs, keyboard drag and drop, focus after each action, and focus on the first invalid field after a failed submit.
 
 **In a real browser** (the axe run, recorded for Stage 9b):
 - axe 4.14.1 in Chrome against the playground: both renderers (unstyled defaults and Base UI), in light and dark.
 - States: the edit form pristine and with errors, the read-only view, and the builder with the form, a field, a section, a dropdown, the rating type and the address type selected, plus its JSON tab.
 - 40 runs, no violations.
+- Repeating groups (Item 9a), axe 4.14.1 in Chrome: both renderers, light and dark, in edit mode pristine and with errors inside items, in the read-only view, and the builder with the group selected. 12 runs, no violations.
 
 **By hand:** the keyboard walkthrough below, and contrast ratios worked out for every colour token (see [Colours](#colours)).
 
@@ -39,6 +41,7 @@ Components you supply (field `Edit` and `Display` components, layout components,
 | Where | Keys |
 | --- | --- |
 | Form | Tab and Shift+Tab move through the fields in reading order. Checkboxes toggle with Space. Enter submits. A failed submit moves focus to the first invalid field, whose error is linked with `aria-describedby`. |
+| Repeating group | Tab reaches each item's heading buttons (Move up, Move down, Remove) before its fields, and Add after the last item. Enter or Space presses them. See [Repeating groups](#repeating-groups) for where focus goes. |
 | Builder palette | Tab to an entry, Enter or Space to add it after the selection. |
 | Builder outline | Tab to an item's name, Enter or Space to select it. Alt+↑ and Alt+↓ move the selected item. Its toolbar holds move up and down, "Move to…" (choose a section, then press Move), Duplicate and Delete. Focus stays on the item after each action. |
 | Drag with the keyboard | Tab to an item's handle (⠿). Space or Enter picks it up, ↑ and ↓ step through every place it can go, Space or Enter drops it, Escape cancels. Each step is announced. |
@@ -47,7 +50,24 @@ Components you supply (field `Edit` and `Display` components, layout components,
 
 **Recorded walkthrough** (Chrome, real key presses):
 - **Form:** Tab order matches the layout, through every built-in type, the address parts and the rating stars, then leaves the form; there are no traps. Every control showed a visible focus indicator. Enter on submit moved focus to "Full name", which is marked invalid, required, and described by its error.
+- **Repeating group** (unstyled defaults, then Base UI): Tab from "Additional guests" reached "Add Child"; Enter added Child 1, announced "Child 1 added" and put focus in its name. Ticking "Has allergies" showed "Allergy details" for that child only. A second Add focused Child 2's name. Shift+Tab reached "Move Child 2 up" (Move down, disabled, was skipped); Enter announced "Child 2 is now Child 1" and focused the moved item's heading, because its Move up was now disabled. "Move Child 1 down" moved it back, with Byron's allergy answer still in his item. "Remove Child 2" announced "Child 2 removed" and focused the "Child 1" heading. Submitting with an empty second child focused its name, invalid and described by "This field is required"; moving that child up took both errors with it.
 - **Builder:** Tab order is palette, form row, then each row's handle and name, with the selected row's toolbar after it; disabled buttons are skipped. Alt+↓ moved Email and announced "Moved Email to position 2 in section Contact details.", keeping focus on Email. ⌘Z restored it with focus kept. → on the Preview tab moved to the JSON tab and selected it.
+
+## Repeating groups
+
+Each item is a `group` named by its heading ("Child 2"), and its buttons name the item ("Remove Child 2"), so a screen reader user always knows which item a button acts on. The heading can take focus (`tabindex="-1"`) but is not a Tab stop.
+
+| After | Focus goes to | Announced (polite `status` region) |
+| --- | --- | --- |
+| Add | the new item's first visible control (its heading if it has none) | "Child 3 added" |
+| Remove | the heading of the item that took its place, else the previous item's heading, else Add | "Child 2 removed" |
+| Move up / Move down | the same button on the moved item, or the item's heading once that button is disabled (at the top or bottom) | "Child 2 is now Child 1" |
+| A failed submit | the first invalid control, inside its item; Add, for too few items | the error, through `aria-describedby` |
+
+- The live region is rendered only when the form has a repeating group, and is empty until the first action. Repeating the same action twice is still announced (the text alternates with a no-break space).
+- Remove is disabled at `minItems`, Add at `maxItems`, and Move at the ends. Disabled buttons are skipped by Tab.
+- Item headings are one level below the closest heading above them: `h3` in edit mode, where group and section titles are `<legend>`s, and one below the group's heading in the read-only view.
+- Errors and touched state follow their item when another item is removed or moved, so an error never jumps to a different child.
 
 ## Colours
 
@@ -88,6 +108,8 @@ Replacing a component means taking on what it did for accessibility.
 - if you show a required mark, hide it from screen readers. The control's `aria-required` already says so.
 
 **`Section` and `DisplaySection`:** keep the title as the group's name. The defaults render a `<fieldset>` with a `<legend>` in edit mode, and a `<section role="group">` labelled by its heading in the read-only view. An unnamed `<section>` has no role, so screen readers don't announce where it starts.
+
+**`Repeat` and `RepeatItem`:** put every ID from `ids` on its element: the form moves focus to them after Add, Remove and Move. Name each item's group by its heading (`aria-labelledby`), give the heading `tabIndex={-1}`, and render it at `headingLevel`. Keep the button labels from `labels` (they name the item), and use native `disabled` from `canRemove`, `canMoveUp`, `canMoveDown` and `canAdd`. Put the group's description and error IDs in its `aria-describedby`. The Base UI adapter in the playground shows a replacement that keeps all of this.
 
 **`Root`:** keep `noValidate`. The library validates, reports errors next to fields and manages focus itself.
 
@@ -149,5 +171,13 @@ Run with VoiceOver (⌘F5) in Safari and in Chrome on macOS, using `pnpm dev`, w
 **Then, in Chrome DevTools** with `forced-colors: active`:
 
 18. In both the form and the builder, check that the focus rings, input borders, selected row, drop line, refused-drop outline and badges are all visible.
+
+**Repeating groups** (edit form, then Display):
+
+19. Tab to "Add Child" in "Children attending" and press Enter. *Expected:* "Child 1 added" is announced, and focus is on "Child's name" in the new item, read with its group "Child 1".
+20. Add a second child, Shift+Tab to "Move Child 2 up" and press Enter. *Expected:* "Child 2 is now Child 1", with focus on the moved item's heading (its Move up button is now disabled).
+21. Tab to "Remove Child 2" and press Enter. *Expected:* "Child 2 removed", with focus on the "Child 1" heading.
+22. Leave a child's name empty and submit. *Expected:* focus moves to that child's name, read as "invalid data" with "This field is required".
+23. Switch to Display. *Expected:* "Children attending" is a group with its heading, and each child is a group named "Child 1", "Child 2", with the answers read under it.
 
 Record any finding with its step number. Fix it, or add it to the known limitations with the reason.

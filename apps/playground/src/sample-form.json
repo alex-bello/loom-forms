@@ -97,6 +97,45 @@
       ]
     },
     {
+      "kind": "repeat",
+      "id": "children",
+      "title": "Children attending",
+      "description": "Children under 12 come free. Add each child coming with you.",
+      "itemLabel": "Child",
+      "maxItems": 4,
+      "columns": 2,
+      "fields": [
+        {
+          "id": "childName",
+          "type": "text",
+          "label": "Child's name",
+          "required": true
+        },
+        {
+          "id": "childAge",
+          "type": "number",
+          "label": "Age",
+          "required": true,
+          "validation": { "min": 0, "max": 11 }
+        },
+        {
+          "id": "childAllergies",
+          "type": "checkbox",
+          "label": "Has allergies",
+          "span": 2
+        },
+        {
+          "id": "childAllergyDetails",
+          "type": "textarea",
+          "label": "Allergy details",
+          "required": true,
+          "props": { "rows": 2 },
+          "showIf": { "field": "childAllergies", "equals": true },
+          "span": 2
+        }
+      ]
+    },
+    {
       "id": "delivery",
       "type": "address",
       "label": "Delivery address",

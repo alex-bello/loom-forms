@@ -31,7 +31,7 @@ Set them on the element itself, or on any ancestor of it, for example `.my-app .
 | `--lf-on-accent` | `#ffffff` | `#0b1220` | Text on the submit button |
 | `--lf-danger` | `#c62828` | `#ff8f87` | Errors, the required mark, invalid borders |
 
-Set on each section body: `--lf-columns`, the section's column count. Set on fields that span several columns: `--lf-span`.
+Set on each section body (and each repeating group item's body): `--lf-columns`, the column count. Set on fields that span several columns: `--lf-span`.
 
 ### `@loom-forms/builder` (on `.lf-builder`)
 
@@ -69,6 +69,7 @@ In forced-colors mode (Windows High Contrast and similar), the system replaces c
 
 - **Submit button:** gets a border.
 - **Invalid inputs:** get a thicker dashed border.
+- **Repeating groups:** each item is outlined, the buttons get system button colours (`GrayText` when disabled), and a group with too few or too many items gets a dashed border on its Add button.
 - **Builder:**
   - the drop line is drawn in the system's highlight colour;
   - the selected row and an "inside" drop target are outlined in it;
@@ -101,6 +102,13 @@ These are stable, and you can style against them.
 | `.lf-unknown` | Placeholder for an unregistered type |
 | `.lf-section` | A section, with `data-section` (its ID) and `data-columns` |
 | `.lf-section-title`, `.lf-section-description`, `.lf-section-body` | Its legend, description and grid |
+| `.lf-repeat` | A repeating group's `<fieldset>`, with `data-repeat` (its ID), `data-count` and `data-invalid` |
+| `.lf-repeat-items` | The list of its items (absent when there are none) |
+| `.lf-repeat-item` | One item, with `data-index` (from 0) |
+| `.lf-repeat-item-header`, `.lf-repeat-item-title`, `.lf-repeat-item-actions` | The item's header: its heading and its buttons |
+| `.lf-repeat-button` | Move up, Move down and Remove |
+| `.lf-repeat-add` | The Add button |
+| `.lf-announcer` | The visually hidden status region for item announcements (hidden with inline styles, so it stays hidden without the stylesheet) |
 | `.lf-submit` | The submit button |
 
 **The read-only view:**
@@ -112,6 +120,9 @@ These are stable, and you can style against them.
 | `.lf-display-field` | One field, with `data-field-type` and `data-empty` |
 | `.lf-display-label`, `.lf-display-value` | Its `<dt>` and `<dd>` |
 | `.lf-display-section` | A section |
+| `.lf-display-repeat` | A repeating group (also a `.lf-display-section`) |
+| `.lf-display-repeat-item` | One item, with `data-index`; its heading is `.lf-repeat-item-title` |
+| `.lf-repeat-more` | The "…and 3 more items" line past the cap |
 
 **The builder:**
 
@@ -119,7 +130,7 @@ These are stable, and you can style against them.
 | --- | --- |
 | `.lf-builder` | The builder |
 | `.lf-builder-palette`, `.lf-builder-structure`, `.lf-builder-panel`, `.lf-builder-output` | Its four areas |
-| `.lf-builder-item` | An outline item, with `data-kind` (`field` or `section`), `data-selected`, `data-dragging` |
+| `.lf-builder-item` | An outline item, with `data-kind` (`field`, `section` or `repeat`), `data-selected`, `data-dragging` |
 | `.lf-builder-row` | An item's row, with `data-drop` (`before`, `after` or `inside`) and `data-drop-refused` |
 | `.lf-builder-handle`, `.lf-builder-select`, `.lf-builder-row-actions` | Drag handle, select button, actions |
 | `.lf-builder-drop-end` | End-of-list drop area |

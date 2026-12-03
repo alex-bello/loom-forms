@@ -1,10 +1,10 @@
 import { coreRegistry, valueToText } from './builtins';
-import { getVisibleFieldIds } from './conditions';
+import { getFormVisibility } from './conditions';
 import { getPath } from './paths';
-import { fieldTypeContext, type CoreMessages, type MessageOverrides } from './messages';
+import { defaultCoreMessages, fieldTypeContext, type CoreMessages, type FieldTypeContext, type MessageOverrides } from './messages';
 import type { FieldRegistry } from './registry';
-import type { FieldDef, FormDef, FormValues, SectionDef } from './schema';
-import { locateFields } from './tree';
+import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormValues, type RepeatDef, type SectionDef } from './schema';
+import { isRepeat, locateValues, repeatItems, type ContainerDef } from './tree';
 
 /** Options shared by the text outputs. */
 export interface TextOptions {
@@ -23,10 +23,21 @@ export interface TextEntry {
   empty: boolean;
   /** Enclosing sections, outermost first; empty for top-level fields. */
   sections: readonly SectionDef[];
+  /** Where the value is stored: the field ID, or e.g. `children[1].name` inside an item. */
+  path: string;
+  /** Enclosing sections and repeating groups, outermost first. */
+  containers: readonly ContainerDef[];
+  /**
+   * For a field inside a repeating group: the group, the item's index, and how
+   * many items the group holds in the values (which may exceed the
+   * `MAX_REPEAT_ITEMS` that are rendered).
+   */
+  repeat: { repeat: RepeatDef; index: number; count: number } | undefined;
 }
 
 /**
- * Renders every visible field of a definition as text, in definition order.
+ * Renders every visible field of a definition as text, in definition order,
+ * with the fields of a repeating group once per item (see `locateValues`).
  * This is the shared step behind the read-only view, `renderText` and the
  * other text formatters, so they always agree on what each answer says.
  * Fields hidden by `showIf` are left out entirely.
@@ -40,51 +51,122 @@ export function getTextEntries(
   registry: FieldRegistry = coreRegistry,
   options: TextOptions = {},
 ): TextEntry[] {
-  const visible = getVisibleFieldIds(def, values, registry);
+  const visibility = getFormVisibility(def, values, registry);
   const context = fieldTypeContext(options.messages);
-  return locateFields(def)
-    .filter(({ field }) => visible.has(field.id))
-    .map(({ field, sections }) => {
-      const value = getPath(values, field.id);
+  return locateValues(def, values)
+    .filter((location) => visibility.location(location))
+    .map(({ field, path, sections, containers, repeat }) => {
+      const value = getPath(values, path);
       const fieldType = registry.get(field.type);
       const text = fieldType ? fieldType.toText(value, field, context) : valueToText(value);
-      return { field, label: field.label ?? field.id, text, empty: text === '', sections };
+      return {
+        field,
+        label: field.label ?? field.id,
+        text,
+        empty: text === '',
+        sections,
+        path,
+        containers,
+        repeat: repeat && { ...repeat, count: repeatItems(values, repeat.repeat).length },
+      };
     });
 }
 
-/** A run of consecutive entries that share the same titled sections. */
-export interface TextEntryGroup {
-  /**
-   * Titled sections this group enters that the previous group was not in,
-   * outermost first, with their heading level (1 for a top-level titled section).
-   * Empty when the group continues an enclosing section or the top level.
-   */
-  headings: Array<{ section: SectionDef; level: number }>;
-  entries: TextEntry[];
+/**
+ * A heading a formatter prints before a run of entries: a titled section, a
+ * titled repeating group, or one item of a repeating group ("Child 2").
+ */
+export interface TextHeading {
+  /** The heading's text, unescaped. */
+  title: string;
+  /** 1 for a top-level heading, one more per enclosing heading. */
+  level: number;
+  /** Set for a section's heading. */
+  section?: SectionDef;
+  /** Set for a repeating group's heading and its items' headings. */
+  repeat?: RepeatDef;
+  /** Set for an item's heading: the item's index in the values (counting from 0). */
+  index?: number;
 }
 
+/** A run of consecutive entries under the same headings. */
+export interface TextEntryGroup {
+  /**
+   * Headings this group enters that the previous group was not under,
+   * outermost first. Empty when the group continues an enclosing heading or
+   * the top level.
+   */
+  headings: TextHeading[];
+  entries: TextEntry[];
+  /**
+   * Set on the last group of a repeating group's items when the group holds
+   * more than `MAX_REPEAT_ITEMS` items: those are not rendered, and formatters
+   * print `text` after the group's entries instead.
+   */
+  moreItems?: { repeat: RepeatDef; count: number; text: string };
+}
+
+/** One step of an entry's heading chain; equal steps share a heading. */
+interface ChainStep {
+  def: SectionDef | RepeatDef;
+  /** The item index, for an item heading. */
+  index: number | undefined;
+  title: string;
+}
+
+function headingChain(entry: TextEntry, messages: CoreMessages): ChainStep[] {
+  const chain: ChainStep[] = [];
+  for (const container of entry.containers) {
+    if (!isRepeat(container)) {
+      // Untitled sections group fields for layout only.
+      if (container.title) chain.push({ def: container, index: undefined, title: container.title });
+      continue;
+    }
+    if (container.title) chain.push({ def: container, index: undefined, title: container.title });
+    if (entry.repeat?.repeat === container) {
+      chain.push({ def: container, index: entry.repeat.index, title: messages.itemHeading(container, entry.repeat.index + 1) });
+    }
+  }
+  return chain;
+}
+
+const sameStep = (a: ChainStep, b: ChainStep) => a.def === b.def && a.index === b.index;
+
 /**
- * Splits entries into runs by their titled enclosing sections, for formatters
- * that print section headings. Untitled sections group fields for layout only
- * and do not start a new run. Without sections there is a single group.
+ * Splits entries into runs by their headings, for formatters that print
+ * them: titled sections, titled repeating groups, and each item of a
+ * repeating group (headed by `messages.itemHeading`, e.g. "Child 2"). Untitled
+ * sections group fields for layout only and do not start a new run. Without
+ * sections or repeating groups there is a single group.
  */
-export function groupTextEntries(entries: readonly TextEntry[]): TextEntryGroup[] {
+export function groupTextEntries(entries: readonly TextEntry[], messages: CoreMessages = defaultCoreMessages): TextEntryGroup[] {
   const groups: TextEntryGroup[] = [];
-  let previous: readonly SectionDef[] = [];
-  for (const entry of entries) {
-    const chain = entry.sections.filter((section) => section.title);
-    const same = groups.length > 0 && chain.length === previous.length && chain.every((section, index) => section === previous[index]);
+  let previous: ChainStep[] = [];
+  entries.forEach((entry, position) => {
+    const chain = headingChain(entry, messages);
+    const same = groups.length > 0 && chain.length === previous.length && chain.every((step, index) => sameStep(step, previous[index]!));
     if (!same) {
       let shared = 0;
-      while (shared < chain.length && shared < previous.length && chain[shared] === previous[shared]) shared += 1;
+      while (shared < chain.length && shared < previous.length && sameStep(chain[shared]!, previous[shared]!)) shared += 1;
       groups.push({
-        headings: chain.slice(shared).map((section, index) => ({ section, level: shared + index + 1 })),
+        headings: chain.slice(shared).map((step, index) => ({
+          title: step.title,
+          level: shared + index + 1,
+          ...(isRepeat(step.def) ? { repeat: step.def, ...(step.index === undefined ? {} : { index: step.index }) } : { section: step.def }),
+        })),
         entries: [],
       });
     }
-    groups[groups.length - 1]!.entries.push(entry);
+    const group = groups[groups.length - 1]!;
+    group.entries.push(entry);
     previous = chain;
-  }
+    // After the last rendered entry of a group holding more items than are shown.
+    const repeat = entry.repeat;
+    if (repeat && repeat.count > MAX_REPEAT_ITEMS && entries[position + 1]?.repeat?.repeat !== repeat.repeat) {
+      const count = repeat.count - MAX_REPEAT_ITEMS;
+      group.moreItems = { repeat: repeat.repeat, count, text: messages.moreItems(count, repeat.repeat) };
+    }
+  });
   return groups;
 }
 
@@ -93,8 +175,11 @@ export function groupTextEntries(entries: readonly TextEntry[]): TextEntryGroup[
  * non-empty entries only, so every format shares one rule for what is left out.
  */
 export interface Formatter {
-  /** Receives only answered entries, in definition order. */
-  format(entries: readonly TextEntry[], definition: FormDef): string;
+  /**
+   * Receives only answered entries, in definition order, and the catalog in
+   * use (for words such as item headings; see `groupTextEntries`).
+   */
+  format(entries: readonly TextEntry[], definition: FormDef, context?: FieldTypeContext): string;
 }
 
 /**
@@ -109,7 +194,7 @@ export function renderWith(
   options: TextOptions = {},
 ): string {
   const answered = getTextEntries(def, values, registry, options).filter((entry) => !entry.empty);
-  return formatter.format(answered, def);
+  return formatter.format(answered, def, fieldTypeContext(options.messages));
 }
 
 function textLine({ label, text }: TextEntry): string {
@@ -120,14 +205,15 @@ function textLine({ label, text }: TextEntry): string {
 
 /**
  * Plain text: one `Label: value` line per entry. A value spanning several
- * lines goes under its label, indented two spaces. A titled section's title
- * goes on its own line before its entries, with a blank line between groups.
+ * lines goes under its label, indented two spaces. Headings (titled sections
+ * and repeating groups, and each item, e.g. "Child 1") go on their own lines
+ * before their entries, with a blank line between groups.
  */
 export const textFormatter: Formatter = {
-  format: (entries) =>
-    groupTextEntries(entries)
-      .map(({ headings, entries: group }) =>
-        [...headings.map(({ section }) => section.title!), ...group.map(textLine)].join('\n'),
+  format: (entries, _definition, context) =>
+    groupTextEntries(entries, context?.messages)
+      .map(({ headings, entries: group, moreItems }) =>
+        [...headings.map(({ title }) => title), ...group.map(textLine), ...(moreItems ? [moreItems.text] : [])].join('\n'),
       )
       .join('\n\n'),
 };

@@ -27,6 +27,8 @@ export interface BuilderMessages {
   /** How a new field reads in announcements, e.g. "new Text field". */
   newField(typeLabel: string): string;
   newSection: string;
+  /** What a repeating group is called in the outline (editing repeats arrives in a later version). */
+  repeat: string;
   addHintForm: string;
   addHintSection: string;
   addHintField: string;
@@ -95,6 +97,9 @@ export interface BuilderMessages {
   migrationsHint(count: number): string;
   sectionHeading(name: string): string;
   sectionProperties: string;
+  repeatHeading(name: string): string;
+  /** Shown for a selected repeating group, which this version of the builder keeps but does not edit. */
+  repeatJsonHint: string;
   fieldHeading(name: string): string;
   fieldProperties: string;
   id: string;
@@ -195,6 +200,7 @@ export const defaultBuilderMessages: BuilderMessages = {
   typeLabel: (_type, label) => label,
   newField: (typeLabel) => `new ${typeLabel} field`,
   newSection: 'new section',
+  repeat: 'Repeating group',
   addHintForm: 'Adds to the end of the form.',
   addHintSection: 'Adds to the end of the selected section.',
   addHintField: 'Adds after the selected field.',
@@ -255,6 +261,8 @@ export const defaultBuilderMessages: BuilderMessages = {
   migrationsHint: (count) => `${count} migration step(s); edit them in the JSON view.`,
   sectionHeading: (name) => `Section: ${name}`,
   sectionProperties: 'Section properties',
+  repeatHeading: (name) => `Repeating group: ${name}`,
+  repeatJsonHint: 'Repeating groups are kept as they are here. Edit this group and its fields in the JSON view.',
   fieldHeading: (name) => `Field: ${name}`,
   fieldProperties: 'Field properties',
   id: 'ID',

@@ -115,6 +115,58 @@
 .lf-display-section .lf-section-title { margin: 0; }
 
 /*
+ * Repeating groups. Each item is a bordered card with its heading and buttons
+ * on top and its fields in a --lf-columns grid; the Add button follows the items.
+ */
+.lf-repeat {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lf-repeat-items { display: grid; gap: var(--lf-gap); }
+.lf-repeat-item {
+  container-type: inline-size;
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+}
+.lf-repeat-item-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.lf-repeat-item-title { margin: 0; font-size: 0.95rem; font-weight: 600; }
+.lf-repeat-item-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.lf-repeat-button,
+.lf-repeat-add {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  cursor: pointer;
+}
+.lf-repeat-add { justify-self: start; border-color: var(--lf-accent); color: var(--lf-accent); font-weight: 600; }
+.lf-repeat-button:disabled, .lf-repeat-add:disabled { opacity: 0.6; cursor: not-allowed; }
+.lf-repeat-button:focus-visible, .lf-repeat-add:focus-visible, .lf-repeat-item-title:focus-visible {
+  outline: 2px solid var(--lf-accent);
+  outline-offset: 1px;
+}
+.lf-repeat[data-invalid] > .lf-repeat-add { border-color: var(--lf-danger); }
+.lf-repeat-more { margin: 0; font-size: 0.85rem; color: var(--lf-muted); }
+.lf-display-repeat-item { display: grid; gap: 0.5rem; }
+
+/*
  * Forced colors (Windows High Contrast and similar): the system replaces the
  * colours above, so anything drawn only with a background or colour gets a
  * border or outline in a system colour instead.
@@ -124,6 +176,10 @@
   .lf-submit:disabled { color: GrayText; border-color: GrayText; }
   .lf-field[data-invalid] .lf-input { border-style: dashed; border-width: 2px; }
   .lf-unknown { border-color: CanvasText; }
+  .lf-repeat-item { border-color: CanvasText; }
+  .lf-repeat-button, .lf-repeat-add { border-color: ButtonText; color: ButtonText; }
+  .lf-repeat-button:disabled, .lf-repeat-add:disabled { color: GrayText; border-color: GrayText; }
+  .lf-repeat[data-invalid] > .lf-repeat-add { border-style: dashed; border-width: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

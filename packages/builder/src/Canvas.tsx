@@ -1,5 +1,5 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { isSection, MAX_SECTION_DEPTH, type FormDef, type FormItem } from '@loom-forms/core';
+import { isContainer, isRepeat, isSection, MAX_SECTION_DEPTH, type FormDef, type FormItem } from '@loom-forms/core';
 import type { ReactFieldRegistry } from '@loom-forms/react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEventHandler } from 'react';
 import type { DragData, DragState, DropData } from './dnd';
@@ -37,10 +37,11 @@ type OutlineContext = Pick<CanvasProps, 'definition' | 'registry' | 'selectedId'
 function moveTargets(definition: FormDef, id: string, topLevel: string): Array<{ parent: ParentId; label: string }> {
   const location = findItem(definition, id)!;
   const height = sectionHeight(location.item);
-  const inside = isSection(location.item) ? new Set(listItems(location.item).map(({ item }) => item.id)) : new Set<string>();
+  const inside = isContainer(location.item) ? new Set(listItems(location.item).map(({ item }) => item.id)) : new Set<string>();
   const targets: Array<{ parent: ParentId; label: string }> = [{ parent: null, label: topLevel }];
-  for (const { item, depth } of listItems(definition)) {
-    if (!isSection(item) || item.id === id || inside.has(item.id)) continue;
+  for (const { item, depth, repeat } of listItems(definition)) {
+    // Sections inside repeating groups are not edited by this version of the builder.
+    if (!isSection(item) || repeat !== undefined || item.id === id || inside.has(item.id)) continue;
     if (depth + 1 + height > MAX_SECTION_DEPTH) continue;
     targets.push({ parent: item.id, label: `${'  '.repeat(depth)}${itemName(item)}` });
   }
@@ -125,8 +126,14 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
   const selected = item.id === selectedId;
   const itemIssues = issues.get(item.id) ?? [];
   const errors = itemIssues.filter((issue) => issue.severity === 'error').length;
-  const fieldType = isSection(item) ? undefined : registry.get(item.type);
-  const kind = isSection(item) ? messages.section : fieldType ? messages.typeLabel(fieldType.type, fieldType.label) : messages.unknownType(item.type);
+  const fieldType = isContainer(item) ? undefined : registry.get(item.type);
+  const kind = isSection(item)
+    ? messages.section
+    : isRepeat(item)
+      ? messages.repeat
+      : fieldType
+        ? messages.typeLabel(fieldType.type, fieldType.label)
+        : messages.unknownType(item.type);
   const name = itemName(item);
 
   const dragData: DragData = { source: { kind: 'item', id: item.id }, name };
@@ -155,7 +162,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
   };
 
   return (
-    <li className="lf-builder-item" data-kind={isSection(item) ? 'section' : 'field'} data-selected={selected || undefined} data-dragging={isDragging || undefined}>
+    <li className="lf-builder-item" data-kind={isSection(item) ? 'section' : isRepeat(item) ? 'repeat' : 'field'} data-selected={selected || undefined} data-dragging={isDragging || undefined}>
       <div className="lf-builder-row" ref={rowRef} data-drop={here ? target.placement : undefined} data-drop-refused={(here && !target.result.ok) || undefined}>
         <button type="button" className="lf-builder-handle" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={messages.drag(name)}>
           <span aria-hidden="true">⠿</span>
@@ -182,7 +189,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
               {itemIssues.length}
             </span>
           )}
-          {!fieldType && !isSection(item) && <span className="lf-builder-badge" data-severity="warning">?</span>}
+          {!fieldType && !isContainer(item) && <span className="lf-builder-badge" data-severity="warning">?</span>}
         </button>
         {selected && (
           <div className="lf-builder-row-actions" role="toolbar" aria-label={messages.itemActions(name)}>

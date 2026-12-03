@@ -1,6 +1,7 @@
 import {
   checkDefinition,
   formatIssuePath,
+  formRepeats,
   formSections,
   locateFields,
   parseFormDef,
@@ -27,9 +28,15 @@ export function issuesByItem(def: FormDef, registry: FieldRegistry): Map<string,
   const parsed = parseFormDef(def);
   const issues = parsed.success ? checkDefinition(parsed.data, registry) : parsed.issues;
   // Deepest paths first, so an issue inside a nested section goes to the innermost item.
+  // Items inside a repeating group are not shown on their own, so their issues go to the group.
   const items = [
-    ...locateFields(def).map(({ field, path }) => ({ id: field.id, path: formatIssuePath(path) })),
-    ...formSections(def).map(({ section, path }) => ({ id: section.id, path: formatIssuePath(path) })),
+    ...locateFields(def)
+      .filter(({ repeat }) => !repeat)
+      .map(({ field, path }) => ({ id: field.id, path: formatIssuePath(path) })),
+    ...formSections(def)
+      .filter(({ repeat }) => !repeat)
+      .map(({ section, path }) => ({ id: section.id, path: formatIssuePath(path) })),
+    ...formRepeats(def).map(({ repeat, path }) => ({ id: repeat.id, path: formatIssuePath(path) })),
   ].sort((a, b) => b.path.length - a.path.length);
 
   const out = new Map<string, ItemIssue[]>();

@@ -2,11 +2,15 @@ import { useId, type CSSProperties } from 'react';
 import type {
   DisplayFieldProps,
   DisplayListProps,
+  DisplayRepeatItemProps,
+  DisplayRepeatProps,
   DisplayRootProps,
   DisplaySectionProps,
   FieldWrapperProps,
   FormComponents,
   FormRootProps,
+  RepeatItemProps,
+  RepeatProps,
   SectionProps,
   SubmitButtonProps,
   UnknownFieldProps,
@@ -19,6 +23,9 @@ const spanStyle = (span: number): CSSProperties | undefined =>
 
 /** `h3` for top-level sections (the form title is `h2`), deeper per level, at most `h6`. */
 const headingTag = (depth: number) => `h${Math.min(depth + 2, 6)}` as 'h3' | 'h4' | 'h5' | 'h6';
+
+/** The tag for a heading `level`, kept between `h3` and `h6`. */
+const levelTag = (level: number) => `h${Math.max(3, Math.min(level, 6))}` as 'h3' | 'h4' | 'h5' | 'h6';
 
 /*
  * Unstyled default layout components. They render semantic HTML with stable
@@ -142,6 +149,85 @@ function DefaultSection({ section, title, description, columns, children }: Sect
   );
 }
 
+/**
+ * A repeating group is a `<fieldset>` (its `<legend>` the title, when it has
+ * one), described by its description and error, with its items and then the
+ * Add button.
+ */
+function DefaultRepeat({ repeat, title, description, error, invalid, ids, count, canAdd, onAdd, addLabel, children }: RepeatProps) {
+  const describedBy = [description ? ids.description : undefined, error ? ids.error : undefined].filter(Boolean).join(' ');
+  return (
+    <fieldset
+      className="lf-repeat"
+      data-repeat={repeat.id}
+      data-count={count}
+      data-invalid={invalid || undefined}
+      aria-describedby={describedBy || undefined}
+    >
+      {title && <legend className="lf-section-title">{title}</legend>}
+      {description && (
+        <p id={ids.description} className="lf-section-description">
+          {description}
+        </p>
+      )}
+      {count > 0 && <div className="lf-repeat-items">{children}</div>}
+      {error && (
+        <p id={ids.error} className="lf-error">
+          {error}
+        </p>
+      )}
+      <button type="button" id={ids.add} className="lf-repeat-add" onClick={onAdd} disabled={!canAdd}>
+        {addLabel}
+      </button>
+    </fieldset>
+  );
+}
+
+/**
+ * One item: a group named by its heading, which can take focus, with the
+ * item's buttons beside the heading and its fields in a column grid below.
+ */
+function DefaultRepeatItem({
+  index,
+  heading,
+  ids,
+  labels,
+  canRemove,
+  canMoveUp,
+  canMoveDown,
+  onRemove,
+  onMoveUp,
+  onMoveDown,
+  columns,
+  headingLevel,
+  children,
+}: RepeatItemProps) {
+  const Heading = levelTag(headingLevel);
+  return (
+    <div className="lf-repeat-item" role="group" aria-labelledby={ids.heading} data-index={index}>
+      <div className="lf-repeat-item-header">
+        <Heading id={ids.heading} className="lf-repeat-item-title" tabIndex={-1}>
+          {heading}
+        </Heading>
+        <div className="lf-repeat-item-actions">
+          <button type="button" id={ids.moveUp} className="lf-repeat-button" onClick={onMoveUp} disabled={!canMoveUp}>
+            {labels.moveUp}
+          </button>
+          <button type="button" id={ids.moveDown} className="lf-repeat-button" onClick={onMoveDown} disabled={!canMoveDown}>
+            {labels.moveDown}
+          </button>
+          <button type="button" id={ids.remove} className="lf-repeat-button" onClick={onRemove} disabled={!canRemove}>
+            {labels.remove}
+          </button>
+        </div>
+      </div>
+      <div className="lf-section-body" style={{ '--lf-columns': columns } as CSSProperties}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function DefaultDisplayRoot({ definition, children }: DisplayRootProps) {
   return (
     <div className="lf-display">
@@ -182,6 +268,43 @@ function DefaultDisplaySection({ section, title, description, depth, children }:
   );
 }
 
+/** A repeating group in the read-only view: a group named by its heading, like a titled section. */
+function DefaultDisplayRepeat({ repeat, title, description, depth, more, children }: DisplayRepeatProps) {
+  const Heading = headingTag(depth);
+  const headingId = useId();
+  return (
+    <section
+      className="lf-display-section lf-display-repeat"
+      data-repeat={repeat.id}
+      role={title ? 'group' : undefined}
+      aria-labelledby={title ? headingId : undefined}
+    >
+      {title && (
+        <Heading id={headingId} className="lf-section-title">
+          {title}
+        </Heading>
+      )}
+      {description && <p className="lf-section-description">{description}</p>}
+      {children}
+      {more && <p className="lf-repeat-more">{more}</p>}
+    </section>
+  );
+}
+
+/** One item in the read-only view, named by its heading ("Child 2"). */
+function DefaultDisplayRepeatItem({ index, heading, headingLevel, children }: DisplayRepeatItemProps) {
+  const Heading = levelTag(headingLevel);
+  const headingId = useId();
+  return (
+    <div className="lf-display-repeat-item" role="group" aria-labelledby={headingId} data-index={index}>
+      <Heading id={headingId} className="lf-repeat-item-title">
+        {heading}
+      </Heading>
+      {children}
+    </div>
+  );
+}
+
 function DefaultDisplayField({ field, label, empty, children }: DisplayFieldProps) {
   return (
     <div className="lf-display-field" data-field-type={field.type} data-empty={empty || undefined}>
@@ -201,4 +324,8 @@ export const defaultComponents: FormComponents = {
   DisplayList: DefaultDisplayList,
   DisplayField: DefaultDisplayField,
   DisplaySection: DefaultDisplaySection,
+  Repeat: DefaultRepeat,
+  RepeatItem: DefaultRepeatItem,
+  DisplayRepeat: DefaultDisplayRepeat,
+  DisplayRepeatItem: DefaultDisplayRepeatItem,
 };

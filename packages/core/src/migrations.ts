@@ -1,6 +1,25 @@
 import { deletePath, getPath, setPath } from './paths';
-import { formatIssuePath, type DefinitionIssue, type FormDef, type FormValues, type MigrationStep } from './schema';
-import { formFields } from './tree';
+import { formatIssuePath, repeatOfMigrationPath, type DefinitionIssue, type FormDef, type FormValues, type MigrationStep } from './schema';
+import { formRepeats, locateFields } from './tree';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The concrete paths a migration path stands for in `values`: the path
+ * itself, or for `group[].field` the field in every item of the group that is
+ * an object (`group[0].field`, `group[1].field`, …). A group that is missing
+ * or not an array has none.
+ */
+function expandPath(values: FormValues, path: string): string[] {
+  const repeat = repeatOfMigrationPath(path);
+  if (repeat === undefined) return [path];
+  const field = path.slice(repeat.length + 3);
+  const items = getPath(values, repeat);
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((item, index) => (isPlainObject(item) ? [`${repeat}[${index}].${field}`] : []));
+}
 
 /**
  * Applies migration steps to a values object, in order, without mutating it.
@@ -12,29 +31,40 @@ import { formFields } from './tree';
  * - `drop` removes the value at `field`.
  * - `mapValues` replaces a string value at `field` that is a key of `map`.
  * - `setDefault` sets `value` at `field` only when it has no value (`undefined`).
+ *
+ * A path `group[].field` applies the step to the field in every item of the
+ * repeating group; items that are not objects, and a group value that is not
+ * an array, are left as they are.
  */
 export function applyMigrations(values: FormValues, steps: readonly MigrationStep[]): FormValues {
   let result = values;
   for (const step of steps) {
     switch (step.op) {
       case 'rename': {
-        const value = getPath(result, step.from);
-        if (value === undefined) break;
-        result = setPath(deletePath(result, step.from), step.to, value);
+        const sources = expandPath(result, step.from);
+        // Both paths name the same group (checked by the schema), so items line up.
+        const targets = expandPath(result, step.to);
+        sources.forEach((from, index) => {
+          const to = targets[index]!;
+          const value = getPath(result, from);
+          if (value === undefined) return;
+          result = setPath(deletePath(result, from), to, value);
+        });
         break;
       }
       case 'drop':
-        result = deletePath(result, step.field);
+        for (const path of expandPath(result, step.field)) result = deletePath(result, path);
         break;
-      case 'mapValues': {
-        const value = getPath(result, step.field);
-        if (typeof value === 'string' && Object.hasOwn(step.map, value)) {
-          result = setPath(result, step.field, step.map[value]);
+      case 'mapValues':
+        for (const path of expandPath(result, step.field)) {
+          const value = getPath(result, path);
+          if (typeof value === 'string' && Object.hasOwn(step.map, value)) result = setPath(result, path, step.map[value]);
         }
         break;
-      }
       case 'setDefault':
-        if (getPath(result, step.field) === undefined) result = setPath(result, step.field, step.value);
+        for (const path of expandPath(result, step.field)) {
+          if (getPath(result, path) === undefined) result = setPath(result, path, step.value);
+        }
         break;
     }
   }
@@ -56,7 +86,11 @@ export function migrateValues(values: FormValues, laterVersions: readonly FormDe
  * move a field this version still has.
  */
 export function checkMigrations(def: FormDef): DefinitionIssue[] {
-  const fieldIds = new Set(formFields(def).map((field) => field.id));
+  // What a step may address: field IDs and group IDs, and `group[].field` for fields in a group's items.
+  const fieldIds = new Set([
+    ...locateFields(def).map(({ field, repeat }) => (repeat ? `${repeat.id}[].${field.id}` : field.id)),
+    ...formRepeats(def).map(({ repeat }) => repeat.id),
+  ]);
   const issues: DefinitionIssue[] = [];
   const warn = (index: number, key: string, message: string) =>
     issues.push({ path: formatIssuePath(['migrations', index, key]), message, severity: 'warning' });

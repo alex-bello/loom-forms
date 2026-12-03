@@ -98,6 +98,39 @@ Group fields into sections by putting a `"kind": "section"` entry in any `fields
 - With `@loom-forms/react/styles.css`, a section's grid collapses to one column when the section is narrower than 30rem (a container query, so it works in sidebars too). Without it, `--lf-columns` and `--lf-span` are exposed as CSS custom properties for your own styles.
 - **Breaking:** `FormDef.fields` now holds fields *and* sections. Use `formFields(def)` for the flat list of fields (depth-first, in order), and `formSections(def)` for the sections with their enclosing sections and paths.
 
+## Repeating groups
+
+A `"kind": "repeat"` entry collects a list of answers with the same fields, such as one entry per child. Its `id` holds an array of objects, one per item:
+
+```json
+{ "kind": "repeat", "id": "children", "title": "Children attending", "itemLabel": "Child",
+  "minItems": 0, "maxItems": 4, "columns": 2,
+  "fields": [
+    { "id": "childName", "type": "text", "label": "Child's name", "required": true },
+    { "id": "childAge", "type": "number", "label": "Age", "validation": { "min": 0, "max": 11 } },
+    { "id": "childAllergies", "type": "checkbox", "label": "Has allergies" },
+    { "id": "childAllergyDetails", "type": "textarea", "label": "Allergy details",
+      "showIf": { "field": "childAllergies", "equals": true } }
+  ] }
+```
+
+```json
+{ "children": [
+  { "childName": "Byron", "childAge": 8, "childAllergies": false },
+  { "childName": "Annabella", "childAge": 5, "childAllergies": true, "childAllergyDetails": "Peanuts" }
+] }
+```
+
+- **One level only:** a repeating group can hold fields and sections, but not another repeating group. Groups count toward the 4-level nesting limit.
+- A group's `id` is a value, so it shares the field ID namespace, and **field IDs stay unique across the whole definition**, inside groups too. A child's value is stored under its `id` inside each item, and its path is `children[0].childName`.
+- `minItems` (0–100) and `maxItems` (1–100) are checked on submit, with the error on the group itself ("Add at least 2 items"). The form never shows more than `MAX_REPEAT_ITEMS` (100) items, whatever `maxItems` says.
+- Initial items come from `initialValues`, then the group's `defaultValue` (an array of item objects), then `minItems` empty items. Each new item starts with its fields' own defaults.
+- **Edit mode:** each item has a heading ("Child 1", from `itemLabel`), Move up, Move down and Remove buttons, and the group ends with an Add button. Remove is disabled at `minItems` and Add at `maxItems`. Errors, touched state and focus follow an item when others are added, removed or moved. See [docs/accessibility.md](docs/accessibility.md#repeating-groups) for focus and announcements.
+- **Display, text and markdown output:** a titled group gets a heading, and each item a sub-heading. Items with nothing answered are left out but keep their numbers, and past 100 items a line says how many more there are.
+- `FieldErrors` and `getTextEntries` use value paths (`children[1].childName`) as keys, in page order.
+- Indexed paths are strict: `getPath`, `setPath` and `deletePath` accept `a[0].b`, but refuse leading zeros (`a[01]`) and `__proto__`-style segments, and `setPath` writes at most one past the end of an array. `deletePath` on an index removes that item.
+- `<FormBuilder>` keeps repeating groups intact in this version: it shows a group as one item that can be moved, duplicated or deleted, and its preview renders it, but its settings and fields are edited in the JSON view.
+
 ## Conditional fields
 
 A field with `showIf` is shown only while its condition holds. Conditions are JSON data, never code:
@@ -130,6 +163,7 @@ A field with `showIf` is shown only while its condition holds. Conditions are JS
 - **Hidden fields keep their value** in form state, so showing them again restores it. They are **not validated** (a hidden `required` field never blocks submit) and are **left out** of `onSubmit`, the display view, `renderText` and `renderMarkdown`.
 - `onChange` reports the full live values, including hidden ones. `onSubmit` receives `getSubmittedValues(def, values, registry)`: the same values without hidden fields. Parent objects are kept even if that empties them.
 - `checkDefinition` reports references to unknown fields, a field depending on itself and reference cycles as errors (fields in a cycle are always hidden), and `gt` / `gte` / `lt` / `lte` on built-in text, checkbox or select fields as warnings.
+- **Inside a repeating group, conditions are scoped to the item.** A field that references another field of the same group reads that field *in the same item*, so ticking "Has allergies" in one child shows the details for that child only. A field outside the group cannot reference the group's fields (`checkDefinition` reports it as an error), but it can reference the group itself, which reads its array (`isEmpty` / `isNotEmpty` work; `gt` and the like on a group are a warning). A hidden group hides all its items, and `getSubmittedValues` leaves it out entirely.
 - `evaluateCondition` and `getVisibleFieldIds` are exported for server-side checks. A backend that validates submissions (for example in .NET) must implement the table above exactly.
 
 ## Read-only and text output
@@ -150,7 +184,7 @@ renderText(def, submission.values, registry); // "Name: Ada\nEmail: ada@example.
 - Each field's text comes from its type's `toText`. A field is empty when that text is `''`: the view shows `emptyText` (default "—") and `renderText` leaves it out. An unchecked checkbox prints "No", so it still counts as an answer.
 - In display mode, a type's `Display` component is used when it has one (see the playground's rating field).
 - Values spanning several lines are indented under their label in text output. Fields without a label use their ID. Unregistered types fall back to generic text, so no stored answer is dropped.
-- `getTextEntries(def, values, registry)` returns `{ field, label, text, empty, sections }` for every visible field, where `sections` lists its enclosing sections.
+- `getTextEntries(def, values, registry)` returns `{ field, path, label, text, empty, sections, containers, repeat }` for every visible field, one per item for fields in repeating groups (`repeat` gives the group, the item's index and the item count). `groupTextEntries` groups them under their headings, as `renderText` and `renderMarkdown` do.
 - With sections, `renderText` puts each titled section's title on its own line before its fields, with a blank line between groups. Sections with nothing answered are left out.
 - `<Form>`'s props are typed per mode: `onSubmit`, `initialValues` and `onChange` are rejected with `mode="display"`, and `values` without it. Switching `mode` on one element resets edit state, so keep values in your own state.
 
@@ -295,6 +329,8 @@ A definition version can carry `migrations`: the steps that turn values collecte
 | `drop` | Removes the value at `field`. |
 | `mapValues` | If the value at `field` is a string that is a key of `map`, replaces it with the mapped value. |
 | `setDefault` | Sets `value` at `field` only if it has no value. |
+
+In a repeating group, a step's path can be `group[].field` to apply it to every item: `{ "op": "rename", "from": "children[].name", "to": "children[].childName" }`. A rename with `[]` must stay inside the same group.
 
 Keys no step mentions are kept. `applyMigrations(values, steps)` and `migrateValues(values, laterVersions)` are exported for servers; a backend that migrates stored submissions must implement the table above exactly. `checkDefinition` warns about steps that write to a field the version doesn't have, or remove or move a field it still has.
 

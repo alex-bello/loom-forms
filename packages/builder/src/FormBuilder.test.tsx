@@ -147,6 +147,32 @@ describe('building a form visually', () => {
   });
 });
 
+/** A repeating group with every option, a section inside it, a scoped condition and a `[]` migration. */
+const family: FormDef = {
+  id: 'family',
+  version: 2,
+  fields: [
+    { id: 'name', type: 'text', label: 'Name' },
+    {
+      kind: 'repeat',
+      id: 'children',
+      title: 'Children',
+      description: 'Under 12s',
+      itemLabel: 'Child',
+      minItems: 1,
+      maxItems: 3,
+      columns: 2,
+      showIf: { field: 'name', isNotEmpty: true },
+      defaultValue: [{ childName: 'Kim' }],
+      fields: [
+        { id: 'childName', type: 'text', label: 'Child’s name', required: true },
+        { kind: 'section', id: 'childMore', title: 'More', fields: [{ id: 'childAge', type: 'number', showIf: { field: 'childName', isNotEmpty: true } }] },
+      ],
+    },
+  ],
+  migrations: [{ op: 'rename', from: 'children[].first', to: 'children[].childName' }],
+};
+
 describe('round trip', () => {
   const fixtures: Array<[string, FormDef]> = [
     ['the playground sample', sampleForm as FormDef],
@@ -166,6 +192,7 @@ describe('round trip', () => {
         migrations: [{ op: 'rename', from: 'old', to: 'name' }],
       },
     ],
+    ['a definition with a repeating group', family],
   ];
 
   it.each(fixtures)('selecting every item of %s changes nothing, and export equals the input', async (_name, fixture) => {
@@ -455,4 +482,50 @@ it('follows a definition replaced from outside, re-mounting the panel', async ()
   expect(screen.getByRole('group', { name: 'Form properties' }).querySelector('input[value="First"]')).not.toBeNull();
   await act(() => user.click(screen.getByRole('button', { name: 'Load' })));
   expect(screen.getByRole('group', { name: 'Form properties' }).querySelector('input[value="Loaded"]')).not.toBeNull();
+});
+
+describe('repeating groups, kept but not edited in this version', () => {
+  it('shows a group as one item with a read-only panel, and refuses dropping into it', async () => {
+    const { user, emitted } = setup(family);
+    const row = structure().getAllByRole('button').find((button) => button.dataset.selectId === 'children')!;
+    expect(row.closest('li')).toHaveAttribute('data-kind', 'repeat');
+    expect(row.closest('li')).toHaveTextContent('Repeating group');
+    // The group's own fields are not listed as items of their own.
+    expect(structure().getAllByRole('button').some((button) => button.dataset.selectId === 'childName')).toBe(false);
+    await user.click(row);
+    expect(screen.getByRole('heading', { name: 'Repeating group: Children' })).toBeInTheDocument();
+    expect(screen.getByText(/Edit this group and its fields in the JSON view/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(emitted).toEqual([]);
+  });
+
+  it('renders the group in the preview exactly as a standalone <Form> does', async () => {
+    const { user } = setup(family);
+    const output = within(screen.getByRole('region', { name: 'Output' }));
+    await user.type(output.getByLabelText('Name'), 'Ada');
+    expect(output.getByRole('group', { name: 'Children' })).toBeInTheDocument();
+    expect(output.getByRole('heading', { name: 'Child 1' })).toBeInTheDocument();
+    expect(output.getByLabelText(/Child’s name/)).toHaveValue('Kim');
+    await user.click(output.getByRole('button', { name: 'Add Child' }));
+    expect(output.getByRole('heading', { name: 'Child 2' })).toBeInTheDocument();
+
+    const { container } = render(<Form definition={family} initialValues={{ name: 'Ada' }} />);
+    const preview = screen.getByRole('region', { name: 'Output' }).querySelector('form')!;
+    const standalone = container.querySelector('form')!;
+    // Rendering the second form took focus out of the preview's new item, marking it touched; do the same here.
+    const other = userEvent.setup();
+    await other.click(within(standalone).getByRole('button', { name: 'Add Child' }));
+    await other.tab();
+    expect(normalizeIds(preview.outerHTML)).toBe(normalizeIds(standalone.outerHTML));
+  });
+
+  it('moves and duplicates a whole group from the outline, keeping the definition valid', async () => {
+    const { user, definition } = setup(family);
+    await selectItem(user, 'children');
+    await user.click(screen.getByRole('button', { name: /^Duplicate/ }));
+    expect(findItem(definition(), 'children1')?.item).toMatchObject({ kind: 'repeat', title: 'Children' });
+    expect(findItem(definition(), 'childAge1')?.item.showIf).toEqual({ field: 'childName1', isNotEmpty: true });
+    expect(parseFormDef(definition()).success).toBe(true);
+    expect(checkDefinition(definition(), defaultRegistry).filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
 });

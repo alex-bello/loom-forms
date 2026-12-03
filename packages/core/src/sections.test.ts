@@ -238,7 +238,7 @@ describe('text output with sections', () => {
       ['terms', []],
     ]);
     const groups = groupTextEntries(entries.filter((entry) => !entry.empty));
-    expect(groups.map((group) => [group.headings.map((h) => `${h.level}:${h.section.id}`), group.entries.map((e) => e.field.id)])).toEqual([
+    expect(groups.map((group) => [group.headings.map((h) => `${h.level}:${h.section?.id}`), group.entries.map((e) => e.field.id)])).toEqual([
       [[], ['name']],
       [['1:contactSection'], ['contact.email', 'contact.byPhone']],
       [['2:phoneSection'], ['contact.phone']],

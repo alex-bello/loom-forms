@@ -213,3 +213,57 @@ describe('creating items', () => {
     expect(itemIds(insertItem(def, section, null, 0)).has('section1')).toBe(true);
   });
 });
+
+describe('repeating groups (kept, not edited)', () => {
+  const family: FormDef = {
+    id: 'family',
+    version: 1,
+    fields: [
+      { id: 'name', type: 'text' },
+      {
+        kind: 'repeat',
+        id: 'children',
+        title: 'Children',
+        itemLabel: 'Child',
+        fields: [
+          { id: 'childName', type: 'text' },
+          { id: 'childAge', type: 'number', showIf: { field: 'childName', isNotEmpty: true } },
+        ],
+      },
+      { kind: 'section', id: 'more', fields: [{ id: 'notes', type: 'textarea' }] },
+    ],
+  };
+
+  it('lists the group’s fields as inside it, so new ids never reuse theirs', () => {
+    const inside = listItems(family).filter(({ repeat }) => repeat === 'children').map(({ item }) => item.id);
+    expect(inside).toEqual(['childName', 'childAge']);
+    expect(findItem(family, 'childAge')).toMatchObject({ parent: 'children', depth: 1, repeat: 'children' });
+    expect(itemIds(family).has('childName')).toBe(true);
+    expect(uniqueId(family, 'childName')).toBe('childName1');
+  });
+
+  it('refuses inserting or moving anything into a group', () => {
+    expect(refusal(() => insertItem(family, { id: 'x', type: 'text' }, 'children', 0)).code).toBe('not-a-section');
+    expect(refusal(() => moveItem(family, 'name', 'children', 0)).code).toBe('not-a-section');
+  });
+
+  it('moves, duplicates and removes a whole group, keeping it valid', () => {
+    const moved = moveItem(family, 'children', 'more', 0);
+    expect(findItem(moved, 'childAge')).toMatchObject({ parent: 'children', depth: 2 });
+    expect(parseFormDef(moved).success).toBe(true);
+
+    const copy = duplicateItem(family, 'children');
+    expect(copy.id).toBe('children1');
+    expect(findItem(copy.definition, 'children1')?.item).toMatchObject({ kind: 'repeat', title: 'Children', itemLabel: 'Child' });
+    expect(findItem(copy.definition, 'childAge1')).toMatchObject({ parent: 'children1' });
+    expect(findItem(copy.definition, 'childAge1')?.item.showIf).toEqual({ field: 'childName1', isNotEmpty: true });
+    expect(parseFormDef(copy.definition).success).toBe(true);
+
+    expect(ids(removeItem(family, 'children').fields)).toEqual(['name', { more: ['notes'] }]);
+  });
+
+  it('counts a group toward the nesting limit', () => {
+    const deep = insertItem(family, nested(MAX_SECTION_DEPTH), null, 0);
+    expect(refusal(() => moveItem(deep, 'children', `s${MAX_SECTION_DEPTH}`, 0)).code).toBe('too-deep');
+  });
+});

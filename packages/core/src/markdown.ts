@@ -85,14 +85,14 @@ export interface MarkdownOptions extends TextOptions {
 }
 
 /**
- * Markdown: a bulleted list with one item per answered field. Titled sections
- * become headings (`###` for top-level sections, one level deeper per nesting,
- * at most `######`), each followed by its own list. Every label, value and
- * title is escaped.
+ * Markdown: a bulleted list with one item per answered field. Titled sections,
+ * titled repeating groups and each item of a repeating group become headings
+ * (`###` at the top level, one level deeper per nesting, at most `######`),
+ * each followed by its own list. Every label, value and title is escaped.
  */
 export function markdownFormatter(options: MarkdownOptions = {}): Formatter {
   return {
-    format(entries, definition) {
+    format(entries, definition, context) {
       const blocks: string[] = [];
       if (options.title) {
         if (definition.title) blocks.push(`## ${escapeInline(definition.title)}`);
@@ -104,12 +104,13 @@ export function markdownFormatter(options: MarkdownOptions = {}): Formatter {
       // group without a heading of its own switches the bullet character,
       // which CommonMark treats as the start of a new list.
       let marker: '-' | '*' = '*';
-      groupTextEntries(entries).forEach(({ headings, entries: group }, index) => {
-        for (const { section, level } of headings) {
-          blocks.push(`${'#'.repeat(Math.min(2 + level, 6))} ${escapeInline(section.title!)}`);
+      groupTextEntries(entries, context?.messages).forEach(({ headings, entries: group, moreItems }, index) => {
+        for (const { title, level } of headings) {
+          blocks.push(`${'#'.repeat(Math.min(2 + level, 6))} ${escapeInline(title)}`);
         }
         marker = headings.length > 0 || index === 0 ? '-' : marker === '-' ? '*' : '-';
         blocks.push(group.map((entry) => formatEntry(entry, marker)).join('\n'));
+        if (moreItems) blocks.push(escapeInline(moreItems.text));
       });
       return blocks.join('\n\n');
     },
