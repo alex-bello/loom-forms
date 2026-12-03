@@ -32,6 +32,9 @@ export const VALUE_SHAPES: Readonly<Record<string, (value: unknown) => boolean>>
   checkbox: (value) => typeof value === 'boolean',
   number: isNumberOrNull,
   select: isStringOrNull,
+  // The app's own type (shared/severity.ts): a level, or null when not set. Its `validate` then checks
+  // the level is one of the four, but never sees "" (the library counts it as empty), so "" is refused here.
+  severity: (value) => value === null || (typeof value === 'string' && value !== ''),
 };
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {

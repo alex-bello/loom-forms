@@ -14,6 +14,17 @@ export interface Ticket {
   createdAt: string;
 }
 
+/** One row of the staff ticket list (`GET /api/tickets`). */
+export interface TicketSummary {
+  id: number;
+  formId: string;
+  /** The title of the form version the ticket was filed with. */
+  formTitle: string;
+  definitionVersion: number;
+  createdAt: string;
+  status: string;
+}
+
 export interface NewTicket {
   formId: string;
   definitionVersion: number;

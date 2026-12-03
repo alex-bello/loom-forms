@@ -6,10 +6,11 @@ A small support desk that uses loom-forms the way an ordinary app would. The [pl
 2. A requester fills in the latest version.
 3. The server checks the answers again against that exact version.
 4. The server stores them.
+5. Staff read each ticket against the version it was filed with, and triage it with a second form.
 
 It is a React client (Vite, React Router) and a Node server (Hono, SQLite), in one package.
 
-> **Status:** step 1 of 4 (#37): the requester flow. Staff screens, a custom field type, the admin form editor and versions and migrations follow in #38–#40.
+> **Status:** step 2 of 4. #37 added the requester flow; #38 adds a custom field type (severity) and the staff screens. The admin form editor (#39) and versions and migrations (#40) follow.
 
 ## Running it
 
@@ -27,13 +28,24 @@ pnpm --filter support-desk start    # one Node process on http://127.0.0.1:3000 
 
 - **Data:** the database is `apps/support-desk/data/support-desk.db`, whichever folder you start from (set `SUPPORT_DESK_DB` to use another file). On first start it is filled with three request forms and a few tickets. `dev` and `start` share it by default.
 - **Starting over:** stop the server, then run `pnpm --filter support-desk reset`, which deletes `data/`. It doesn't touch a `SUPPORT_DESK_DB` file elsewhere; delete that yourself.
+- **After pulling a new step:** seeds are applied only to an empty database. If your database was created by an earlier step (for example, its Bug report has no Severity field), run `reset` to get the new seed.
 - **Restarting:** after changing server code, restart `dev`. Only the client reloads by itself.
 
 ## Roles are a demo, not security
 
-The server reads the caller's role (`requester`, `staff` or `admin`) from an `X-Demo-Role` header, so the code shows *where* role checks belong. Anyone can send any header. In a real app, take the role from your authentication instead ([src/server/roles.ts](src/server/roles.ts)). For now only saving form definitions needs a role (admin).
+Pick a role with the **Role** menu in the header. The browser keeps it in `localStorage` and sends it as an `X-Demo-Role` header on every request, including the library's `createHttpStore`. The server trusts that header, so the code shows *where* role checks belong. Anyone can send any header. In a real app, take the role from your authentication instead ([src/server/roles.ts](src/server/roles.ts), [src/client/role.tsx](src/client/role.tsx)).
+
+| Role | Can |
+| --- | --- |
+| Requester (default) | File requests. |
+| Staff | Also see every ticket and triage it (`/tickets`). |
+| Admin | Everything staff can, plus save form definitions. |
+
+A page or API call the current role may not use says which role to switch to (403 from the API).
 
 Because of that, `start` listens on `127.0.0.1` only, so other machines can't reach it. Setting `HOST=0.0.0.0` shares it with your network, admin rights included.
+
+It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` on its own port (and to `HOST`, if you set one), and refuses any other `Host` header with 403. Otherwise a website could use DNS rebinding to point its own name at `127.0.0.1` and call the API from your browser. To reach a shared server under another name or address, list them in `ALLOWED_HOSTS`, comma-separated (for example `HOST=0.0.0.0 ALLOWED_HOSTS=192.168.1.20,desk.lan`). `dev` checks the API too, but only against its fixed list: it answers `localhost`, `127.0.0.1` and `[::1]` on any port and ignores `ALLOWED_HOSTS` (only `start` reads it). To reach the desk under another name, use `start` with `ALLOWED_HOSTS`.
 
 ## Where to look
 
@@ -51,7 +63,13 @@ Because of that, `start` listens on `127.0.0.1` only, so other machines can't re
 | Recording the version answers were collected with | Tickets store `definitionVersion` | [src/server/tickets.ts](src/server/tickets.ts) |
 | Showing server-side errors, including repeat items ("Step 2: Description") | When the server rejects a request | [src/client/ErrorSummary.tsx](src/client/ErrorSummary.tsx) |
 | Retrying a submission (network failures and 5xx only), with the answers kept | When the server can't be reached | [src/client/pages/FillRequest.tsx](src/client/pages/FillRequest.tsx) |
-| Read-only view of stored answers: `<Form mode="display">` | The confirmation after filing | [src/client/pages/FillRequest.tsx](src/client/pages/FillRequest.tsx) |
+| Read-only view of stored answers: `<Form mode="display">` | The confirmation after filing; ticket detail | [src/client/pages/FillRequest.tsx](src/client/pages/FillRequest.tsx), [TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
+| A custom field type, written once: the core rules (`FieldTypeCore`: `toText`, `validate`, `propsSchema`) shared by browser and server, plus React `Edit` and `Display` | Severity on the Bug report and in triage | [src/shared/severity.ts](src/shared/severity.ts), [src/client/fields/severity.tsx](src/client/fields/severity.tsx) |
+| Registering it on both sides: `defaultRegistry.with(…)` and `coreRegistry.with(…)` | Every form, and every server check | [src/client/registry.ts](src/client/registry.ts), [src/server/registry.ts](src/server/registry.ts) |
+| Showing answers against the version they were given for: `loadSubmissionDefinition` | Ticket detail, after an admin changes the form | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
+| Markdown output: `renderMarkdown(definition, values, registry, { title: true })` | **Copy as markdown** on ticket detail | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
+| A second, fixed form that drives app logic: triage, whose Status answer is what the list filters on | Ticket detail, ticket list | [src/shared/triage.json](src/shared/triage.json), [src/server/tickets.ts](src/server/tickets.ts) |
+| Role checks on the client and the server | Role menu; `/tickets` as a requester | [src/client/role.tsx](src/client/role.tsx), [src/server/roles.ts](src/server/roles.ts) |
 
 ### What the server checks, and why
 
@@ -65,15 +83,17 @@ Never trust what the browser sends. [`cleanAndValidate`](src/server/values.ts) r
 
 The endpoint also accepts only `application/json`. That forces a CORS preflight for requests from other sites, which this server never answers, so a page elsewhere can't file tickets through a visitor's browser.
 
+Triage (`PUT /api/tickets/:id/triage`) goes through the same steps, against the fixed [triage definition](src/shared/triage.json). The last save wins: two staff saving at once don't see each other's changes.
+
 Errors come back as `422 { error, message, fieldErrors }`, keyed by value path such as `steps[1].description`. Other refusals are `400` (not the expected shape), `404` (no such form version), `413` (body over 1 MB) and `415` (not JSON), each as `{ error, message }`.
 
 ## Layout
 
 ```
-src/shared/   roles, ticket types, seed form definitions (JSON)
+src/shared/   roles, ticket types, severity.ts (the custom type's core rules), triage form, seed form definitions (JSON)
 src/server/   db.ts, sqliteStore.ts, values.ts, tickets.ts, roles.ts, seed.ts,
               app.ts (the Hono app), devServer.ts (Vite plugin), main.ts (production)
-src/client/   main.tsx, App.tsx, api.ts, registry.ts, ErrorSummary.tsx, pages/
+src/client/   main.tsx, App.tsx, api.ts, registry.ts, role.tsx, ErrorSummary.tsx, fields/severity.tsx, pages/
 src/test/     test helpers; client tests run the real server app in-process as `fetch`
 ```
 

@@ -1,45 +1,62 @@
 import { LoomFormsProvider } from '@loom-forms/react';
 import { Link, NavLink, Route, Routes } from 'react-router';
-import { ApiProvider } from './context';
 import type { Api } from './api';
+import { ApiProvider } from './context';
 import { FillRequest } from './pages/FillRequest';
 import { NewRequest } from './pages/NewRequest';
+import { TicketDetail } from './pages/TicketDetail';
+import { TicketList } from './pages/TicketList';
 import { clientRegistry } from './registry';
+import { canSee, RoleProvider, RoleSwitcher, useRole, type RoleStore } from './role';
 import { NotFound } from './Status';
 
 /**
- * The app shell. `<LoomFormsProvider>` sets the field types once for every
- * `<Form>` below it; the router comes from main.tsx (or a test).
+ * The app shell. `<LoomFormsProvider>` sets the field types (the built-ins
+ * and severity) once for every `<Form>` below it; the router comes from
+ * main.tsx (or a test). `roles` is the same store `api` reads its header from.
  *
  * Heading structure: each page has the `<h1>`, and a `<Form>` prints its
  * definition's title as an `<h2>` (with repeat items below it), so pages
  * don't repeat the form's title themselves.
  */
-export function App({ api }: { api: Api }) {
+export function App({ api, roles }: { api: Api; roles: RoleStore }) {
   return (
     <ApiProvider api={api}>
-      <LoomFormsProvider registry={clientRegistry}>
-        <a className="skip-link" href="#main">
-          Skip to content
-        </a>
-        <header className="app-header">
-          <Link to="/" className="app-name">
-            Support desk
-          </Link>
-          <nav aria-label="Main">
-            <NavLink to="/" end>
-              New request
-            </NavLink>
-          </nav>
-        </header>
-        <main id="main" className="app-main">
-          <Routes>
-            <Route path="/" element={<NewRequest />} />
-            <Route path="/new/:formId" element={<FillRequest />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </main>
-      </LoomFormsProvider>
+      <RoleProvider store={roles}>
+        <LoomFormsProvider registry={clientRegistry}>
+          <a className="skip-link" href="#main">
+            Skip to content
+          </a>
+          <Header />
+          <main id="main" className="app-main">
+            <Routes>
+              <Route path="/" element={<NewRequest />} />
+              <Route path="/new/:formId" element={<FillRequest />} />
+              <Route path="/tickets" element={<TicketList />} />
+              <Route path="/tickets/:id" element={<TicketDetail />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </main>
+        </LoomFormsProvider>
+      </RoleProvider>
     </ApiProvider>
+  );
+}
+
+function Header() {
+  const [role] = useRole();
+  return (
+    <header className="app-header">
+      <Link to="/" className="app-name">
+        Support desk
+      </Link>
+      <nav aria-label="Main">
+        <NavLink to="/" end>
+          New request
+        </NavLink>
+        {canSee(role, 'staff') && <NavLink to="/tickets">Tickets</NavLink>}
+      </nav>
+      <RoleSwitcher />
+    </header>
   );
 }

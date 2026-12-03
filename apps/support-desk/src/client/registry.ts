@@ -1,8 +1,8 @@
 import { defaultRegistry } from '@loom-forms/react';
+import { severityField } from './fields/severity';
 
 /**
- * The field types this app renders: the built-ins with their default
- * components. Custom types are added here with `defaultRegistry.with(…)`,
- * and their rules in server/registry.ts as well.
+ * The field types every `<Form>` in the app can use: the library's built-ins
+ * plus the app's own severity type. Given once, to `<LoomFormsProvider>`.
  */
-export const clientRegistry = defaultRegistry;
+export const clientRegistry = defaultRegistry.with(severityField);

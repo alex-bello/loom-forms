@@ -1,7 +1,9 @@
 import type { FieldRegistry, FormValues, StorageAdapter } from '@loom-forms/core';
-import { Hono } from 'hono';
-import type { Ticket } from '../shared/tickets';
+import { Hono, type Context } from 'hono';
+import type { Ticket, TicketSummary } from '../shared/tickets';
+import { isTicketStatus, TICKET_STATUSES, TRIAGE_DEFINITION } from '../shared/triage';
 import type { Database } from './db';
+import { requireRole } from './roles';
 import { cleanAndValidate, isPlainObject } from './values';
 
 interface TicketRow {
@@ -14,9 +16,9 @@ interface TicketRow {
   created_at: string;
 }
 
-/** Status lives in the triage form's values; a ticket nobody has triaged yet is open. */
-const TICKET_COLUMNS = `id, form_id, definition_version, answers, triage, created_at,
-  COALESCE(json_extract(triage, '$.status'), 'open') AS status`;
+/** Status lives in the triage form's values; a ticket nobody has triaged yet is open (D21). */
+const STATUS = `COALESCE(json_extract(triage, '$.status'), 'open')`;
+const TICKET_COLUMNS = `id, form_id, definition_version, answers, triage, created_at, ${STATUS} AS status`;
 
 function toTicket(row: TicketRow): Ticket {
   return {
@@ -41,7 +43,70 @@ export function insertTicket(
   return toTicket(db.prepare(`SELECT ${TICKET_COLUMNS} FROM tickets WHERE id = ?`).get(lastInsertRowid) as unknown as TicketRow);
 }
 
+/** Replaces a ticket's triage with values that have already been cleaned and validated. */
+export function saveTriage(db: Database, id: number, triage: FormValues): Ticket | undefined {
+  db.prepare('UPDATE tickets SET triage = ? WHERE id = ?').run(JSON.stringify(triage), id);
+  return findTicket(db, id);
+}
+
+export function findTicket(db: Database, id: number): Ticket | undefined {
+  const row = db.prepare(`SELECT ${TICKET_COLUMNS} FROM tickets WHERE id = ?`).get(id) as unknown as TicketRow | undefined;
+  return row && toTicket(row);
+}
+
+/**
+ * Every ticket, newest first, with the title of the form version it was filed
+ * with (or its form ID, if that version or its title is missing).
+ */
+export function listTickets(db: Database, status?: string): TicketSummary[] {
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.form_id, t.definition_version, t.created_at, ${STATUS} AS status, f.title
+       FROM tickets t LEFT JOIN form_versions f ON f.form_id = t.form_id AND f.version = t.definition_version
+       WHERE ? IS NULL OR ${STATUS} = ?
+       ORDER BY t.created_at DESC, t.id DESC`,
+    )
+    .all(status ?? null, status ?? null) as unknown as Array<{
+    id: number;
+    form_id: string;
+    definition_version: number;
+    created_at: string;
+    status: string;
+    title: string | null;
+  }>;
+  return rows.map((row) => ({
+    id: row.id,
+    formId: row.form_id,
+    formTitle: row.title ?? row.form_id,
+    definitionVersion: row.definition_version,
+    createdAt: row.created_at,
+    status: row.status,
+  }));
+}
+
 const isPositiveInteger = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0;
+
+/** The `:id` route parameter as a ticket ID, or `undefined` if it can't be one. */
+const ticketId = (c: Context) => {
+  const id = Number(c.req.param('id'));
+  return /^[1-9][0-9]*$/.test(c.req.param('id') ?? '') && Number.isSafeInteger(id) ? id : undefined;
+};
+
+/**
+ * The JSON body of a write, or the response to send instead. Requiring JSON
+ * makes a cross-site request need a CORS preflight, which this server never
+ * grants, so other sites can't write through a visitor's browser.
+ */
+async function readJson(c: Context): Promise<{ body: unknown } | { response: Response }> {
+  if (!/^application\/json\s*(;|$)/i.test(c.req.header('Content-Type') ?? '')) {
+    return { response: c.json({ error: 'unsupported-media-type', message: 'Send the body as application/json' }, 415) };
+  }
+  try {
+    return { body: await c.req.json() };
+  } catch {
+    return { response: c.json({ error: 'bad-request', message: 'The body must be JSON' }, 400) };
+  }
+}
 
 export function ticketRoutes({ db, store, registry }: { db: Database; store: StorageAdapter; registry: FieldRegistry }) {
   const routes = new Hono();
@@ -50,17 +115,9 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
   // version the browser rendered, which may be older than the latest one if
   // an admin saved while the requester was typing.
   routes.post('/', async (c) => {
-    // Requiring JSON makes a cross-site POST need a CORS preflight, which this
-    // server never grants, so other sites can't file tickets through a visitor's browser.
-    if (!/^application\/json\b/i.test(c.req.header('Content-Type') ?? '')) {
-      return c.json({ error: 'unsupported-media-type', message: 'Send the ticket as application/json' }, 415);
-    }
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: 'bad-request', message: 'The body must be JSON' }, 400);
-    }
+    const read = await readJson(c);
+    if ('response' in read) return read.response;
+    const { body } = read;
     if (
       !isPlainObject(body) ||
       typeof body.formId !== 'string' ||
@@ -79,6 +136,40 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
     }
     const ticket = insertTicket(db, { formId: definition.id, definitionVersion: definition.version, values: result.values });
     return c.json(ticket, 201);
+  });
+
+  // Staff (and admins) see every ticket. The role check runs before anything is read.
+  routes.get('/', requireRole('staff'), (c) => {
+    const status = c.req.query('status');
+    if (status !== undefined && !isTicketStatus(status)) {
+      const known = TICKET_STATUSES.map((option) => option.value).join(', ');
+      return c.json({ error: 'bad-request', message: `Unknown status "${status}"; use one of ${known}` }, 400);
+    }
+    return c.json({ tickets: listTickets(db, status) });
+  });
+
+  routes.get('/:id', requireRole('staff'), (c) => {
+    const id = ticketId(c);
+    const ticket = id === undefined ? undefined : findTicket(db, id);
+    return ticket ? c.json(ticket) : c.json({ error: 'not-found', message: 'No such ticket' }, 404);
+  });
+
+  // Triage is a loom form too, checked with the same pipeline as a ticket,
+  // against the fixed triage definition. The last save wins.
+  routes.put('/:id/triage', requireRole('staff'), async (c) => {
+    const id = ticketId(c);
+    if (id === undefined || !findTicket(db, id)) return c.json({ error: 'not-found', message: 'No such ticket' }, 404);
+    const read = await readJson(c);
+    if ('response' in read) return read.response;
+    const { body } = read;
+    if (!isPlainObject(body) || !isPlainObject(body.values)) {
+      return c.json({ error: 'bad-request', message: 'Send { values }' }, 400);
+    }
+    const result = cleanAndValidate(TRIAGE_DEFINITION, body.values, registry);
+    if (!result.ok) {
+      return c.json({ error: 'invalid', message: 'Some answers need fixing', fieldErrors: result.fieldErrors }, 422);
+    }
+    return c.json(saveTriage(db, id, result.values));
   });
 
   return routes;

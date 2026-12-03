@@ -1,43 +1,34 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { screen, waitFor, within } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SupportDesk } from '../server/app';
 import { axeViolations } from '../test/axe';
-import { createTestDesk, fetchFor, storedAnswers } from '../test/desk';
-import { createApi } from './api';
-import { App } from './App';
+import { createTestDesk, storedAnswers } from '../test/desk';
+import { fetchWith as fakeFetch, renderApp as render } from '../test/render';
 
 let desk: SupportDesk;
 beforeEach(async () => {
   desk = await createTestDesk();
 });
 
-/** Renders the app at `path`, talking to the real server app (or `fetch`, to fake one). */
-function renderApp(path: string, fetch: typeof globalThis.fetch = fetchFor(desk)) {
-  const user = userEvent.setup();
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <App api={createApi({ fetch })} />
-    </MemoryRouter>,
-  );
-  return user;
-}
-
-/** The server, except that requests matching `intercept` get its response instead. */
-function fetchWith(intercept: (request: Request) => Response | undefined | Promise<Response | undefined>): typeof globalThis.fetch {
-  const real = fetchFor(desk);
-  return async (input, init) => {
-    const request = new Request(new URL(String(input), 'http://localhost'), init);
-    return (await intercept(request.clone())) ?? real(input, init);
-  };
-}
+/** Renders the app at `path` as a requester, talking to the real server app (or `fetch`, to fake one). */
+const renderApp = (path: string, fetch?: typeof globalThis.fetch) => render(desk, path, { fetch }).user;
+const fetchWith = (intercept: Parameters<typeof fakeFetch>[1]) => fakeFetch(desk, intercept);
 
 const textbox = (name: string | RegExp) => screen.getByRole('textbox', { name });
+const ticketCount = () => (desk.db.prepare('SELECT COUNT(*) AS count FROM tickets').get() as { count: number }).count;
 
-async function fillBugReport(user: ReturnType<typeof userEvent.setup>) {
+/** Fills in every Bug report answer, choosing High severity by keyboard unless `severity` is false. */
+async function fillBugReport(user: ReturnType<typeof userEvent.setup>, { severity = true } = {}) {
   await screen.findByRole('heading', { level: 2, name: 'Bug report' });
   await user.type(textbox(/Summary/), 'Export button does nothing');
+  if (severity) {
+    // Severity by keyboard only: Tab into the group, then the arrow keys move and select.
+    await user.tab();
+    expect(screen.getByRole('radio', { name: 'Low' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'High' })).toBeChecked();
+  }
   await user.selectOptions(screen.getByRole('combobox', { name: /Product/ }), 'web');
   await user.type(screen.getAllByRole('textbox', { name: /Description/ })[0]!, 'Choose Export, then CSV');
   await user.click(screen.getByRole('button', { name: 'Add Step' }));
@@ -88,6 +79,7 @@ describe('filing a request', () => {
     const id = Number(/#(\d+)/.exec(heading.textContent!)![1]);
     expect(storedAnswers(desk, id)).toEqual({
       summary: 'Export button does nothing',
+      severity: 'high',
       product: 'web',
       appVersion: '',
       steps: [{ description: 'Open a report' }, { description: 'Choose Export, then CSV' }],
@@ -96,10 +88,51 @@ describe('filing a request', () => {
     });
     // The confirmation renders the stored answers with the same definition, in display mode.
     expect(screen.getByText('Web app')).toBeInTheDocument();
+    expect(screen.getByText('High')).toHaveClass('severity-badge');
     const [first, second] = ['Open a report', 'Choose Export, then CSV'].map((text) => screen.getByText(text));
     expect(first!.compareDocumentPosition(second!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('A stray step')).not.toBeInTheDocument();
     expect(await axeViolations()).toEqual([]);
+  });
+
+  it('describes the severity question on the group and on each level', async () => {
+    renderApp('/new/bug-report');
+    const group = await screen.findByRole('radiogroup', { name: 'Severity' });
+    expect(group).toHaveAccessibleDescription(/How badly does this affect your work/);
+    expect(within(group).getByRole('radio', { name: 'Medium' })).toHaveAccessibleDescription(/How badly does this affect your work/);
+  });
+
+  it('blocks a bug report without a severity in the browser, then files it once one is chosen', async () => {
+    const posts: Request[] = [];
+    const user = renderApp(
+      '/new/bug-report',
+      fetchWith((request) => {
+        if (request.method === 'POST') posts.push(request);
+        return undefined;
+      }),
+    );
+    await fillBugReport(user, { severity: false });
+    const before = ticketCount();
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    const group = screen.getByRole('radiogroup', { name: 'Severity' });
+    await waitFor(() => expect(group).toHaveFocus());
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAccessibleDescription(/This field is required/);
+    expect(posts).toHaveLength(0);
+    expect(ticketCount()).toBe(before);
+    expect(await axeViolations()).toEqual([]);
+
+    // From the focused group, Tab reaches the first level and the arrow keys choose.
+    await user.tab();
+    expect(screen.getByRole('radio', { name: 'Low' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'Medium' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+    const heading = await screen.findByRole('heading', { level: 1, name: /^Ticket #\d+ submitted$/ });
+    expect(posts).toHaveLength(1);
+    expect(ticketCount()).toBe(before + 1);
+    expect(storedAnswers(desk, Number(/#(\d+)/.exec(heading.textContent!)![1]))).toMatchObject({ severity: 'medium' });
   });
 
   it('shows conditional fields only while their condition holds, and never stores hidden ones', async () => {

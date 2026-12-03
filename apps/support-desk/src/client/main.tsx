@@ -5,13 +5,16 @@ import '@loom-forms/react/styles.css'; // optional: the library's default look f
 import './app.css';
 import { createApi } from './api';
 import { App } from './App';
+import { browserStorage, createRoleStore } from './role';
 
-const api = createApi();
+// One role store: the header's switcher writes it, and every API request reads it.
+const roles = createRoleStore(browserStorage());
+const api = createApi({ role: roles.get });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <App api={api} />
+      <App api={api} roles={roles} />
     </BrowserRouter>
   </StrictMode>,
 );

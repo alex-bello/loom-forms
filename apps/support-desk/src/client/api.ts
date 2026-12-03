@@ -1,6 +1,6 @@
-import { createHttpStore, type FieldErrors, type StorageAdapter } from '@loom-forms/react';
+import { createHttpStore, type FieldErrors, type FormValues, type StorageAdapter } from '@loom-forms/react';
 import { ROLE_HEADER, type Role } from '../shared/roles';
-import type { ErrorBody, NewTicket, Ticket } from '../shared/tickets';
+import type { ErrorBody, NewTicket, Ticket, TicketSummary } from '../shared/tickets';
 
 /** A failed API call. `fieldErrors` is set when the server rejected the answers (422). */
 export class ApiError extends Error {
@@ -19,27 +19,35 @@ export interface Api {
   /** Form definitions, through the library's storage contract (`/api/forms`). */
   store: StorageAdapter;
   createTicket(ticket: NewTicket): Promise<Ticket>;
+  /** Staff only: every ticket, or those with one status, newest first. */
+  listTickets(status: string | undefined, signal?: AbortSignal): Promise<TicketSummary[]>;
+  /** Staff only. Resolves to `undefined` if there is no such ticket. */
+  getTicket(id: number, signal?: AbortSignal): Promise<Ticket | undefined>;
+  /** Staff only: replaces the ticket's triage. */
+  saveTriage(id: number, values: FormValues): Promise<Ticket>;
 }
 
 export interface ApiOptions {
   /** Defaults to the browser's `fetch`; tests pass the server app instead. */
   fetch?: typeof globalThis.fetch;
-  /** The current demo role, sent with every request. */
+  /** The current demo role, read for every request and sent in a header. */
   role?: () => Role;
 }
 
 export function createApi({ fetch: fetchImpl = (input, init) => globalThis.fetch(input, init), role = () => 'requester' }: ApiOptions = {}): Api {
   const headers = () => ({ [ROLE_HEADER]: role() });
 
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function request<T>(method: string, path: string, { body, signal }: { body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
     let response: Response;
     try {
       response = await fetchImpl(`/api${path}`, {
         method,
         headers: { 'Content-Type': 'application/json', ...headers() },
+        signal,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-    } catch {
+    } catch (error) {
+      if (signal?.aborted) throw error;
       throw new ApiError(undefined, 'network', 'Could not reach the server. Check your connection and try again.');
     }
     const data: unknown = await response.json().catch(() => undefined);
@@ -53,6 +61,18 @@ export function createApi({ fetch: fetchImpl = (input, init) => globalThis.fetch
   return {
     // The same `StorageAdapter` interface as the server's SQLite store, over HTTP.
     store: createHttpStore({ baseUrl: '/api', headers, fetch: fetchImpl }),
-    createTicket: (ticket) => request<Ticket>('POST', '/tickets', ticket),
+    createTicket: (ticket) => request<Ticket>('POST', '/tickets', { body: ticket }),
+    listTickets: async (status, signal) =>
+      (await request<{ tickets: TicketSummary[] }>('GET', `/tickets${status ? `?status=${encodeURIComponent(status)}` : ''}`, { signal }))
+        .tickets,
+    getTicket: async (id, signal) => {
+      try {
+        return await request<Ticket>('GET', `/tickets/${id}`, { signal });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return undefined;
+        throw error;
+      }
+    },
+    saveTriage: (id, values) => request<Ticket>('PUT', `/tickets/${id}/triage`, { body: { values } }),
   };
 }

@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SupportDesk } from './app';
-import { MAX_BODY_BYTES } from './app';
+import { createApp, MAX_BODY_BYTES } from './app';
+import { openDatabase } from './db';
+import { allowedHostsFor } from './hosts';
 import { createTestDesk, send, storedAnswers } from '../test/desk';
 
 let desk: SupportDesk;
@@ -16,6 +18,7 @@ const bugReport = (values: Record<string, unknown> = {}) => ({
   definitionVersion: 1,
   values: {
     summary: 'Crash on save',
+    severity: 'critical',
     product: 'ios',
     steps: [{ description: 'Open the editor' }, { description: 'Tap Save' }],
     expected: 'It saves',
@@ -143,6 +146,15 @@ describe('POST /api/tickets', () => {
     expect(desk.db.prepare('SELECT COUNT(*) AS n FROM tickets').get()).toEqual({ n: 3 });
   });
 
+  it('accepts application/json with parameters, but not other JSON-based media types', async () => {
+    const post = (contentType: string) =>
+      desk.app.request('/api/tickets', { method: 'POST', headers: { 'Content-Type': contentType }, body: JSON.stringify(bugReport()) });
+    expect((await post('application/json-patch+json')).status).toBe(415);
+    expect((await post('application/jsonx')).status).toBe(415);
+    expect((await post('application/json; charset=utf-8')).status).toBe(201);
+    expect((await post('Application/JSON')).status).toBe(201);
+  });
+
   it('refuses answers for a field type the server has no value check for', async () => {
     const form = { id: 'odd', version: 1, title: 'Odd', fields: [{ id: 'm', type: 'mystery', label: 'Mystery' }] };
     expect((await send(desk, 'POST', '/api/forms/odd/versions', { expectedVersion: null, definition: form }, 'admin')).status).toBe(201);
@@ -155,6 +167,155 @@ describe('POST /api/tickets', () => {
     const response = await send(desk, 'POST', '/api/tickets', bugReport({ actual: 'x'.repeat(MAX_BODY_BYTES) }));
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ error: 'too-large' });
+  });
+});
+
+describe('severity, the app’s own field type', () => {
+  it('is required on the bug report, and must be one of the four levels', async () => {
+    const missing = await send(desk, 'POST', '/api/tickets', bugReport({ severity: null }));
+    expect(missing.status).toBe(422);
+    expect((await missing.json()).fieldErrors).toEqual({ severity: expect.any(String) });
+
+    const unknown = await send(desk, 'POST', '/api/tickets', bugReport({ severity: 'urgent' }));
+    expect(unknown.status).toBe(422);
+    expect((await unknown.json()).fieldErrors).toEqual({ severity: 'Choose Low, Medium, High or Critical' });
+
+    // "" counts as empty to the library, so its own check never sees it: the shape check refuses it.
+    const blank = await send(desk, 'POST', '/api/tickets', bugReport({ severity: '' }));
+    expect(blank.status).toBe(422);
+    expect((await blank.json()).fieldErrors).toEqual({ severity: expect.any(String) });
+
+    const wrongType = await send(desk, 'POST', '/api/tickets', bugReport({ severity: 3 }));
+    expect((await wrongType.json()).fieldErrors).toEqual({ severity: 'This answer has the wrong type of value' });
+    expect(ticketCount()).toBe(3);
+  });
+});
+
+/** The staff ticket list as `role` sees it, or the response if it isn't 200. */
+async function listAs(role: 'staff' | 'admin', query = '') {
+  const response = await send(desk, 'GET', `/api/tickets${query}`, undefined, role);
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { tickets: Array<{ id: number; status: string; formTitle: string }> }).tickets;
+}
+
+const triage = (id: number, values: unknown, role: 'requester' | 'staff' | 'admin' = 'staff') =>
+  send(desk, 'PUT', `/api/tickets/${id}/triage`, { values }, role);
+
+describe('staff ticket API', () => {
+  it('lists every ticket newest first with its form title and status; untriaged tickets are open', async () => {
+    const tickets = await listAs('staff');
+    expect(tickets.map(({ id, formTitle, status }) => ({ id, formTitle, status }))).toEqual([
+      { id: 3, formTitle: 'Access request', status: 'open' },
+      { id: 2, formTitle: 'Refund request', status: 'closed' },
+      { id: 1, formTitle: 'Bug report', status: 'in-progress' },
+    ]);
+    expect(tickets[0]).toEqual({ id: 3, formId: 'access-request', formTitle: 'Access request', definitionVersion: 1, createdAt: expect.any(String), status: 'open' });
+  });
+
+  it('filters by status, and refuses statuses that don’t exist', async () => {
+    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([3]);
+    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([2]);
+    const unknown = await send(desk, 'GET', '/api/tickets?status=done', undefined, 'staff');
+    expect(unknown.status).toBe(400);
+  });
+
+  it('returns one ticket with its answers and triage, or 404', async () => {
+    const response = await send(desk, 'GET', '/api/tickets/1', undefined, 'staff');
+    expect(await response.json()).toMatchObject({
+      id: 1,
+      formId: 'bug-report',
+      definitionVersion: 1,
+      values: { summary: 'Export button does nothing', severity: 'high' },
+      triage: { status: 'in-progress', assignee: 'Priya' },
+      status: 'in-progress',
+    });
+    for (const id of ['99', 'abc', '0', '1.5']) {
+      expect((await send(desk, 'GET', `/api/tickets/${id}`, undefined, 'staff')).status).toBe(404);
+    }
+  });
+
+  it('saves triage through the same clean-and-validate pipeline, and the status follows it', async () => {
+    const response = await triage(3, { status: 'closed', assignee: 'Lee', confirmedSeverity: 'low', secret: 'x' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 3, status: 'closed', triage: { status: 'closed', assignee: 'Lee', confirmedSeverity: 'low' } });
+    expect((await (await send(desk, 'GET', '/api/tickets/3', undefined, 'staff')).json()).triage).not.toHaveProperty('secret');
+    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([3, 2]);
+  });
+
+  it('rejects invalid triage with 422 and keeps the previous one', async () => {
+    const unknownStatus = await triage(1, { status: 'done' });
+    expect(unknownStatus.status).toBe(422);
+    expect((await unknownStatus.json()).fieldErrors).toEqual({ status: expect.any(String) });
+    expect((await (await triage(1, { status: 'open', notes: 42 })).json()).fieldErrors).toEqual({ notes: expect.any(String) });
+    expect((await (await triage(1, { status: 'open', confirmedSeverity: 'urgent' })).json()).fieldErrors).toEqual({
+      confirmedSeverity: expect.any(String),
+    });
+    expect((await triage(1, {})).status).toBe(422); // status is required
+    expect((await listAs('staff', '?status=in-progress')).map((ticket) => ticket.id)).toEqual([1]);
+  });
+
+  it('stores an optional severity left unset as null, and refuses "" instead of storing it', async () => {
+    const blank = await triage(3, { status: 'open', confirmedSeverity: '' });
+    expect(blank.status).toBe(422);
+    expect((await blank.json()).fieldErrors).toEqual({ confirmedSeverity: 'This answer has the wrong type of value' });
+    expect((await (await triage(3, { status: 'open', confirmedSeverity: null })).json()).triage).toMatchObject({ confirmedSeverity: null });
+  });
+
+  it('still lists a ticket whose form version is missing, under its form ID', async () => {
+    desk.db.exec('PRAGMA foreign_keys = OFF');
+    desk.db.prepare("DELETE FROM form_versions WHERE form_id = 'access-request'").run();
+    const tickets = await listAs('staff');
+    expect(tickets.map(({ id, formTitle }) => ({ id, formTitle }))).toEqual([
+      { id: 3, formTitle: 'access-request' },
+      { id: 2, formTitle: 'Refund request' },
+      { id: 1, formTitle: 'Bug report' },
+    ]);
+  });
+
+  it('answers malformed triage requests with 400, 404 or 415', async () => {
+    expect((await send(desk, 'PUT', '/api/tickets/1/triage', { status: 'open' }, 'staff')).status).toBe(400);
+    expect((await triage(99, { status: 'open' })).status).toBe(404);
+    const text = await desk.app.request('/api/tickets/1/triage', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/plain', 'X-Demo-Role': 'staff' },
+      body: JSON.stringify({ values: { status: 'closed' } }),
+    });
+    expect(text.status).toBe(415);
+  });
+
+  it('is for staff and admins only: requesters get 403 before anything is read or written', async () => {
+    for (const path of ['/api/tickets', '/api/tickets?status=open', '/api/tickets/1', '/api/tickets/99']) {
+      const response = await send(desk, 'GET', path, undefined, 'requester');
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: 'forbidden' });
+    }
+    expect((await triage(3, { status: 'closed' }, 'requester')).status).toBe(403);
+    expect((await listAs('admin', '?status=open')).map((ticket) => ticket.id)).toEqual([3]);
+    expect((await triage(3, { status: 'closed' }, 'admin')).status).toBe(200);
+  });
+});
+
+describe('Host header check (DNS rebinding)', () => {
+  const get = (app: SupportDesk['app'], host: string) =>
+    app.request(`http://${host}/api/tickets/1`, { headers: { 'X-Demo-Role': 'staff' } });
+
+  it('answers this machine’s own names, and refuses any other with 403 by default', async () => {
+    for (const host of ['localhost', 'localhost:5174', '127.0.0.1:3000', '[::1]:3000']) expect((await get(desk.app, host)).status).toBe(200);
+    const foreign = await get(desk.app, 'attacker.example:3000');
+    expect(foreign.status).toBe(403);
+    expect(await foreign.json()).toMatchObject({ error: 'forbidden' });
+    expect((await get(desk.app, 'attacker.example')).status).toBe(403);
+  });
+
+  it('checks the port, the configured HOST and ALLOWED_HOSTS when start passes them', async () => {
+    const allowedHosts = allowedHostsFor({ port: 3000, host: '10.0.0.5', extra: 'desk.lan, ::2' });
+    const { app } = createApp({ db: openDatabase(':memory:'), logError: () => {}, allowedHosts });
+    const status = async (host: string) => (await app.request(`http://${host}/api/forms`)).status;
+    for (const host of ['localhost:3000', 'localhost', '127.0.0.1:3000', '[::1]:3000', '10.0.0.5:3000', 'desk.lan:3000', '[::2]:3000']) {
+      expect(await status(host)).toBe(200);
+    }
+    for (const host of ['localhost:4000', 'attacker.example:3000', 'attacker.example']) expect(await status(host)).toBe(403);
+    expect(allowedHostsFor({ port: 3000, host: '0.0.0.0' }).hostnames).toEqual(['localhost', '127.0.0.1', '[::1]']);
   });
 });
 

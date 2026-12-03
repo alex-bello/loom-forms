@@ -6,6 +6,13 @@
   "fields": [
     { "id": "summary", "type": "text", "label": "Summary", "required": true, "validation": { "maxLength": 120 } },
     {
+      "id": "severity",
+      "type": "severity",
+      "label": "Severity",
+      "description": "How badly does this affect your work?",
+      "required": true
+    },
+    {
       "kind": "section",
       "id": "where",
       "title": "Where it happened",

@@ -2,6 +2,7 @@ import { createContractHandler, type StorageAdapter } from '@loom-forms/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { openDatabase, type Database } from './db';
+import { allowHosts, LOCAL_HOSTNAMES, type AllowedHosts } from './hosts';
 import { serverRegistry } from './registry';
 import { requireRole } from './roles';
 import { seedIfEmpty } from './seed';
@@ -21,9 +22,19 @@ export interface SupportDesk {
  * Response, so it runs under Vite in development (devServer.ts), under Node
  * in production (main.ts), and in tests through `app.request()`.
  */
-export function createApp({ db, logError = console.error }: { db: Database; logError?: (error: unknown) => void }): SupportDesk {
+export interface AppOptions {
+  db: Database;
+  logError?: (error: unknown) => void;
+  /** Host headers to answer; anything else gets 403 (see hosts.ts). Defaults to this machine's own names, any port. */
+  allowedHosts?: AllowedHosts;
+}
+
+export function createApp({ db, logError = console.error, allowedHosts = { hostnames: LOCAL_HOSTNAMES } }: AppOptions): SupportDesk {
   const store = createSqliteStore(db);
   const app = new Hono();
+
+  // First, so it covers every route, including the static files main.ts adds.
+  app.use('*', allowHosts(allowedHosts));
 
   app.use(
     '/api/*',
@@ -52,9 +63,9 @@ export function createApp({ db, logError = console.error }: { db: Database; logE
 }
 
 /** Opens the database, seeds it on first run, and builds the app. */
-export async function startSupportDesk(databasePath?: string): Promise<SupportDesk> {
+export async function startSupportDesk({ databasePath, allowedHosts }: { databasePath?: string; allowedHosts?: AllowedHosts } = {}): Promise<SupportDesk> {
   const db = openDatabase(databasePath);
-  const desk = createApp({ db });
+  const desk = createApp({ db, allowedHosts });
   await seedIfEmpty(db, desk.store, serverRegistry);
   return desk;
 }

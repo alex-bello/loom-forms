@@ -1,0 +1,25 @@
+{
+  "id": "triage",
+  "version": 1,
+  "title": "Triage",
+  "description": "Only staff see this. Saving it replaces the previous triage.",
+  "fields": [
+    {
+      "id": "status",
+      "type": "select",
+      "label": "Status",
+      "required": true,
+      "defaultValue": "open",
+      "props": {
+        "options": [
+          { "value": "open", "label": "Open" },
+          { "value": "in-progress", "label": "In progress" },
+          { "value": "closed", "label": "Closed" }
+        ]
+      }
+    },
+    { "id": "assignee", "type": "text", "label": "Assignee", "validation": { "maxLength": 80 } },
+    { "id": "confirmedSeverity", "type": "severity", "label": "Confirmed severity" },
+    { "id": "notes", "type": "textarea", "label": "Internal notes", "validation": { "maxLength": 2000 } }
+  ]
+}
