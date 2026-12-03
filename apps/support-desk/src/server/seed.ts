@@ -2,6 +2,7 @@ import { parseFormDef, type FieldRegistry, type FormDef, type FormValues, type S
 import accessRequest from '../shared/seed/access-request.json';
 import bugReport from '../shared/seed/bug-report.json';
 import refundRequest from '../shared/seed/refund-request.json';
+import refundRequestV2 from '../shared/seed/refund-request.v2.json';
 import type { Database } from './db';
 import { TRIAGE_DEFINITION } from '../shared/triage';
 import { insertTicket, saveTriage } from './tickets';
@@ -14,10 +15,20 @@ function definitionFrom(json: unknown): FormDef {
   return result.data;
 }
 
-export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest].map(definitionFrom);
+/**
+ * Every seeded form version, in the order they are saved. Refund request has
+ * two: version 2 renames a field and a reason value, and its `migrations` say
+ * how to carry version 1 answers forward.
+ */
+export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2].map(definitionFrom);
 
-/** Sample tickets, oldest first. Some are already triaged, so the list shows each status. */
-export const SEED_TICKETS: ReadonlyArray<{ formId: string; values: FormValues; triage?: FormValues }> = [
+/**
+ * Sample tickets, oldest first. Some are already triaged, so the list shows each status.
+ * `version` is the form version the values were collected with (1 if left out); the
+ * values use that version's keys, so the Refund request on version 1 uses `orderNumber`
+ * and the reason `damaged`, which version 2 calls `order.number` and `damaged-in-transit`.
+ */
+export const SEED_TICKETS: ReadonlyArray<{ formId: string; version?: number; values: FormValues; triage?: FormValues }> = [
   {
     formId: 'bug-report',
     values: {
@@ -44,6 +55,11 @@ export const SEED_TICKETS: ReadonlyArray<{ formId: string; values: FormValues; t
       justification: 'I build the weekly support metrics report.',
     },
   },
+  {
+    formId: 'refund-request',
+    version: 2,
+    values: { order: { number: 'CD-654321' }, reason: 'late', resolution: 'replacement' },
+  },
 ];
 
 /**
@@ -60,15 +76,19 @@ export async function seedIfEmpty(db: Database, store: StorageAdapter, registry:
     if (!result.ok) throw new Error(`Invalid seed values for ${definition.id}: ${JSON.stringify(result.fieldErrors)}`);
     return result.values;
   };
-  const tickets = SEED_TICKETS.map(({ formId, values, triage }) => {
-    const definition = SEED_FORMS.find((form) => form.id === formId);
-    if (!definition) throw new Error(`Seed ticket for unknown form ${formId}`);
-    return { formId, values: checked(definition, values), triage: triage && checked(TRIAGE_DEFINITION, triage) };
+  const tickets = SEED_TICKETS.map(({ formId, version = 1, values, triage }) => {
+    const definition = SEED_FORMS.find((form) => form.id === formId && form.version === version);
+    if (!definition) throw new Error(`Seed ticket for unknown form ${formId} version ${version}`);
+    return { definition, values: checked(definition, values), triage: triage && checked(TRIAGE_DEFINITION, triage) };
   });
-  const saved = new Map<string, FormDef>();
-  for (const form of SEED_FORMS) saved.set(form.id, await store.save(form, { expectedVersion: null }));
-  for (const { formId, values, triage } of tickets) {
-    const ticket = insertTicket(db, { formId, definitionVersion: saved.get(formId)!.version, values });
+  // Versions are appended through the store like an admin's saves: the first
+  // with `expectedVersion: null`, each later one naming the version before it.
+  for (const form of SEED_FORMS) {
+    const saved = await store.save(form, { expectedVersion: form.version === 1 ? null : form.version - 1 });
+    if (saved.version !== form.version) throw new Error(`Seed form ${form.id} version ${form.version} was saved as version ${saved.version}`);
+  }
+  for (const { definition, values, triage } of tickets) {
+    const ticket = insertTicket(db, { formId: definition.id, definitionVersion: definition.version, values });
     if (triage) saveTriage(db, ticket.id, triage);
   }
   return true;

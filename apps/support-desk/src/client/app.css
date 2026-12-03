@@ -305,6 +305,26 @@ a {
   margin-top: 1rem;
 }
 
+.view-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.view-toggle button[aria-pressed='true'] {
+  border-color: var(--app-text);
+  font-weight: 600;
+}
+
+.view-caption {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--app-muted);
+}
+
 .copy {
   display: flex;
   align-items: center;

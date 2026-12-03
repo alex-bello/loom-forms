@@ -139,7 +139,7 @@ describe('filing a request', () => {
     const user = renderApp('/new/refund-request');
     await screen.findByRole('heading', { level: 2, name: 'Refund request' });
     await user.type(textbox(/Order number/), 'AB-123456');
-    await user.selectOptions(screen.getByRole('combobox', { name: /Reason/ }), 'damaged');
+    await user.selectOptions(screen.getByRole('combobox', { name: /Reason/ }), 'damaged-in-transit');
     await user.click(screen.getByRole('checkbox', { name: /photos/ }));
     await user.selectOptions(screen.getByRole('combobox', { name: /What would you like/ }), 'refund');
     await user.type(screen.getByRole('spinbutton', { name: /Refund amount/ }), '12.5');
@@ -153,7 +153,7 @@ describe('filing a request', () => {
     await user.click(screen.getByRole('button', { name: 'Submit request' }));
     const heading = await screen.findByRole('heading', { level: 1, name: /submitted/ });
     const id = Number(/#(\d+)/.exec(heading.textContent!)![1]);
-    expect(storedAnswers(desk, id)).toEqual({ orderNumber: 'AB-123456', reason: 'late', resolution: 'replacement' });
+    expect(storedAnswers(desk, id)).toEqual({ order: { number: 'AB-123456' }, reason: 'late', resolution: 'replacement' });
   });
 
   it('lists server-side errors above the form, focused, and keeps the answers', async () => {

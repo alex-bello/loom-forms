@@ -1,0 +1,68 @@
+{
+  "id": "refund-request",
+  "version": 2,
+  "title": "Refund request",
+  "description": "Ask for your money back, or a replacement, for an order.",
+  "migrations": [
+    { "op": "rename", "from": "orderNumber", "to": "order.number" },
+    { "op": "mapValues", "field": "reason", "map": { "damaged": "damaged-in-transit" } }
+  ],
+  "fields": [
+    {
+      "id": "order.number",
+      "type": "text",
+      "label": "Order number",
+      "description": "Two letters, a dash and six digits, as on your receipt.",
+      "required": true,
+      "validation": { "pattern": "^[A-Z]{2}-[0-9]{6}$", "patternMessage": "Use the format AB-123456" }
+    },
+    {
+      "id": "reason",
+      "type": "select",
+      "label": "Reason",
+      "required": true,
+      "props": {
+        "options": [
+          { "value": "damaged-in-transit", "label": "Damaged in transit" },
+          { "value": "late", "label": "Arrived late" },
+          { "value": "unwanted", "label": "No longer needed" },
+          { "value": "other", "label": "Something else" }
+        ]
+      }
+    },
+    {
+      "id": "photosAvailable",
+      "type": "checkbox",
+      "label": "I can send photos of the damage",
+      "showIf": { "field": "reason", "equals": "damaged-in-transit" }
+    },
+    {
+      "id": "reasonDetails",
+      "type": "textarea",
+      "label": "Tell us more",
+      "required": true,
+      "showIf": { "field": "reason", "equals": "other" }
+    },
+    {
+      "id": "resolution",
+      "type": "select",
+      "label": "What would you like?",
+      "required": true,
+      "props": {
+        "options": [
+          { "value": "refund", "label": "A refund" },
+          { "value": "replacement", "label": "A replacement" }
+        ]
+      }
+    },
+    {
+      "id": "amount",
+      "type": "number",
+      "label": "Refund amount",
+      "required": true,
+      "props": { "step": 0.01 },
+      "validation": { "min": 0.01, "max": 5000 },
+      "showIf": { "field": "resolution", "equals": "refund" }
+    }
+  ]
+}

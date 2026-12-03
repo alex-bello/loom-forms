@@ -10,6 +10,7 @@ interface TicketRow {
   id: number;
   form_id: string;
   definition_version: number;
+  latest_version: number;
   answers: string;
   triage: string | null;
   status: string;
@@ -18,13 +19,21 @@ interface TicketRow {
 
 /** Status lives in the triage form's values; a ticket nobody has triaged yet is open (D21). */
 const STATUS = `COALESCE(json_extract(triage, '$.status'), 'open')`;
-const TICKET_COLUMNS = `id, form_id, definition_version, answers, triage, created_at, ${STATUS} AS status`;
+/**
+ * The newest stored version of a ticket's form, so a screen can say the form
+ * has moved on. A ticket whose form has no stored versions at all counts as
+ * being on the latest one.
+ */
+const latestVersionOf = (ticket: string) =>
+  `COALESCE((SELECT MAX(version) FROM form_versions WHERE form_id = ${ticket}.form_id), ${ticket}.definition_version)`;
+const TICKET_COLUMNS = `id, form_id, definition_version, ${latestVersionOf('tickets')} AS latest_version, answers, triage, created_at, ${STATUS} AS status`;
 
 function toTicket(row: TicketRow): Ticket {
   return {
     id: row.id,
     formId: row.form_id,
     definitionVersion: row.definition_version,
+    latestVersion: row.latest_version,
     values: JSON.parse(row.answers) as FormValues,
     triage: row.triage === null ? null : (JSON.parse(row.triage) as FormValues),
     status: row.status,
@@ -61,7 +70,7 @@ export function findTicket(db: Database, id: number): Ticket | undefined {
 export function listTickets(db: Database, status?: string): TicketSummary[] {
   const rows = db
     .prepare(
-      `SELECT t.id, t.form_id, t.definition_version, t.created_at, ${STATUS} AS status, f.title
+      `SELECT t.id, t.form_id, t.definition_version, ${latestVersionOf('t')} AS latest_version, t.created_at, ${STATUS} AS status, f.title
        FROM tickets t LEFT JOIN form_versions f ON f.form_id = t.form_id AND f.version = t.definition_version
        WHERE ? IS NULL OR ${STATUS} = ?
        ORDER BY t.created_at DESC, t.id DESC`,
@@ -70,6 +79,7 @@ export function listTickets(db: Database, status?: string): TicketSummary[] {
     id: number;
     form_id: string;
     definition_version: number;
+    latest_version: number;
     created_at: string;
     status: string;
     title: string | null;
@@ -79,6 +89,7 @@ export function listTickets(db: Database, status?: string): TicketSummary[] {
     formId: row.form_id,
     formTitle: row.title ?? row.form_id,
     definitionVersion: row.definition_version,
+    latestVersion: row.latest_version,
     createdAt: row.created_at,
     status: row.status,
   }));

@@ -28,14 +28,14 @@ const bugReport = (values: Record<string, unknown> = {}) => ({
 });
 
 describe('seeding', () => {
-  it('stores the three request forms at version 1 and some valid tickets', async () => {
+  it('stores the three request forms, Refund request at version 2, and some valid tickets', async () => {
     const forms = await desk.store.list();
     expect(forms.map(({ id, latestVersion }) => [id, latestVersion])).toEqual([
       ['access-request', 1],
       ['bug-report', 1],
-      ['refund-request', 1],
+      ['refund-request', 2],
     ]);
-    expect(ticketCount()).toBeGreaterThanOrEqual(3);
+    expect(ticketCount()).toBeGreaterThanOrEqual(4);
   });
 });
 
@@ -157,7 +157,7 @@ describe('POST /api/tickets', () => {
       body: JSON.stringify(bugReport()),
     });
     expect(response.status).toBe(415);
-    expect(desk.db.prepare('SELECT COUNT(*) AS n FROM tickets').get()).toEqual({ n: 3 });
+    expect(desk.db.prepare('SELECT COUNT(*) AS n FROM tickets').get()).toEqual({ n: 4 });
   });
 
   it('accepts application/json with parameters, but not other JSON-based media types', async () => {
@@ -201,7 +201,7 @@ describe('severity, the app’s own field type', () => {
 
     const wrongType = await send(desk, 'POST', '/api/tickets', bugReport({ severity: 3 }));
     expect((await wrongType.json()).fieldErrors).toEqual({ severity: 'This answer has the wrong type of value' });
-    expect(ticketCount()).toBe(3);
+    expect(ticketCount()).toBe(4);
   });
 });
 
@@ -219,15 +219,24 @@ describe('staff ticket API', () => {
   it('lists every ticket newest first with its form title and status; untriaged tickets are open', async () => {
     const tickets = await listAs('staff');
     expect(tickets.map(({ id, formTitle, status }) => ({ id, formTitle, status }))).toEqual([
+      { id: 4, formTitle: 'Refund request', status: 'open' },
       { id: 3, formTitle: 'Access request', status: 'open' },
       { id: 2, formTitle: 'Refund request', status: 'closed' },
       { id: 1, formTitle: 'Bug report', status: 'in-progress' },
     ]);
-    expect(tickets[0]).toEqual({ id: 3, formId: 'access-request', formTitle: 'Access request', definitionVersion: 1, createdAt: expect.any(String), status: 'open' });
+    expect(tickets[1]).toEqual({
+      id: 3,
+      formId: 'access-request',
+      formTitle: 'Access request',
+      definitionVersion: 1,
+      latestVersion: 1,
+      createdAt: expect.any(String),
+      status: 'open',
+    });
   });
 
   it('filters by status, and refuses statuses that don’t exist', async () => {
-    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([3]);
+    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([4, 3]);
     expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([2]);
     const unknown = await send(desk, 'GET', '/api/tickets?status=done', undefined, 'staff');
     expect(unknown.status).toBe(400);
@@ -280,6 +289,7 @@ describe('staff ticket API', () => {
     desk.db.prepare("DELETE FROM form_versions WHERE form_id = 'access-request'").run();
     const tickets = await listAs('staff');
     expect(tickets.map(({ id, formTitle }) => ({ id, formTitle }))).toEqual([
+      { id: 4, formTitle: 'Refund request' },
       { id: 3, formTitle: 'access-request' },
       { id: 2, formTitle: 'Refund request' },
       { id: 1, formTitle: 'Bug report' },
@@ -304,7 +314,7 @@ describe('staff ticket API', () => {
       expect(await response.json()).toMatchObject({ error: 'forbidden' });
     }
     expect((await triage(3, { status: 'closed' }, 'requester')).status).toBe(403);
-    expect((await listAs('admin', '?status=open')).map((ticket) => ticket.id)).toEqual([3]);
+    expect((await listAs('admin', '?status=open')).map((ticket) => ticket.id)).toEqual([4, 3]);
     expect((await triage(3, { status: 'closed' }, 'admin')).status).toBe(200);
   });
 });

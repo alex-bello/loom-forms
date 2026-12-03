@@ -6,6 +6,8 @@ export interface Ticket {
   formId: string;
   /** The form version the values were collected with. */
   definitionVersion: number;
+  /** The newest stored version of the form, at the time of the request; more than `definitionVersion` once the form has moved on. */
+  latestVersion: number;
   values: FormValues;
   /** The staff triage form's values, or `null` before triage. */
   triage: FormValues | null;
@@ -21,6 +23,8 @@ export interface TicketSummary {
   /** The title of the form version the ticket was filed with. */
   formTitle: string;
   definitionVersion: number;
+  /** The newest stored version of the form, at the time of the request. */
+  latestVersion: number;
   createdAt: string;
   status: string;
 }

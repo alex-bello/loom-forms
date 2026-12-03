@@ -73,7 +73,12 @@ function Tickets() {
                   <Link to={`/tickets/${ticket.id}`}>#{ticket.id}</Link>
                 </th>
                 <td>{ticket.formTitle}</td>
-                <td>v{ticket.definitionVersion}</td>
+                <td>
+                  {/* An older version is marked, so staff can tell at a glance which tickets predate the current form. */}
+                  {ticket.latestVersion > ticket.definitionVersion
+                    ? `v${ticket.definitionVersion} of ${ticket.latestVersion}`
+                    : `v${ticket.definitionVersion}`}
+                </td>
                 <td>
                   <DateTime iso={ticket.createdAt} />
                 </td>

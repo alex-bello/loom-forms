@@ -10,7 +10,7 @@ Render React forms dynamically from a JSON definition, with field components you
 | `packages/react` | [`@loom-forms/react`](packages/react/README.md) | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
 | `packages/builder` | [`@loom-forms/builder`](packages/builder/README.md) | `<FormBuilder>`: palette, outline of fields, sections and repeating groups, drag-and-drop (pointer and keyboard), generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
 | `apps/playground` | — | Vite app: JSON editor or builder, Edit / Display / Text / Markdown views, storage panel, an example Base UI adapter, a repeating group in the sample form, and the custom address and rating field types (tested). |
-| `apps/support-desk` | — | [Sample app](apps/support-desk/README.md): loom-forms in an ordinary React + Node app. Request forms stored in SQLite behind the storage contract, filed by requesters and validated again on the server. Start here to see real-world usage. |
+| `apps/support-desk` | — | [Sample app](apps/support-desk/README.md): loom-forms in an ordinary React + Node app. Request forms stored in SQLite behind the storage contract, filed by requesters and validated again on the server, read by staff against the form version they were filed with (or migrated to the latest), and edited by admins with the builder. Start here to see real-world usage. |
 
 Each package has its own README, licence and changelog. The three share one version number.
 

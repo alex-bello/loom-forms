@@ -85,10 +85,10 @@ describe('ticket list', () => {
   it('shows every ticket with its status, untriaged ones as Open', async () => {
     renderApp(desk, '/tickets', { role: 'staff' });
     await screen.findByRole('table');
-    expect(listedTickets()).toEqual(['#3', '#2', '#1']);
-    const [first] = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-    expect(within(first!).getByText('Access request')).toBeInTheDocument();
-    expect(within(first!).getByText('Open')).toBeInTheDocument();
+    expect(listedTickets()).toEqual(['#4', '#3', '#2', '#1']);
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+    expect(within(rows[1]!).getByText('Access request')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Open')).toBeInTheDocument();
     expect(await axeViolations()).toEqual([]);
   });
 

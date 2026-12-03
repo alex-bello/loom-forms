@@ -10,7 +10,7 @@ A small support desk that uses loom-forms the way an ordinary app would. The [pl
 
 It is a React client (Vite, React Router) and a Node server (Hono, SQLite), in one package.
 
-> **Status:** step 3 of 4. #37 added the requester flow; #38 a custom field type (severity) and the staff screens; #39 adds the admin form editor. Versions and migrations (#40) follow.
+> **Status:** complete (step 4 of 4). #37 added the requester flow; #38 a custom field type (severity) and the staff screens; #39 the admin form editor; #40 versions and migrations: Refund request has a second version, and staff can see a ticket as filed or migrated to the latest version.
 
 ## Running it
 
@@ -28,7 +28,7 @@ pnpm --filter support-desk start    # one Node process on http://127.0.0.1:3000 
 
 - **Data:** the database is `apps/support-desk/data/support-desk.db`, whichever folder you start from (set `SUPPORT_DESK_DB` to use another file). On first start it is filled with three request forms and a few tickets. `dev` and `start` share it by default.
 - **Starting over:** stop the server, then run `pnpm --filter support-desk reset`, which deletes `data/`. It doesn't touch a `SUPPORT_DESK_DB` file elsewhere; delete that yourself.
-- **After pulling a new step:** seeds are applied only to an empty database. If your database was created by an earlier step (for example, its Bug report has no Severity field), run `reset` to get the new seed.
+- **After pulling a new step:** seeds are applied only to an empty database. If your database was created by an earlier step (for example, its Bug report has no Severity field, or its Refund request has no version 2), run `reset` to get the new seed.
 - **Restarting:** after changing server code, restart `dev`. Only the client reloads by itself.
 
 ## Roles are a demo, not security
@@ -66,8 +66,12 @@ It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` o
 | Read-only view of stored answers: `<Form mode="display">` | The confirmation after filing; ticket detail | [src/client/pages/FillRequest.tsx](src/client/pages/FillRequest.tsx), [TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
 | A custom field type, written once: the core rules (`FieldTypeCore`: `toText`, `validate`, `propsSchema`) shared by browser and server, plus React `Edit` and `Display` | Severity on the Bug report and in triage | [src/shared/severity.ts](src/shared/severity.ts), [src/client/fields/severity.tsx](src/client/fields/severity.tsx) |
 | Registering it on both sides: `defaultRegistry.with(…)` and `coreRegistry.with(…)` | Every form, and every server check | [src/client/registry.ts](src/client/registry.ts), [src/server/registry.ts](src/server/registry.ts) |
-| Showing answers against the version they were given for: `loadSubmissionDefinition` | Ticket detail, after an admin changes the form | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
-| Markdown output: `renderMarkdown(definition, values, registry, { title: true })` | **Copy as markdown** on ticket detail | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
+| Every version is kept, and each ticket records the one it was filed with (`definitionVersion`) | Ticket list (**Form version**) and detail | [src/server/tickets.ts](src/server/tickets.ts), [src/shared/tickets.ts](src/shared/tickets.ts) |
+| Showing answers against the version they were given for: `loadSubmissionDefinition` | Ticket detail, original view | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
+| A version that carries `migrations`: `rename` (`orderNumber` → `order.number`) and `mapValues` (reason `damaged` → `damaged-in-transit`), saved after version 1 through the store | Refund request, version 2 | [src/shared/seed/refund-request.v2.json](src/shared/seed/refund-request.v2.json), [src/server/seed.ts](src/server/seed.ts) |
+| Carrying a ticket forward for display only: `migrateSubmission(store, ticket)`, rendered with the latest definition and never saved. A gap in the version history (`corrupt`) or a version that is no longer stored shows an inline error, and the original view keeps working | Ticket detail, **Show migrated to latest** (ticket #2 is on version 1) | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx), [src/client/versions.test.tsx](src/client/versions.test.tsx) |
+| Telling staff a ticket predates the current form | The “Submitted on version 1. The form is now version 2.” note, and “v1 of 2” in the ticket list | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx), [pages/TicketList.tsx](src/client/pages/TicketList.tsx) |
+| Markdown output: `renderMarkdown(definition, values, registry, { title: true })`, of whichever view is showing | **Copy as markdown** on ticket detail | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
 | A second, fixed form that drives app logic: triage, whose Status answer is what the list filters on | Ticket detail, ticket list | [src/shared/triage.json](src/shared/triage.json), [src/server/tickets.ts](src/server/tickets.ts) |
 | Authoring forms visually: `<FormBuilder definition onChange registry>`, with the app's own field types (severity) in the palette and their settings generated from `propsSchema` | Admin → Forms → a form, or New form | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx), [registry.ts](src/client/registry.ts) |
 | Saving a definition as a new immutable version: `store.save(definition, { expectedVersion })`, then reading the history with `store.listVersions` | **Save** and Version history in the editor | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx) |
@@ -75,6 +79,18 @@ It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` o
 | Checking a definition before saving: `parseFormDef` and `checkDefinition(def, registry)`; errors block **Save**, warnings are only shown. The server's `invalid` (422) issues are listed too | Definition problems in the editor | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx) |
 | Listing stored forms: `store.list()` | Admin → Forms | [src/client/pages/FormList.tsx](src/client/pages/FormList.tsx) |
 | Role checks on the client and the server | Role menu; `/tickets` as a requester | [src/client/role.tsx](src/client/role.tsx), [src/server/roles.ts](src/server/roles.ts) |
+
+## Read the code in this order
+
+1. [src/shared/seed/](src/shared/seed): the request forms as plain JSON definitions. Compare `refund-request.json` with `refund-request.v2.json` to see what a version and its `migrations` look like.
+2. [src/server/sqliteStore.ts](src/server/sqliteStore.ts): the `StorageAdapter`, the one piece you write to keep definitions in your own database. Then [app.ts](src/server/app.ts), which serves it with `createContractHandler`.
+3. [src/client/pages/NewRequest.tsx](src/client/pages/NewRequest.tsx) and [FillRequest.tsx](src/client/pages/FillRequest.tsx): reading the latest version over HTTP and rendering it with `<Form>`.
+4. [src/server/values.ts](src/server/values.ts) and [tickets.ts](src/server/tickets.ts): checking the answers again on the server, against the exact version the browser rendered, and storing that version with them.
+5. [src/shared/severity.ts](src/shared/severity.ts) and [src/client/fields/severity.tsx](src/client/fields/severity.tsx): one custom field type, with its rules shared by browser and server.
+6. [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx): showing a ticket against its own version, then migrated to the latest.
+7. [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx): authoring a new version with `<FormBuilder>` and saving it with `expectedVersion`.
+
+Each client test file runs the real server app, so the tests read as worked examples of the same paths.
 
 ### What the server checks, and why
 
@@ -114,6 +130,17 @@ pnpm --filter support-desk test
 
 ## Known simplifications
 
-- Roles come from a header (see above).
+- Roles are a demo: they come from a header (see above), not from authentication.
+- Triage is last-write-wins: two staff saving the same ticket don't see each other's changes. Only form definitions use `expectedVersion`.
+- There's no pagination or search: the ticket list returns every ticket, filtered only by status.
+- The migrated view is display only. Nothing stores migrated values, and there is no bulk migration or way to author `migrations` in the editor besides the JSON box.
 - Server code is not hot-reloaded in `dev`.
-- There's no pagination or search.
+- Database changes outside the seed (a new column, say) need `reset`: there are no database migrations.
+
+## More about loom-forms
+
+- [Root README](../../README.md): the whole API, including [submissions and migrations](../../README.md#submissions-and-migrations).
+- [Package READMEs](../../packages): [`@loom-forms/core`](../../packages/core/README.md), [`@loom-forms/react`](../../packages/react/README.md) and [`@loom-forms/builder`](../../packages/builder/README.md).
+- [Storage over HTTP](../../docs/storage-http-contract.md), the contract this app's `/api/forms` follows.
+- [Custom field types](../../docs/custom-field-types.md), [accessibility](../../docs/accessibility.md), [theming](../../docs/theming.md) and [translations](../../docs/i18n.md).
+- [The design](../../docs/form-library-design.md) and the playground, [apps/playground](../playground), which shows every option on one screen.

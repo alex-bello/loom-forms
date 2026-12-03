@@ -1,4 +1,4 @@
-import { Form, loadSubmissionDefinition, renderMarkdown, type FieldErrors, type FormDef, type FormValues } from '@loom-forms/react';
+import { Form, loadSubmissionDefinition, migrateSubmission, renderMarkdown, type FieldErrors, type FormDef, type FormValues } from '@loom-forms/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { Ticket } from '../../shared/tickets';
@@ -51,6 +51,10 @@ function TicketPage() {
 
 function TicketView({ initial, definition }: { initial: Ticket; definition: FormDef | undefined }) {
   const [ticket, setTicket] = useState(initial);
+  const behind = ticket.latestVersion > ticket.definitionVersion;
+  const { view, toggle, migrating, failure } = useMigratedView(ticket);
+  // What the panel shows, and what **Copy as markdown** copies.
+  const shown = view && behind ? view : definition && { definition, values: ticket.values };
   return (
     <>
       <h1>Ticket #{ticket.id}</h1>
@@ -76,11 +80,35 @@ function TicketView({ initial, definition }: { initial: Ticket; definition: Form
           </dd>
         </div>
       </dl>
+      {behind && (
+        <p className="notice">
+          Submitted on version {ticket.definitionVersion}. The form is now version {ticket.latestVersion}.
+        </p>
+      )}
       <div className="panel">
-        {definition ? (
+        {behind && (
+          <div className="view-toggle">
+            <button type="button" aria-pressed={view !== undefined} onClick={toggle}>
+              Show migrated to latest
+            </button>
+            <span role="status">{migrating ? 'Migrating…' : ''}</span>
+            <p className="view-caption">
+              {view
+                ? `Answers migrated to version ${view.definition.version}, for display only. The ticket still holds its version ${ticket.definitionVersion} answers.`
+                : `Answers as filed, against version ${ticket.definitionVersion}.`}
+            </p>
+          </div>
+        )}
+        {failure && (
+          <p role="alert" className="notice notice-error">
+            Couldn’t migrate this ticket to the latest version. {failure} The original answers are still shown.
+          </p>
+        )}
+        {shown ? (
           <>
-            <Form mode="display" definition={definition} values={ticket.values} emptyText="Not answered" />
-            <CopyMarkdown definition={definition} values={ticket.values} />
+            <Form mode="display" definition={shown.definition} values={shown.values} emptyText="Not answered" />
+            {/* Keyed by the view, so “Copied” from one view isn’t claimed for the other. */}
+            <CopyMarkdown key={view ? 'migrated' : 'original'} definition={shown.definition} values={shown.values} />
           </>
         ) : (
           <p className="notice">
@@ -96,6 +124,47 @@ function TicketView({ initial, definition }: { initial: Ticket; definition: Form
       </p>
     </>
   );
+}
+
+/** What `migrateSubmission` returns: the latest definition, and the ticket's values carried forward to it. */
+interface MigratedView {
+  definition: FormDef;
+  values: FormValues;
+}
+
+/**
+ * The **Show migrated to latest** toggle's state. The migration is display only:
+ * `migrateSubmission` reads the stored versions and returns new values, and nothing
+ * is written back. It runs on the first press and is kept for later ones. If it
+ * fails (a gap in the version history, a version that is no longer stored), the
+ * original view stays up and `failure` says why; pressing again tries again.
+ */
+function useMigratedView(ticket: Ticket) {
+  const { store } = useApi();
+  const [migrated, setMigrated] = useState<MigratedView>();
+  const [showing, setShowing] = useState(false);
+  const [migrating, setMigrating] = useState(false);
+  const [failure, setFailure] = useState<string>();
+
+  async function toggle() {
+    if (migrating) return; // a second press while the first is still loading
+    if (showing) return setShowing(false);
+    setFailure(undefined);
+    if (migrated) return setShowing(true);
+    setMigrating(true);
+    try {
+      const result = await migrateSubmission(store, ticket);
+      if (!result) throw new Error(`Version ${ticket.latestVersion} of this form is no longer stored.`);
+      setMigrated(result);
+      setShowing(true);
+    } catch (error) {
+      setFailure(asSentence(error instanceof Error ? error.message : String(error)));
+    } finally {
+      setMigrating(false);
+    }
+  }
+
+  return { view: showing ? migrated : undefined, toggle, migrating, failure };
 }
 
 /** Puts the answers on the clipboard as markdown, ready to paste into an issue or a chat. */
