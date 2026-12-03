@@ -180,7 +180,7 @@ export function App() {
       <header className="app-header">
         <div>
           <h1>loom-forms playground</h1>
-          <p>Stages 1–8 and part of 9: one JSON definition, written by hand or in the builder, with sections, columns, conditional fields, a repeating group and custom field types (address, rating), rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract. The switches above change the renderer, the colour scheme, the text direction and the built-in text.</p>
+          <p>Stages 1–9: one JSON definition, written by hand or in the builder, with sections, columns, conditional fields, a repeating group and custom field types (address, rating), rendered as a form, a read-only view, plain text and markdown, and saved as versions in localStorage or, in dev, through the HTTP storage contract. The switches above change the renderer, the colour scheme, the text direction and the built-in text.</p>
         </div>
         <div className="app-controls">
           <Segmented<Renderer>

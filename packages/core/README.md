@@ -1,6 +1,6 @@
 # @loom-forms/core
 
-The framework-agnostic part of loom-forms: the JSON schema for form definitions, the field type registry, validation, conditional fields, plain-text and Markdown output, versioned storage and migrations. It has no React dependency, so it also runs on a server or in a script.
+The framework-agnostic part of loom-forms: the JSON schema for form definitions, the field type registry, validation, conditional fields, repeating groups, plain-text and Markdown output, versioned storage and migrations. It has no React dependency, so it also runs on a server or in a script.
 
 Most React apps install [`@loom-forms/react`](../react/README.md) instead, which re-exports everything here.
 
@@ -44,7 +44,7 @@ A definition is JSON:
 
 - **Definitions:** `formDefSchema`, `parseFormDef`, `parseFormDefJson` and `checkDefinition`, which report every problem with a path such as `fields[2].id`.
 - **Field types:** `createRegistry` and `checkFieldType`, and the built-in `text`, `textarea`, `number`, `checkbox` and `select` types in `coreRegistry`.
-- **Values:** dot-path helpers (`getPath`, `setPath`), `validateField`, `validateForm`, `evaluateCondition`, `getVisibleFieldIds` and `getSubmittedValues`.
+- **Values:** path helpers for dotted and indexed paths (`getPath`, `setPath`, `deletePath`), `locateValues`, `validateField`, `validateForm`, `evaluateCondition`, `getVisibleFieldIds` and `getSubmittedValues`.
 - **Output:** `renderText` and `renderMarkdown`.
 - **Storage:** the `StorageAdapter` interface, in-memory, `localStorage` and HTTP stores, submission records and `migrateValues`.
 - **Messages:** `defaultCoreMessages`, the English text of validation errors, which can be overridden for translations.

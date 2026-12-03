@@ -27,6 +27,7 @@ const definition: FormDef = {
     { kind: 'section', id: 'contact', title: 'Contact', columns: 2, fields: [{ id: 'email', type: 'text', label: 'Email' }] },
     { kind: 'section', id: 'extra', title: 'Extra', fields: [] },
     { kind: 'repeat', id: 'kids', title: 'Children', itemLabel: 'Child', minItems: 1, fields: [{ id: 'kidName', type: 'text', label: 'Name of child' }] },
+    { kind: 'repeat', id: 'pets', title: 'Pets', fields: [] },
     { id: 'plan', type: 'select', label: 'Plan', props: { options: [{ value: 'a', label: 'A' }] } },
     { id: 'look', type: 'card', label: 'Look' },
     { id: 'sig', type: 'signature', label: 'Signature' },
@@ -81,6 +82,8 @@ describe('accessibility of the builder (axe)', () => {
     ['a field of an unknown type', 'sig'],
     ['a field with problems', 'broken'],
     ['a repeating group', 'kids'],
+    ['a field inside a repeating group', 'kidName'],
+    ['an empty repeating group', 'pets'],
   ])('has no violations with %s selected', async (_name, id) => {
     const { view, select } = setup();
     await select(id);
@@ -94,6 +97,18 @@ describe('accessibility of the builder (axe)', () => {
     const probe = document.createElement('div');
     probe.innerHTML = '<button aria-label="Add an option to Plan">Add option</button>';
     expect(labelNotInName(probe)).toEqual(['"Add an option to Plan" does not contain "Add option"']);
+  });
+
+  it('has no violations with the note after moving a field into a repeating group, or after a refused group', async () => {
+    const { view, user, select } = setup();
+    await select('name');
+    await user.selectOptions(screen.getByLabelText('Move Name to'), 'repeating group Children');
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+    expect(screen.getByRole('note')).toHaveTextContent('kids[].name');
+    expect(await axeViolations(view.container)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Repeating group' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('A repeating group cannot go inside another repeating group');
+    expect(await axeViolations(view.container)).toEqual([]);
   });
 
   it('has no violations after a refused rename, with the error showing', async () => {

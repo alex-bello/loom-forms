@@ -1,8 +1,9 @@
-import { coreRegistry, MAX_SECTION_DEPTH, parseFormDef, type FormDef, type FormItem, type SectionDef } from '@loom-forms/core';
+import { coreRegistry, MAX_SECTION_DEPTH, parseFormDef, type FormDef, type FormItem, type RepeatDef, type SectionDef } from '@loom-forms/core';
 import { describe, expect, it } from 'vitest';
 import {
   BuilderError,
   createField,
+  createRepeat,
   createSection,
   duplicateItem,
   findItem,
@@ -15,6 +16,8 @@ import {
   uniqueId,
   updateForm,
   updateItem,
+  valuePath,
+  valuePathChanges,
 } from './model';
 
 const def: FormDef = {
@@ -214,7 +217,7 @@ describe('creating items', () => {
   });
 });
 
-describe('repeating groups (kept, not edited)', () => {
+describe('repeating groups', () => {
   const family: FormDef = {
     id: 'family',
     version: 1,
@@ -225,45 +228,133 @@ describe('repeating groups (kept, not edited)', () => {
         id: 'children',
         title: 'Children',
         itemLabel: 'Child',
+        defaultValue: [{ childName: 'Ada', address: { city: 'London' } }, { childAge: 3 }],
         fields: [
           { id: 'childName', type: 'text' },
           { id: 'childAge', type: 'number', showIf: { field: 'childName', isNotEmpty: true } },
+          { kind: 'section', id: 'where', fields: [{ id: 'address.city', type: 'text' }] },
         ],
       },
-      { kind: 'section', id: 'more', fields: [{ id: 'notes', type: 'textarea' }] },
+      { kind: 'section', id: 'more', fields: [{ id: 'notes', type: 'textarea', showIf: { field: 'children', isNotEmpty: true } }] },
     ],
   };
+  const valid = (definition: FormDef) => expect(parseFormDef(definition).issues).toEqual([]);
+  const group = (definition: FormDef, id: string) => findItem(definition, id)!.item as RepeatDef;
 
-  it('lists the group’s fields as inside it, so new ids never reuse theirs', () => {
+  it('lists the group’s items as inside it, so new ids never reuse theirs', () => {
     const inside = listItems(family).filter(({ repeat }) => repeat === 'children').map(({ item }) => item.id);
-    expect(inside).toEqual(['childName', 'childAge']);
+    expect(inside).toEqual(['childName', 'childAge', 'where', 'address.city']);
     expect(findItem(family, 'childAge')).toMatchObject({ parent: 'children', depth: 1, repeat: 'children' });
-    expect(itemIds(family).has('childName')).toBe(true);
+    expect(findItem(family, 'address.city')).toMatchObject({ parent: 'where', depth: 2, repeat: 'children' });
     expect(uniqueId(family, 'childName')).toBe('childName1');
   });
 
-  it('refuses inserting or moving anything into a group', () => {
-    expect(refusal(() => insertItem(family, { id: 'x', type: 'text' }, 'children', 0)).code).toBe('not-a-section');
-    expect(refusal(() => moveItem(family, 'name', 'children', 0)).code).toBe('not-a-section');
+  it('creates groups that can be inserted straight away', () => {
+    const repeat = createRepeat(family);
+    expect(repeat).toEqual({ kind: 'repeat', id: 'repeat1', title: 'Repeating group', fields: [] });
+    expect(createRepeat(family, 'Pets').title).toBe('Pets');
+    const next = insertItem(family, repeat, 'more', 0);
+    expect(findItem(next, 'repeat1')).toMatchObject({ parent: 'more', depth: 1 });
+    valid(next);
   });
 
-  it('moves, duplicates and removes a whole group, keeping it valid', () => {
-    const moved = moveItem(family, 'children', 'more', 0);
-    expect(findItem(moved, 'childAge')).toMatchObject({ parent: 'children', depth: 2 });
-    expect(parseFormDef(moved).success).toBe(true);
+  it('inserts and moves fields and sections into, within and out of a group', () => {
+    const inserted = insertItem(family, { id: 'childNote', type: 'text' }, 'children', 1);
+    expect(listItems(inserted).filter(({ parent }) => parent === 'children').map(({ item }) => item.id)).toEqual(['childName', 'childNote', 'childAge', 'where']);
+    const section = insertItem(family, createSection(family), 'children', 3);
+    expect(findItem(section, 'section1')).toMatchObject({ parent: 'children', repeat: 'children' });
 
-    const copy = duplicateItem(family, 'children');
-    expect(copy.id).toBe('children1');
-    expect(findItem(copy.definition, 'children1')?.item).toMatchObject({ kind: 'repeat', title: 'Children', itemLabel: 'Child' });
-    expect(findItem(copy.definition, 'childAge1')).toMatchObject({ parent: 'children1' });
-    expect(findItem(copy.definition, 'childAge1')?.item.showIf).toEqual({ field: 'childName1', isNotEmpty: true });
-    expect(parseFormDef(copy.definition).success).toBe(true);
+    const into = moveItem(family, 'notes', 'where', 0);
+    expect(findItem(into, 'notes')).toMatchObject({ parent: 'where', repeat: 'children' });
+    const within = moveItem(family, 'childName', 'children', 1);
+    expect(group(within, 'children').fields.map((item) => item.id)).toEqual(['childAge', 'childName', 'where']);
+    const out = moveItem(family, 'where', null, 0);
+    expect(findItem(out, 'address.city')).toMatchObject({ parent: 'where', repeat: undefined, depth: 1 });
+    for (const next of [inserted, section, into, within, out]) valid(next);
+  });
 
-    expect(ids(removeItem(family, 'children').fields)).toEqual(['name', { more: ['notes'] }]);
+  it('refuses a group inside a group, at any depth, and anything holding one', () => {
+    const other = createRepeat(family, 'Pets');
+    const withPets = insertItem(family, other, null, 0);
+    expect(refusal(() => insertItem(family, other, 'children', 0)).code).toBe('repeat-in-repeat');
+    expect(refusal(() => insertItem(family, other, 'where', 0)).problem).toEqual({ kind: 'repeat-in-repeat' });
+    expect(refusal(() => moveItem(withPets, 'repeat1', 'where', 0)).code).toBe('repeat-in-repeat');
+    // A section holding a group can go anywhere outside groups, but not into one.
+    const holder = insertItem(withPets, { kind: 'section', id: 'holder', fields: [] }, null, 0);
+    const held = moveItem(holder, 'repeat1', 'holder', 0);
+    expect(refusal(() => moveItem(held, 'holder', 'children', 0)).code).toBe('repeat-in-repeat');
+    expect(refusal(() => insertItem(family, { kind: 'section', id: 'deep', fields: [nested(1, 'n'), { ...other, id: 'pets' }] }, 'where', 0)).code).toBe(
+      'repeat-in-repeat',
+    );
+    expect(refusal(() => moveItem(family, 'children', 'where', 0)).problem).toEqual({ kind: 'into-descendant' });
   });
 
   it('counts a group toward the nesting limit', () => {
     const deep = insertItem(family, nested(MAX_SECTION_DEPTH), null, 0);
     expect(refusal(() => moveItem(deep, 'children', `s${MAX_SECTION_DEPTH}`, 0)).code).toBe('too-deep');
+    expect(refusal(() => insertItem(deep, createRepeat(deep), `s${MAX_SECTION_DEPTH}`, 0)).code).toBe('too-deep');
+    // Three sections inside a group reach the limit of four levels; a fourth is too deep.
+    const three = insertItem(family, nested(MAX_SECTION_DEPTH - 2, 't'), 'where', 0);
+    valid(three);
+    expect(refusal(() => insertItem(three, createSection(three), `t${MAX_SECTION_DEPTH - 2}`, 0)).code).toBe('too-deep');
+  });
+
+  it('duplicates a whole group with fresh child ids and remapped conditions, and duplicates inside it', () => {
+    const copy = duplicateItem(family, 'children');
+    expect(copy.id).toBe('children1');
+    expect(group(copy.definition, 'children1')).toMatchObject({ kind: 'repeat', title: 'Children', itemLabel: 'Child' });
+    expect(findItem(copy.definition, 'childAge1')).toMatchObject({ parent: 'children1', repeat: 'children1' });
+    expect(findItem(copy.definition, 'childAge1')?.item.showIf).toEqual({ field: 'childName1', isNotEmpty: true });
+    expect(findItem(copy.definition, 'address_city1')).toMatchObject({ repeat: 'children1' });
+    valid(copy.definition);
+
+    const inner = duplicateItem(family, 'childAge');
+    expect(findItem(inner.definition, inner.id)).toMatchObject({ parent: 'children', index: 2 });
+    valid(inner.definition);
+  });
+
+  it('removes a group or an item inside it', () => {
+    expect(ids(removeItem(family, 'children').fields)).toEqual(['name', { more: ['notes'] }]);
+    expect(group(removeItem(family, 'where'), 'children').fields.map((item) => item.id)).toEqual(['childName', 'childAge']);
+  });
+
+  it('updates a group’s properties, removing cleared ones', () => {
+    const next = updateItem(family, 'children', { minItems: 1, maxItems: 4, columns: 2, itemLabel: undefined, defaultValue: [{ childName: 'Bo' }] });
+    expect(group(next, 'children')).toMatchObject({ minItems: 1, maxItems: 4, columns: 2, defaultValue: [{ childName: 'Bo' }] });
+    expect(group(next, 'children')).not.toHaveProperty('itemLabel');
+    expect(group(next, 'children').fields).toHaveLength(3);
+    valid(next);
+  });
+
+  it('renames a group and its fields, updating conditions and the group’s starting items', () => {
+    const group1 = renameItem(family, 'children', 'kids');
+    expect(findItem(group1, 'notes')?.item.showIf).toEqual({ field: 'kids', isNotEmpty: true });
+    expect(findItem(group1, 'childAge')).toMatchObject({ repeat: 'kids' });
+
+    const field = renameItem(family, 'childName', 'fullName');
+    expect(findItem(field, 'childAge')?.item.showIf).toEqual({ field: 'fullName', isNotEmpty: true });
+    expect(group(field, 'children').defaultValue).toEqual([{ fullName: 'Ada', address: { city: 'London' } }, { childAge: 3 }]);
+    const dotted = renameItem(family, 'address.city', 'town');
+    expect(group(dotted, 'children').defaultValue).toEqual([{ childName: 'Ada', address: {}, town: 'London' }, { childAge: 3 }]);
+    expect(group(renameItem(family, 'address.city', 'home.town'), 'children').defaultValue?.[0]).toMatchObject({ home: { town: 'London' } });
+    for (const next of [group1, field, dotted]) valid(next);
+    expect(refusal(() => renameItem(family, 'childName', 'children.x')).code).toBe('duplicate-id');
+  });
+
+  it('gives each field’s value path, and the paths a move changes', () => {
+    expect(valuePath(family, 'name')).toBe('name');
+    expect(valuePath(family, 'children')).toBe('children');
+    expect(valuePath(family, 'childName')).toBe('children[].childName');
+    expect(valuePath(family, 'address.city')).toBe('children[].address.city');
+    expect(valuePath(family, 'where')).toBeUndefined();
+    expect(valuePath(family, 'nothing')).toBeUndefined();
+
+    expect(valuePathChanges(family, moveItem(family, 'name', 'children', 0))).toEqual([{ id: 'name', from: 'name', to: 'children[].name' }]);
+    expect(valuePathChanges(family, moveItem(family, 'where', 'more', 0))).toEqual([
+      { id: 'address.city', from: 'children[].address.city', to: 'address.city' },
+    ]);
+    // Within a group, between its sections, and moving the group itself keep every path.
+    expect(valuePathChanges(family, moveItem(family, 'childName', 'where', 0))).toEqual([]);
+    expect(valuePathChanges(family, moveItem(family, 'children', 'more', 0))).toEqual([]);
   });
 });

@@ -44,6 +44,7 @@ Set on each section body (and each repeating group item's body): `--lf-columns`,
 | `--lf-builder-warning` | `#9a6700` | `#f2c14e` | Warnings |
 | `--lf-builder-on-badge` | `#ffffff` | `#16191d` | Text on problem badges |
 | `--lf-builder-surface` | `Canvas` | | The drop status line and the drag chip |
+| `--lf-builder-repeat-rule` | 40% of the text colour | | The double rule beside a repeating group's items, and the stacked edge on its row |
 | `--lf-builder-gap` | `16px` | | Space between the builder's columns |
 
 The builder's text colour and font come from the page.
@@ -74,7 +75,8 @@ In forced-colors mode (Windows High Contrast and similar), the system replaces c
   - the drop line is drawn in the system's highlight colour;
   - the selected row and an "inside" drop target are outlined in it;
   - a refused drop has a dashed outline;
-  - badges and the active tab get borders.
+  - badges and the active tab get borders;
+  - a repeating group keeps its double rule (a border), while the stacked edge on its row (a shadow) is dropped; its row still names it "Repeating group".
 - **Focus rings** are outlines, which forced colors keep.
 
 ## Reduced motion
@@ -130,7 +132,7 @@ These are stable, and you can style against them.
 | --- | --- |
 | `.lf-builder` | The builder |
 | `.lf-builder-palette`, `.lf-builder-structure`, `.lf-builder-panel`, `.lf-builder-output` | Its four areas |
-| `.lf-builder-item` | An outline item, with `data-kind` (`field`, `section` or `repeat`), `data-selected`, `data-dragging` |
+| `.lf-builder-item` | An outline item, with `data-kind` (`field`, `section` or `repeat`), `data-selected`, `data-dragging`. A group's items are in its nested `.lf-builder-outline`, or its `.lf-builder-empty` when it has none |
 | `.lf-builder-row` | An item's row, with `data-drop` (`before`, `after` or `inside`) and `data-drop-refused` |
 | `.lf-builder-handle`, `.lf-builder-select`, `.lf-builder-row-actions` | Drag handle, select button, actions |
 | `.lf-builder-drop-end` | End-of-list drop area |

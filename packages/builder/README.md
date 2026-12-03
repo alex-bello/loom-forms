@@ -1,6 +1,6 @@
 # @loom-forms/builder
 
-A visual editor for loom-forms definitions: a palette of field types, an outline of fields and sections with drag-and-drop, a property panel generated from each type's settings, a live preview, and JSON import and export. It is keyboard-operable throughout, including drag-and-drop, and moves are announced to screen readers.
+A visual editor for loom-forms definitions: a palette of field types, an outline of fields, sections and repeating groups with drag-and-drop, a property panel generated from each type's settings, a live preview, and JSON import and export. It is keyboard-operable throughout, including drag-and-drop, and moves are announced to screen readers.
 
 ## Install
 
@@ -35,7 +35,7 @@ The builder is controlled: `onChange` receives a new definition after every edit
 ## What is in it
 
 - **`<FormBuilder>`** and its text catalog, `defaultBuilderMessages`.
-- **Editing functions** with no React dependency: `insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection` and `resolveDrop`. They refuse impossible edits with a `BuilderError`.
+- **Editing functions** with no React dependency: `insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`, `createRepeat` and `resolveDrop`. They refuse impossible edits with a `BuilderError`. `valuePath` and `valuePathChanges` give the value paths that migration steps use.
 - **`styles.css`** (optional): the builder's layout, using the same `--lf-*` custom properties as `@loom-forms/react/styles.css`.
 
 ## Documentation

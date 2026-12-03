@@ -1,4 +1,4 @@
-import { isSection, MAX_SECTION_DEPTH, type FormDef, type FormItem, type SectionDef } from '@loom-forms/core';
+import { isContainer, isSection, MAX_SECTION_DEPTH, type FormDef, type FormItem, type RepeatDef, type SectionDef } from '@loom-forms/core';
 import { describe, expect, it } from 'vitest';
 import { dropKey, dropStops, nearestRect, placementFor, resolveDrop, type DragSource, type DropOver, type DropPlacement } from './drop';
 import { insertItem, moveItem, type ParentId } from './model';
@@ -111,6 +111,69 @@ describe('resolveDrop', () => {
     resolveDrop(def, item('s1'), on('c'), 'after');
     resolveDrop(def, item('a'), on('d'), 'after');
     expect(def).toEqual(before);
+  });
+});
+
+describe('resolveDrop with repeating groups', () => {
+  const group = (id: string, fields: FormItem[]): RepeatDef => ({ kind: 'repeat', id, title: id, fields });
+  /** a · kids ⟳ [ k1 · ks [ k2 ] ] · empty ⟳ [] · box [ b ] */
+  const family: FormDef = {
+    id: 'family',
+    version: 1,
+    fields: [field('a'), group('kids', [field('k1'), section('ks', [field('k2')])]), group('empty', []), section('box', [field('b')])],
+  };
+  const tree = (items: readonly FormItem[]): unknown[] => items.map((entry) => (isContainer(entry) ? [entry.id, tree(entry.fields)] : entry.id));
+
+  it.each<[string, DragSource, DropOver, DropPlacement, ParentId, number, unknown[]]>([
+    ['into a group: inside goes first', item('a'), on('kids'), 'inside', 'kids', 0, [['kids', ['a', 'k1', ['ks', ['k2']]]], ['empty', []], ['box', ['b']]]],
+    ['into a group: before an item in it', item('b'), on('k1'), 'before', 'kids', 0, ['a', ['kids', ['b', 'k1', ['ks', ['k2']]]], ['empty', []], ['box', []]]],
+    ['into a section inside a group', item('a'), on('k2'), 'after', 'ks', 1, [['kids', ['k1', ['ks', ['k2', 'a']]]], ['empty', []], ['box', ['b']]]],
+    ['into an empty group', item('a'), end('empty'), 'inside', 'empty', 0, [['kids', ['k1', ['ks', ['k2']]]], ['empty', ['a']], ['box', ['b']]]],
+    ['a section into a group', item('box'), on('empty'), 'inside', 'empty', 0, ['a', ['kids', ['k1', ['ks', ['k2']]]], ['empty', [['box', ['b']]]]]],
+    ['within a group', item('k1'), end('kids'), 'inside', 'kids', 1, ['a', ['kids', [['ks', ['k2']], 'k1']], ['empty', []], ['box', ['b']]]],
+    ['out of a group', item('k2'), on('a'), 'before', null, 0, ['k2', 'a', ['kids', ['k1', ['ks', []]]], ['empty', []], ['box', ['b']]]],
+    ['out of a group into a section', item('k1'), end('box'), 'inside', 'box', 1, ['a', ['kids', [['ks', ['k2']]]], ['empty', []], ['box', ['b', 'k1']]]],
+    ['a group into a section', item('kids'), on('box'), 'inside', 'box', 0, ['a', ['empty', []], ['box', [['kids', ['k1', ['ks', ['k2']]]], 'b']]]],
+    ['a group to the end of the form', item('kids'), end(null), 'inside', null, 3, ['a', ['empty', []], ['box', ['b']], ['kids', ['k1', ['ks', ['k2']]]]]],
+  ])('%s', (_name, source, over, placement, parent, index, after) => {
+    expect(resolveDrop(family, source, over, placement)).toEqual({ ok: true, parent, index, unchanged: false });
+    expect(tree(moveItem(family, (source as { id: string }).id, parent, index).fields)).toEqual(after);
+  });
+
+  it('places new groups, and new fields and sections inside groups', () => {
+    expect(resolveDrop(family, { kind: 'new-repeat' }, on('b'), 'after')).toEqual({ ok: true, parent: 'box', index: 1, unchanged: false });
+    expect(resolveDrop(family, { kind: 'new-field', type: 'text' }, end('kids'), 'inside')).toMatchObject({ ok: true, parent: 'kids', index: 2 });
+    expect(resolveDrop(family, { kind: 'new-section' }, on('empty'), 'inside')).toMatchObject({ ok: true, parent: 'empty', index: 0 });
+  });
+
+  it.each<[string, DragSource, DropOver, DropPlacement, string]>([
+    ['a group into another', item('empty'), on('kids'), 'inside', 'repeat-in-repeat'],
+    ['a group beside an item of another', item('empty'), on('k1'), 'after', 'repeat-in-repeat'],
+    ['a group into a section inside another', item('empty'), end('ks'), 'inside', 'repeat-in-repeat'],
+    ['a new group into a group', { kind: 'new-repeat' }, end('empty'), 'inside', 'repeat-in-repeat'],
+    ['a new group into a section inside a group', { kind: 'new-repeat' }, on('k2'), 'before', 'repeat-in-repeat'],
+    ['a group inside itself', item('kids'), on('kids'), 'inside', 'into-itself'],
+    ['a group into its own section', item('kids'), end('ks'), 'inside', 'into-itself'],
+  ])('refuses %s, with its reason', (_name, source, over, placement, code) => {
+    const result = resolveDrop(family, source, over, placement);
+    expect(result).toMatchObject({ ok: false, code });
+    if (code === 'repeat-in-repeat') expect(result).toMatchObject({ reason: 'A repeating group cannot go inside another repeating group' });
+  });
+
+  it('refuses a section holding a group from going into a group', () => {
+    const holder = insertItem(family, section('holder', [group('pets', [])]), null, 0);
+    expect(resolveDrop(holder, item('holder'), on('empty'), 'inside')).toMatchObject({ ok: false, code: 'repeat-in-repeat' });
+    expect(resolveDrop(holder, item('holder'), on('box'), 'inside')).toMatchObject({ ok: true });
+  });
+
+  it('counts a group toward the depth limit', () => {
+    let chain: FormItem = field('leaf');
+    for (let level = MAX_SECTION_DEPTH; level >= 1; level -= 1) chain = section(`l${level}`, [chain]);
+    const deep = insertItem(family, chain, null, 0);
+    expect(resolveDrop(deep, { kind: 'new-repeat' }, end(`l${MAX_SECTION_DEPTH}`), 'inside')).toMatchObject({ ok: false, code: 'too-deep' });
+    expect(resolveDrop(deep, item('empty'), end(`l${MAX_SECTION_DEPTH - 1}`), 'inside')).toMatchObject({ ok: true });
+    // `kids` is two levels high (it holds a section), so it no longer fits there.
+    expect(resolveDrop(deep, item('kids'), end(`l${MAX_SECTION_DEPTH - 1}`), 'inside')).toMatchObject({ ok: false, code: 'too-deep' });
   });
 });
 

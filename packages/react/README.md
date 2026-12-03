@@ -35,7 +35,7 @@ Show stored values read-only with the same definition:
 
 ## What is in it
 
-- **`<Form>`:** edit mode (validation, conditional fields, sections and columns; on a failed submit, focus moves to the first invalid field) and display mode.
+- **`<Form>`:** edit mode (validation, conditional fields, sections and columns, repeating groups with keyboard add, remove and reorder; on a failed submit, focus moves to the first invalid field) and display mode.
 - **`<LoomFormsProvider>`:** sets the field registry, layout components and message overrides for every form below it.
 - **Field types:** `defineFieldType` and `createFieldRegistry` for your own, and the built-ins in `defaultRegistry`.
 - **Layout components:** `defaultComponents`, each replaceable through the `components` prop or the provider.

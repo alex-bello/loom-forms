@@ -1,5 +1,5 @@
-import { isContainer, isSection, MAX_SECTION_DEPTH, type FormDef } from '@loom-forms/core';
-import { describeProblem, findItem, problemCode, sectionHeight, type BuilderErrorCode, type BuilderProblem, type ParentId } from './model';
+import { isContainer, type FormDef, type FormItem } from '@loom-forms/core';
+import { describeProblem, findItem, placementProblem, problemCode, type BuilderErrorCode, type BuilderProblem, type ParentId } from './model';
 
 /**
  * Drag-and-drop resolution, free of React and of any drag library: where a
@@ -9,13 +9,17 @@ import { describeProblem, findItem, problemCode, sectionHeight, type BuilderErro
  * `moveItem`.
  */
 
-/** What is being dragged: an existing item, or a new one from the palette. */
-export type DragSource = { kind: 'item'; id: string } | { kind: 'new-field'; type: string } | { kind: 'new-section' };
+/**
+ * What is being dragged: an existing item, or a new one from the palette. New
+ * sections and repeating groups have their own kinds, so a custom field type
+ * named "section" or "repeat" still adds a field.
+ */
+export type DragSource = { kind: 'item'; id: string } | { kind: 'new-field'; type: string } | { kind: 'new-section' } | { kind: 'new-repeat' };
 
-/** What it is over: an item's row, or the end of a list (the root's or a section's). */
+/** What it is over: an item's row, or the end of a list (the root's, a section's or a repeating group's). */
 export type DropOver = { kind: 'item'; id: string } | { kind: 'end'; parent: ParentId };
 
-/** Where on an item's row: before it, after it, or (for a section) inside it, first. */
+/** Where on an item's row: before it, after it, or (for a section or repeating group) inside it, first. */
 export type DropPlacement = 'before' | 'after' | 'inside';
 
 export type DropResult =
@@ -37,16 +41,24 @@ export type DropResult =
 
 const refuse = (problem: BuilderProblem): DropResult => ({ ok: false, code: problemCode(problem), reason: describeProblem(problem), problem });
 
-/** `before` in the upper half of a row; below that, `after` a field or `inside` a section. */
-export function placementFor(section: boolean, fraction: number): DropPlacement {
+/** `before` in the upper half of a row; below that, `after` a field or `inside` a section or repeating group. */
+export function placementFor(container: boolean, fraction: number): DropPlacement {
   if (fraction < 0.5) return 'before';
-  return section ? 'inside' : 'after';
+  return container ? 'inside' : 'after';
 }
+
+/** The shape of a new item, for the nesting checks: only containment matters. */
+const NEW_ITEMS: Record<Exclude<DragSource['kind'], 'item'>, FormItem> = {
+  'new-field': { id: 'new', type: 'text' },
+  'new-section': { kind: 'section', id: 'new', fields: [] },
+  'new-repeat': { kind: 'repeat', id: 'new', fields: [] },
+};
 
 /**
  * Resolves a drop to `{ parent, index }`, or refuses it with a reason:
- * an unknown item or target, `inside` a field, a section into itself or a
- * section inside it, or nesting deeper than `MAX_SECTION_DEPTH`.
+ * an unknown item or target, `inside` a field, a section or repeating group
+ * into itself or anything inside it, a repeating group inside another one, or
+ * nesting deeper than `MAX_SECTION_DEPTH`.
  */
 export function resolveDrop(
   def: Pick<FormDef, 'fields'>,
@@ -65,16 +77,16 @@ export function resolveDrop(
     if (parent === null) {
       index = def.fields.length;
     } else {
-      const section = findItem(def, parent);
-      if (!section) return refuse({ kind: 'no-section', id: parent });
-      if (!isSection(section.item)) return refuse({ kind: 'not-a-section', id: parent });
-      index = section.item.fields.length;
+      const container = findItem(def, parent);
+      if (!container) return refuse({ kind: 'no-section', id: parent });
+      if (!isContainer(container.item)) return refuse({ kind: 'not-a-section', id: parent });
+      index = container.item.fields.length;
     }
   } else {
     const target = findItem(def, over.id);
     if (!target) return refuse({ kind: 'no-item', id: over.id });
     if (placement === 'inside') {
-      if (!isSection(target.item)) return refuse({ kind: 'not-a-section', id: over.id });
+      if (!isContainer(target.item)) return refuse({ kind: 'not-a-section', id: over.id });
       parent = target.item.id;
       index = 0;
     } else {
@@ -86,9 +98,8 @@ export function resolveDrop(
   if (moving && isContainer(moving.item) && parent !== null && (parent === moving.item.id || findItem(moving.item, parent))) {
     return refuse({ kind: 'into-own-tree' });
   }
-  const height = moving ? sectionHeight(moving.item) : active.kind === 'new-section' ? 1 : 0;
-  const depth = parent === null ? 0 : findItem(def, parent)!.depth + 1;
-  if (depth + height > MAX_SECTION_DEPTH) return refuse({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
+  const problem = placementProblem(def, moving ? moving.item : NEW_ITEMS[active.kind as keyof typeof NEW_ITEMS], parent);
+  if (problem) return refuse(problem);
 
   let unchanged = false;
   if (moving && moving.parent === parent) {

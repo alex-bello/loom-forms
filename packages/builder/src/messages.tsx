@@ -27,10 +27,12 @@ export interface BuilderMessages {
   /** How a new field reads in announcements, e.g. "new Text field". */
   newField(typeLabel: string): string;
   newSection: string;
-  /** What a repeating group is called in the outline (editing repeats arrives in a later version). */
+  /** The palette entry and default title for a new repeating group, and what one is called in the outline. */
   repeat: string;
+  newRepeat: string;
   addHintForm: string;
   addHintSection: string;
+  addHintRepeat: string;
   addHintField: string;
   dragHint: string;
 
@@ -54,11 +56,14 @@ export interface BuilderMessages {
   deleteItem(name: string): string;
   endOf(where: string): string;
   emptySection: string;
+  emptyRepeat: string;
   emptyForm: string;
   /** "the form", as the target of a move or drop. */
   theForm: string;
   /** "section Contact", as the target of a move or drop. */
   inSection(name: string): string;
+  /** "repeating group Children", as the target of a move or drop. */
+  inRepeat(name: string): string;
 
   // Announcements and errors
   added(name: string, where: string): string;
@@ -98,8 +103,18 @@ export interface BuilderMessages {
   sectionHeading(name: string): string;
   sectionProperties: string;
   repeatHeading(name: string): string;
-  /** Shown for a selected repeating group, which this version of the builder keeps but does not edit. */
-  repeatJsonHint: string;
+  repeatProperties: string;
+  itemLabel: string;
+  itemLabelDescription: string;
+  minItems: string;
+  minItemsDescription(max: number): string;
+  maxItems: string;
+  maxItemsDescription(max: number): string;
+  repeatColumnsDescription: string;
+  /** The JSON box for a repeating group's `defaultValue`. */
+  defaultItems: string;
+  defaultItemsDescription: string;
+  defaultItemsMustBeArray: string;
   fieldHeading(name: string): string;
   fieldProperties: string;
   id: string;
@@ -125,6 +140,12 @@ export interface BuilderMessages {
   idNotChanged(reason: string): string;
   /** After a rename: `from` is the old ID and `step` the migration step, both already formatted as code. */
   renamedHint(from: ReactNode, step: ReactNode): ReactNode;
+  /**
+   * After moving fields into, out of or between repeating groups: `changes`
+   * lists each old and new value path, and `steps` the `drop` steps for the
+   * old paths, both already formatted as code.
+   */
+  movedValuesHint(changes: ReactNode, steps: ReactNode): ReactNode;
   defaultValue: string;
   defaultValueJson: string;
   typeSettings(typeLabel: string): string;
@@ -201,8 +222,10 @@ export const defaultBuilderMessages: BuilderMessages = {
   newField: (typeLabel) => `new ${typeLabel} field`,
   newSection: 'new section',
   repeat: 'Repeating group',
+  newRepeat: 'new repeating group',
   addHintForm: 'Adds to the end of the form.',
   addHintSection: 'Adds to the end of the selected section.',
+  addHintRepeat: 'Adds to the end of the selected repeating group.',
   addHintField: 'Adds after the selected field.',
   dragHint: 'Or drag an entry onto the structure.',
 
@@ -224,9 +247,11 @@ export const defaultBuilderMessages: BuilderMessages = {
   deleteItem: (name) => `Delete ${name}`,
   endOf: (where) => `End of ${where}`,
   emptySection: 'Empty section: drag items here, or select it and add from the palette.',
+  emptyRepeat: 'Empty repeating group: drag fields here, or select it and add from the palette.',
   emptyForm: 'No fields yet: drag one here from the palette, or click one to add it.',
   theForm: 'the form',
   inSection: (name) => `section ${name}`,
+  inRepeat: (name) => `repeating group ${name}`,
 
   added: (name, where) => `Added ${name} to ${where}.`,
   addedAt: (name, position, where) => `Added ${name} at position ${position} in ${where}.`,
@@ -262,7 +287,17 @@ export const defaultBuilderMessages: BuilderMessages = {
   sectionHeading: (name) => `Section: ${name}`,
   sectionProperties: 'Section properties',
   repeatHeading: (name) => `Repeating group: ${name}`,
-  repeatJsonHint: 'Repeating groups are kept as they are here. Edit this group and its fields in the JSON view.',
+  repeatProperties: 'Repeating group properties',
+  itemLabel: 'Item label',
+  itemLabelDescription: 'What one item is called, e.g. "Child": items are headed "Child 1", "Child 2".',
+  minItems: 'Minimum items',
+  minItemsDescription: (max) => `Also how many empty items a new form starts with (0–${max}).`,
+  maxItems: 'Maximum items',
+  maxItemsDescription: (max) => `1–${max}; leave empty for ${max}.`,
+  repeatColumnsDescription: 'Grid columns inside each item (1–4).',
+  defaultItems: 'Starting items (JSON)',
+  defaultItemsDescription: 'An array of items, e.g. [{"childName": "Ada"}]. Leave empty to start with the minimum number of empty items.',
+  defaultItemsMustBeArray: 'Starting items must be an array of objects',
   fieldHeading: (name) => `Field: ${name}`,
   fieldProperties: 'Field properties',
   id: 'ID',
@@ -289,6 +324,12 @@ export const defaultBuilderMessages: BuilderMessages = {
   renamedHint: (from, step) => (
     <>
       Renamed from {from}. Submissions already stored keep the old key: add {step} to the next version's migrations.
+    </>
+  ),
+  movedValuesHint: (changes, steps) => (
+    <>
+      Moving this changes where values are stored: {changes}. A migration cannot carry stored values into or out of a repeating group, so
+      submissions already stored keep them at the old path: add {steps} to the next version's migrations to remove them.
     </>
   ),
   defaultValue: 'Default value',

@@ -27,15 +27,10 @@ export const FORM_KEY = '';
 export function issuesByItem(def: FormDef, registry: FieldRegistry): Map<string, ItemIssue[]> {
   const parsed = parseFormDef(def);
   const issues = parsed.success ? checkDefinition(parsed.data, registry) : parsed.issues;
-  // Deepest paths first, so an issue inside a nested section goes to the innermost item.
-  // Items inside a repeating group are not shown on their own, so their issues go to the group.
+  // Deepest paths first, so an issue inside a nested section or repeating group goes to the innermost item.
   const items = [
-    ...locateFields(def)
-      .filter(({ repeat }) => !repeat)
-      .map(({ field, path }) => ({ id: field.id, path: formatIssuePath(path) })),
-    ...formSections(def)
-      .filter(({ repeat }) => !repeat)
-      .map(({ section, path }) => ({ id: section.id, path: formatIssuePath(path) })),
+    ...locateFields(def).map(({ field, path }) => ({ id: field.id, path: formatIssuePath(path) })),
+    ...formSections(def).map(({ section, path }) => ({ id: section.id, path: formatIssuePath(path) })),
     ...formRepeats(def).map(({ repeat, path }) => ({ id: repeat.id, path: formatIssuePath(path) })),
   ].sort((a, b) => b.path.length - a.path.length);
 

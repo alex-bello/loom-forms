@@ -1,15 +1,15 @@
 # loom-forms
 
-Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract), **Stage 8** (custom field types: registration checks and a recipe) and **Stage 9** (translatable built-in text; light, dark, high-contrast and right-to-left styles; an accessibility review against WCAG 2.2 AA; and publish-ready packages). Nothing is published yet: see [docs/releasing.md](docs/releasing.md).
+Render React forms dynamically from a JSON definition, with field components you can swap for your own design system. See [docs/form-library-design.md](docs/form-library-design.md) for the full design and staged plan; this repo currently covers **Stages 1–5** (schema + registry, edit-mode renderer, read-only, text and markdown output, conditional fields, sections and columns), the **Stage 6** form builder with drag-and-drop, **Stage 7** (versioned storage, migrations and the HTTP storage contract), **Stage 8** (custom field types: registration checks and a recipe) and **Stage 9** (translatable built-in text; light, dark, high-contrast and right-to-left styles; an accessibility review against WCAG 2.2 AA; and publish-ready packages), plus **repeating groups** in forms, every output and the builder. Nothing is published yet: see [docs/releasing.md](docs/releasing.md).
 
 ## Packages
 
 | Path | Package | What it is |
 | --- | --- | --- |
-| `packages/core` | [`@loom-forms/core`](packages/core/README.md) | Zod schema for definitions, field type registry (with registration checks), dot-path values, validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
+| `packages/core` | [`@loom-forms/core`](packages/core/README.md) | Zod schema for definitions, field type registry (with registration checks), dot and indexed value paths (`children[0].name`), validation, `renderText` / `renderMarkdown`, versioned storage and migrations. No React. |
 | `packages/react` | [`@loom-forms/react`](packages/react/README.md) | `<Form>` (edit and display modes), `<LoomFormsProvider>`, unstyled built-in fields, optional `styles.css`. Re-exports core. |
-| `packages/builder` | [`@loom-forms/builder`](packages/builder/README.md) | `<FormBuilder>`: palette, outline of fields and sections, drag-and-drop (pointer and keyboard), generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
-| `apps/playground` | — | Vite app: JSON editor or builder, Edit / Display / Text / Markdown views, storage panel, an example Base UI adapter, and the custom address and rating field types (tested). |
+| `packages/builder` | [`@loom-forms/builder`](packages/builder/README.md) | `<FormBuilder>`: palette, outline of fields, sections and repeating groups, drag-and-drop (pointer and keyboard), generated property panel, preview, JSON import/export, undo. Optional `styles.css`. |
+| `apps/playground` | — | Vite app: JSON editor or builder, Edit / Display / Text / Markdown views, storage panel, an example Base UI adapter, a repeating group in the sample form, and the custom address and rating field types (tested). |
 
 Each package has its own README, licence and changelog. The three share one version number.
 
@@ -96,7 +96,7 @@ Group fields into sections by putting a `"kind": "section"` entry in any `fields
 - A field's `span` (1–4) is how many of its section's columns it takes, clamped to `columns`. Outside sections, fields take the full width.
 - Untitled sections only group fields for layout. Titled sections render as `<fieldset>` and `<legend>` in edit mode and get a heading in display, text and markdown output.
 - With `@loom-forms/react/styles.css`, a section's grid collapses to one column when the section is narrower than 30rem (a container query, so it works in sidebars too). Without it, `--lf-columns` and `--lf-span` are exposed as CSS custom properties for your own styles.
-- **Breaking:** `FormDef.fields` now holds fields *and* sections. Use `formFields(def)` for the flat list of fields (depth-first, in order), and `formSections(def)` for the sections with their enclosing sections and paths.
+- **Breaking:** `FormDef.fields` holds fields, sections and [repeating groups](#repeating-groups). Use `formFields(def)` for the flat list of fields (depth-first, in order, including those inside groups), `formSections(def)` for the sections with their enclosing sections and paths, and `formRepeats(def)` for the groups.
 
 ## Repeating groups
 
@@ -129,7 +129,7 @@ A `"kind": "repeat"` entry collects a list of answers with the same fields, such
 - **Display, text and markdown output:** a titled group gets a heading, and each item a sub-heading. Items with nothing answered are left out but keep their numbers, and past 100 items a line says how many more there are.
 - `FieldErrors` and `getTextEntries` use value paths (`children[1].childName`) as keys, in page order.
 - Indexed paths are strict: `getPath`, `setPath` and `deletePath` accept `a[0].b`, but refuse leading zeros (`a[01]`) and `__proto__`-style segments, and `setPath` writes at most one past the end of an array. `deletePath` on an index removes that item.
-- `<FormBuilder>` keeps repeating groups intact in this version: it shows a group as one item that can be moved, duplicated or deleted, and its preview renders it, but its settings and fields are edited in the JSON view.
+- `<FormBuilder>` builds repeating groups like sections: see [Building forms visually](#building-forms-visually).
 
 ## Conditional fields
 
@@ -238,12 +238,14 @@ const [definition, setDefinition] = useState<FormDef>(initial);
 ```
 
 - **Controlled:** the builder never keeps its own copy. `onChange` receives a new definition after every edit, including one with problems; the builder shows them on the item and in the panel. Save it wherever you like, for example with a `StorageAdapter`.
-- **Palette:** every type in the registry (by `label`) plus Section. A new item goes after the selected field, into the selected section, or at the end.
-- **Outline:** select an item to move it up or down (also Alt+↑/↓), move it to another section, duplicate it (with fresh IDs) or delete it. Moves are announced to screen readers and keep focus on the item. Undo and redo with the buttons or Ctrl/⌘+Z and Shift+Ctrl/⌘+Z (100 steps; typing in one property is one step).
-- **Drag-and-drop** (with [dnd-kit](https://dndkit.com)): drag a palette entry onto the outline, or drag a row by its handle (⠿) or its name to reorder it, move it into or out of a section, or between sections. A line shows where it will land (the upper half of a row means before it, the lower half after a field or first inside a section), and every list gets an "End of …" area while dragging, so empty sections can be filled too. A drop that isn't allowed (a section into itself, nesting deeper than 4 levels) is outlined in red, says why, and changes nothing. Each drop is one undo step.
-- **Dragging with the keyboard:** focus a row's handle and press Space or Enter to pick it up, ↑/↓ to step through every place it could go, Space or Enter to drop it, or Escape to cancel. Each step is announced with the item, its position and the section, for example "Name: position 2 of 3 in section Contact." Palette entries are added with Enter (after the selection), and the move buttons above remain the alternative to dragging.
+- **Palette:** every type in the registry (by `label`), plus Section and Repeating group. A new item goes after the selected field, into the selected section or repeating group, or at the end.
+- **Outline:** select an item to move it up or down (also Alt+↑/↓), move it to another section or repeating group, duplicate it (with fresh IDs) or delete it. Moves are announced to screen readers and keep focus on the item. Undo and redo with the buttons or Ctrl/⌘+Z and Shift+Ctrl/⌘+Z (100 steps; typing in one property is one step).
+- **Drag-and-drop** (with [dnd-kit](https://dndkit.com)): drag a palette entry onto the outline, or drag a row by its handle (⠿) or its name to reorder it, move it into or out of a section or repeating group, or between them. A line shows where it will land (the upper half of a row means before it, the lower half after a field or first inside a section or group), and every list gets an "End of …" area while dragging, so empty sections and groups can be filled too. A drop that isn't allowed (a section into itself, a repeating group into another, nesting deeper than 4 levels) is outlined in red, says why, and changes nothing. Each drop is one undo step.
+- **Dragging with the keyboard:** focus a row's handle and press Space or Enter to pick it up, ↑/↓ to step through every place it could go, Space or Enter to drop it, or Escape to cancel. Each step is announced with the item, its position and where it would go, for example "Name: position 2 of 3 in section Contact." or "… in repeating group Children." Palette entries are added with Enter (after the selection), and the move buttons above remain the alternative to dragging.
 - **Property panel:** itself a loom-forms form. Fields have ID, label, description, placeholder, required, disabled, column span, validation rules and a default value (edited with the field's own control). Sections have ID, title, description and columns. `showIf` is edited as JSON and checked against the condition schema.
-- **Renaming an ID** updates every `showIf` that refers to it. Submissions already stored keep the old key, so the panel suggests the `rename` migration step for the next version.
+- **Repeating groups** are containers in the outline, marked as repeating, with their fields and sections inside. Their panel has ID, title, description, item label, minimum and maximum items (up to 100), columns, starting items (`defaultValue`, as JSON) and `showIf`. Problems show on the item they concern: `minItems` over `maxItems` on the group, and a condition outside a group that reads a field inside it on the field with the condition. A group can't go inside another group, at any depth, from the palette, "Move to…" or a drop.
+- **Renaming an ID** updates every `showIf` that refers to it, and the keys of a group's starting items when the field is inside that group. Submissions already stored keep the old key, so the panel suggests the `rename` migration step for the next version, with `[]` paths inside a group (`{ "op": "rename", "from": "children[].name", "to": "children[].fullName" }`).
+- **Moving a field into, out of or between repeating groups** changes where its values are stored (`name` becomes `children[].name`). A `rename` can't carry stored values across a group's boundary, so the panel lists the changed paths and suggests a `drop` step for each old one.
 - **Type settings** are generated from each type's `propsSchema`: strings become text inputs, string enums dropdowns, numbers and integers number inputs (with their bounds), booleans checkboxes, and anything else a JSON box. Values equal to `defaultProps` are left out of `props`, so the JSON stays minimal.
 - **JSON tab:** copy, download `{id}.json`, or import pasted JSON or a file (at most 1 MB). Imports go through `parseFormDefJson`; a failed import lists its problems and changes nothing.
 
@@ -256,7 +258,7 @@ const extensions: BuilderExtensions = {
 <FormBuilder definition={definition} onChange={setDefinition} extensions={extensions} />;
 ```
 
-The built-in select uses this for its options editor. The editing functions behind the builder (`insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`) are exported, have no React dependency, and refuse impossible edits (unknown IDs, duplicate IDs, a section inside itself, nesting deeper than 4 levels) with a `BuilderError`. So is `resolveDrop(definition, dragged, over, placement)`, which turns a drop into the `{ parent, index }` for `insertItem` or `moveItem`, or a refusal with a reason; drag-and-drop has no editing logic of its own.
+The built-in select uses this for its options editor. The editing functions behind the builder (`insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`, `createRepeat`) are exported, have no React dependency, and refuse impossible edits (unknown IDs, duplicate IDs, a section inside itself, a repeating group inside another, nesting deeper than 4 levels) with a `BuilderError`. So is `resolveDrop(definition, dragged, over, placement)`, which turns a drop into the `{ parent, index }` for `insertItem` or `moveItem`, or a refusal with a reason; drag-and-drop has no editing logic of its own. `valuePath(definition, id)` gives a field's value path as migration steps write it (`children[].name`), and `valuePathChanges(before, after)` lists the fields an edit moved to another path.
 
 ## Storing definitions and versions
 
@@ -363,7 +365,7 @@ There are two override points, and both can be set once with `<LoomFormsProvider
    ```tsx
    const registry = defaultRegistry.with({ ...textField, Edit: MyTextInput }, ratingField);
    ```
-2. **Layout components**: `Root`, `FieldWrapper` (label, description, error; gets the field's `span`), `SubmitButton`, `UnknownField` and `Section` (a `<fieldset>` with a column grid); for display mode `DisplayRoot`, `DisplaySection`, `DisplayList` (wraps each run of consecutive fields, a `<dl>` by default) and `DisplayField` (label and value). **Breaking:** `DisplayRoot` no longer renders the `<dl>` itself; `DisplayList` does, so `dt`/`dd` stay inside a `dl` next to sections.
+2. **Layout components**: `Root`, `FieldWrapper` (label, description, error; gets the field's `span`), `SubmitButton`, `UnknownField`, `Section` (a `<fieldset>` with a column grid), and `Repeat` and `RepeatItem` (a repeating group and one item, with its heading and buttons); for display mode `DisplayRoot`, `DisplaySection`, `DisplayRepeat`, `DisplayRepeatItem`, `DisplayList` (wraps each run of consecutive fields, a `<dl>` by default) and `DisplayField` (label and value). Replacement `Repeat` and `RepeatItem` components must keep the focus and naming contract in [docs/accessibility.md](docs/accessibility.md#repeating-groups). **Breaking:** `DisplayRoot` no longer renders the `<dl>` itself; `DisplayList` does, so `dt`/`dd` stay inside a `dl` next to sections.
 
 ```tsx
 <LoomFormsProvider registry={registry} components={{ FieldWrapper: MyField, SubmitButton: MyButton }}>

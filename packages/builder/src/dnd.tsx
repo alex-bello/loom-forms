@@ -30,7 +30,7 @@ export interface DragData {
 /** Data on every drop area. */
 export interface DropData {
   over: DropOver;
-  /** The row is a section's, so its lower half means `inside`. */
+  /** The row is a section's or repeating group's, so its lower half means `inside`. */
   section: boolean;
 }
 
@@ -213,7 +213,7 @@ export function useBuilderDnd({ definition, onDrop, announce, messages = default
 
 /** A palette entry: click to add next to the selection, or drag it onto the outline with the pointer. */
 export function PaletteEntry({ source, label, name, onAdd }: { source: DragSource; label: string; name: string; onAdd(): void }) {
-  const id = source.kind === 'new-field' ? `palette:field:${source.type}` : 'palette:section';
+  const id = source.kind === 'new-field' ? `palette:field:${source.type}` : source.kind === 'new-repeat' ? 'palette:repeat' : 'palette:section';
   const data: DragData = { source, name };
   const { setNodeRef, listeners, isDragging } = useDraggable({ id, data });
   return (

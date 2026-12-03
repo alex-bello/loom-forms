@@ -1,6 +1,8 @@
 import {
   FIELD_ID_PATTERN,
   FORBIDDEN_PATH_SEGMENTS,
+  deletePath,
+  getPath,
   isContainer,
   isRepeat,
   isSection,
@@ -11,13 +13,16 @@ import {
   type FieldRegistry,
   type FormDef,
   type FormItem,
+  type RepeatDef,
   type SectionDef,
+  setPath,
 } from '@loom-forms/core';
 
 /**
- * Pure, immutable edits of a `FormDef`, addressed by item ID. Field and
- * section IDs share one namespace in a valid definition, so an ID names one
- * item. A parent is a section ID, or `null` for the definition's root.
+ * Pure, immutable edits of a `FormDef`, addressed by item ID. Field, section
+ * and repeating-group IDs are all different in a valid definition, so an ID
+ * names one item. A parent is a section's or repeating group's ID, or `null`
+ * for the definition's root.
  *
  * Every function returns a new definition and never changes its input. Keys
  * the builder does not know about are carried over untouched.
@@ -25,7 +30,14 @@ import {
 
 export type ParentId = string | null;
 
-export type BuilderErrorCode = 'unknown-item' | 'not-a-section' | 'into-itself' | 'too-deep' | 'invalid-id' | 'duplicate-id';
+export type BuilderErrorCode =
+  | 'unknown-item'
+  | 'not-a-section'
+  | 'into-itself'
+  | 'too-deep'
+  | 'repeat-in-repeat'
+  | 'invalid-id'
+  | 'duplicate-id';
 
 /**
  * Why the model refused an edit or a drop, with the details a message needs.
@@ -43,6 +55,8 @@ export type BuilderProblem =
   /** Dropping a section onto itself or anything inside it. */
   | { kind: 'into-own-tree' }
   | { kind: 'too-deep'; max: number }
+  /** A repeating group inside another one, at any depth. */
+  | { kind: 'repeat-in-repeat' }
   | { kind: 'duplicate-id'; id: string }
   | { kind: 'id-format'; id: string }
   | { kind: 'id-reserved'; id: string }
@@ -58,6 +72,7 @@ const PROBLEM_CODES: Record<BuilderProblem['kind'], BuilderErrorCode> = {
   'into-descendant': 'into-itself',
   'into-own-tree': 'into-itself',
   'too-deep': 'too-deep',
+  'repeat-in-repeat': 'repeat-in-repeat',
   'duplicate-id': 'duplicate-id',
   'id-format': 'invalid-id',
   'id-reserved': 'invalid-id',
@@ -75,7 +90,7 @@ export function describeProblem(problem: BuilderProblem): string {
     case 'no-section':
       return `No section "${problem.id}"`;
     case 'not-a-section':
-      return `"${problem.id}" is a field, not a section`;
+      return `"${problem.id}" is a field, not a section or repeating group`;
     case 'into-itself':
       return 'A section cannot be moved into itself';
     case 'into-descendant':
@@ -83,7 +98,9 @@ export function describeProblem(problem: BuilderProblem): string {
     case 'into-own-tree':
       return 'A section cannot go inside itself or a section inside it';
     case 'too-deep':
-      return `Sections may nest at most ${problem.max} levels deep`;
+      return `Sections and repeating groups may nest at most ${problem.max} levels deep`;
+    case 'repeat-in-repeat':
+      return 'A repeating group cannot go inside another repeating group';
     case 'duplicate-id':
       return `The id "${problem.id}" is already used`;
     case 'id-format':
@@ -113,7 +130,7 @@ export class BuilderError extends Error {
 /** Where an item sits in the definition. */
 export interface ItemLocation {
   item: FormItem;
-  /** The enclosing section's ID, or `null` at the root. */
+  /** The enclosing section's or repeating group's ID, or `null` at the root. */
   parent: ParentId;
   index: number;
   /** Number of enclosing sections and repeating groups. */
@@ -122,9 +139,10 @@ export interface ItemLocation {
   repeat: string | undefined;
 }
 
-/** Field and section properties that `updateItem` may change (not `id`, `kind` or `fields`). */
+/** Field, section and repeating-group properties that `updateItem` may change (not `id`, `kind` or `fields`). */
 export type FieldPatch = Partial<Omit<FieldDef, 'id'>>;
 export type SectionPatch = Partial<Omit<SectionDef, 'id' | 'kind' | 'fields'>>;
+export type RepeatPatch = Partial<Omit<RepeatDef, 'id' | 'kind' | 'fields'>>;
 export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description'>>;
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -171,22 +189,38 @@ export function sectionHeight(item: FormItem): number {
   return isContainer(item) ? 1 + Math.max(0, ...item.fields.map(sectionHeight)) : 0;
 }
 
+/** Whether an item is a repeating group or holds one. */
+export function holdsRepeat(item: FormItem): boolean {
+  return isRepeat(item) || (isSection(item) && item.fields.some(holdsRepeat));
+}
+
+/** Whether items placed in `parent` would be inside a repeating group: `parent` is one, or is inside one. */
+export function inRepeat(def: Pick<FormDef, 'fields'>, parent: ParentId): boolean {
+  if (parent === null) return false;
+  const location = findItem(def, parent);
+  return location !== undefined && (isRepeat(location.item) || location.repeat !== undefined);
+}
+
 /**
- * The list of items in `parent`. As a `target` for inserting or moving, the
- * parent must be a section: repeating groups are kept but not edited by this
- * version of the builder.
+ * Why `item` cannot be placed in `parent` because of its nesting, or
+ * `undefined` if it can: a repeating group inside another one, or more than
+ * `MAX_SECTION_DEPTH` levels of sections and repeating groups.
  */
-function childrenOf(def: FormDef, parent: ParentId, target = false): FormItem[] {
+export function placementProblem(def: Pick<FormDef, 'fields'>, item: FormItem, parent: ParentId): BuilderProblem | undefined {
+  if (holdsRepeat(item) && inRepeat(def, parent)) return { kind: 'repeat-in-repeat' };
+  const depth = parent === null ? 0 : (findItem(def, parent)?.depth ?? -1) + 1;
+  if (depth + sectionHeight(item) > MAX_SECTION_DEPTH) return { kind: 'too-deep', max: MAX_SECTION_DEPTH };
+  return undefined;
+}
+
+/** The list of items in `parent`: the root's, or a section's or repeating group's. */
+function childrenOf(def: FormDef, parent: ParentId): FormItem[] {
   if (parent === null) return def.fields;
   const location = findItem(def, parent);
   if (!location) throw new BuilderError({ kind: 'no-section', id: parent });
   const { item } = location;
-  if (!isContainer(item) || (target && !isSection(item))) throw new BuilderError({ kind: 'not-a-section', id: parent });
+  if (!isContainer(item)) throw new BuilderError({ kind: 'not-a-section', id: parent });
   return item.fields;
-}
-
-function parentDepth(def: FormDef, parent: ParentId): number {
-  return parent === null ? 0 : findItem(def, parent)!.depth + 1;
 }
 
 function requireItem(def: FormDef, id: string): ItemLocation {
@@ -230,10 +264,9 @@ export function uniqueId(def: Pick<FormDef, 'fields'>, base: string, taken: Read
 /** Inserts `item` (with everything inside it) into `parent` at `index` (clamped to the list). */
 export function insertItem(def: FormDef, item: FormItem, parent: ParentId, index: number): FormDef {
   const next = clone(def);
-  const siblings = childrenOf(next, parent, true);
-  if (parentDepth(next, parent) + sectionHeight(item) > MAX_SECTION_DEPTH) {
-    throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
-  }
+  const siblings = childrenOf(next, parent);
+  const problem = placementProblem(next, item, parent);
+  if (problem) throw new BuilderError(problem);
   const taken = itemIds(next);
   for (const { item: inner } of [{ item }, ...listItems(isContainer(item) ? item : { fields: [] })]) {
     if (clashes(inner.id, taken)) throw new BuilderError({ kind: 'duplicate-id', id: inner.id });
@@ -254,11 +287,9 @@ export function moveItem(def: FormDef, id: string, parent: ParentId, index: numb
     if (parent === id) throw new BuilderError({ kind: 'into-itself' });
     if (isContainer(location.item) && findItem(location.item, parent)) throw new BuilderError({ kind: 'into-descendant' });
   }
-  const target = childrenOf(next, parent, true);
-  const depthAfterRemoval = parentDepth(next, parent);
-  if (depthAfterRemoval + sectionHeight(location.item) > MAX_SECTION_DEPTH) {
-    throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
-  }
+  const target = childrenOf(next, parent);
+  const problem = placementProblem(next, location.item, parent);
+  if (problem) throw new BuilderError(problem);
   const source = childrenOf(next, location.parent);
   const [moved] = source.splice(location.index, 1);
   target.splice(clampIndex(index, target.length), 0, moved!);
@@ -272,7 +303,7 @@ export function removeItem(def: FormDef, id: string): FormDef {
   return next;
 }
 
-/** Copies an item (and everything inside a section) right after it, with fresh IDs. */
+/** Copies an item (and everything inside a section or repeating group) right after it, with fresh IDs. */
 export function duplicateItem(def: FormDef, id: string): { definition: FormDef; id: string } {
   const location = requireItem(def, id);
   const taken = itemIds(def);
@@ -287,7 +318,7 @@ export function duplicateItem(def: FormDef, id: string): { definition: FormDef; 
     if (!isSection(item)) renames.set(item.id, id);
     return isContainer(item) ? { ...clone(item), id, fields: item.fields.map(copy) } : { ...clone(item), id };
   };
-  // Conditions inside a duplicated section that refer to its own fields follow the copies.
+  // Conditions inside a duplicated section or group that refer to its own fields (or the group) follow the copies.
   const remap = (item: FormItem): FormItem => {
     let showIf = item.showIf;
     if (showIf) for (const [from, to] of renames) showIf = renameInCondition(showIf, from, to);
@@ -300,10 +331,10 @@ export function duplicateItem(def: FormDef, id: string): { definition: FormDef; 
 }
 
 /**
- * Applies a shallow patch to a field or section. A key set to `undefined` is
- * removed, so cleared properties do not linger as empty values.
+ * Applies a shallow patch to a field, section or repeating group. A key set to
+ * `undefined` is removed, so cleared properties do not linger as empty values.
  */
-export function updateItem(def: FormDef, id: string, patch: FieldPatch | SectionPatch): FormDef {
+export function updateItem(def: FormDef, id: string, patch: FieldPatch | SectionPatch | RepeatPatch): FormDef {
   const next = clone(def);
   const location = requireItem(next, id);
   const target = childrenOf(next, location.parent);
@@ -337,10 +368,20 @@ function renameInCondition(condition: Condition, from: string, to: string): Cond
   return out;
 }
 
+/** Moves a key in every item of a repeating group's `defaultValue`. */
+function renameInItems(items: RepeatDef['defaultValue'], from: string, to: string): RepeatDef['defaultValue'] {
+  return items?.map((item) => {
+    const value = getPath(item, from);
+    return value === undefined ? item : setPath(deletePath(item, from), to, value);
+  });
+}
+
 /**
- * Changes an item's ID. Renaming a field also updates every `showIf` that
- * refers to it. Values already stored under the old ID are not touched:
- * a stored form needs a `rename` migration step for them.
+ * Changes an item's ID. Renaming a field or repeating group also updates every
+ * `showIf` that refers to it, and renaming a field inside a repeating group
+ * updates the keys of the group's `defaultValue` items. Values already stored
+ * under the old ID are not touched: a stored form needs a `rename` migration
+ * step for them (`valuePath` gives its paths).
  */
 export function renameItem(def: FormDef, id: string, newId: string): FormDef {
   const location = requireItem(def, id);
@@ -358,6 +399,13 @@ export function renameItem(def: FormDef, id: string, newId: string): FormDef {
     for (const { item, parent, index } of listItems(next)) {
       if (!item.showIf) continue;
       childrenOf(next, parent)[index] = { ...item, showIf: renameInCondition(item.showIf, id, newId) } as FormItem;
+    }
+    if (location.repeat !== undefined) {
+      const group = findItem(next, location.repeat)!;
+      const repeat = group.item as RepeatDef;
+      if (repeat.defaultValue) {
+        childrenOf(next, group.parent)[group.index] = { ...repeat, defaultValue: renameInItems(repeat.defaultValue, id, newId) };
+      }
     }
   }
   return next;
@@ -390,4 +438,45 @@ export function createField(
 /** A new, empty section with an unused ID, titled `title`. */
 export function createSection(def: Pick<FormDef, 'fields'>, title = 'Section'): SectionDef {
   return { kind: 'section', id: uniqueId(def, 'section'), title, fields: [] };
+}
+
+/** A new, empty repeating group with an unused ID, titled `title`. */
+export function createRepeat(def: Pick<FormDef, 'fields'>, title = 'Repeating group'): RepeatDef {
+  return { kind: 'repeat', id: uniqueId(def, 'repeat'), title, fields: [] };
+}
+
+/**
+ * Where a field's or repeating group's values are stored, written the way
+ * migration steps write it: `name` for a field outside repeating groups (and
+ * for a group itself), `children[].name` for a field in every item of group
+ * `children`. `undefined` for sections, which hold no values, and unknown IDs.
+ */
+export function valuePath(def: Pick<FormDef, 'fields'>, id: string): string | undefined {
+  const location = findItem(def, id);
+  if (!location || isSection(location.item)) return undefined;
+  return location.repeat === undefined ? id : `${location.repeat}[].${id}`;
+}
+
+/** A field or repeating group whose values are stored somewhere else after an edit. */
+export interface ValuePathChange {
+  id: string;
+  from: string;
+  to: string;
+}
+
+/**
+ * The fields and repeating groups that are in both definitions under the same
+ * ID but store their values at a different path in `after`: those moved into
+ * or out of a repeating group, or between groups. Stored values need a
+ * migration step; a `rename` cannot carry them across a group's boundary (D40).
+ */
+export function valuePathChanges(before: Pick<FormDef, 'fields'>, after: Pick<FormDef, 'fields'>): ValuePathChange[] {
+  const changes: ValuePathChange[] = [];
+  for (const { item } of listItems(after)) {
+    if (isSection(item)) continue;
+    const from = valuePath(before, item.id);
+    const to = valuePath(after, item.id)!;
+    if (from !== undefined && from !== to) changes.push({ id: item.id, from, to });
+  }
+  return changes;
 }

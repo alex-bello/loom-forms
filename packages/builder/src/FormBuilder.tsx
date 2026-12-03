@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay } from '@dnd-kit/core';
-import { isSection, parseFormDef, type FormDef } from '@loom-forms/core';
+import { isContainer, isRepeat, parseFormDef, type FormDef } from '@loom-forms/core';
 import { defaultRegistry, Form, useLoomFormsContext, type FormComponents, type ReactFieldRegistry } from '@loom-forms/react';
 import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Canvas, type CanvasAction } from './Canvas';
@@ -10,11 +10,24 @@ import { useBuilderHistory } from './history';
 import { issuesByItem } from './issues';
 import { JsonView } from './JsonView';
 import { BuilderMessagesProvider, resolveBuilderMessages, type BuilderMessages } from './messages';
-import { BuilderError, createField, createSection, duplicateItem, findItem, insertItem, moveItem, removeItem, type ParentId } from './model';
+import {
+  BuilderError,
+  createField,
+  createRepeat,
+  createSection,
+  duplicateItem,
+  findItem,
+  insertItem,
+  moveItem,
+  removeItem,
+  valuePathChanges,
+  type ParentId,
+  type ValuePathChange,
+} from './model';
 import { itemName, parentName } from './names';
 import { PropertyPanel } from './PropertyPanel';
 
-/** What a palette entry adds: a field of a registered type, or a section. */
+/** What a palette entry adds: a field of a registered type, a section or a repeating group. */
 type NewItemSource = Exclude<DragSource, { kind: 'item' }>;
 
 export interface FormBuilderProps {
@@ -52,7 +65,7 @@ function isEditable(target: EventTarget | null): boolean {
 
 /**
  * A visual editor for form definitions: a palette of the registry's field
- * types, an outline of fields and sections, a property panel generated from
+ * types, an outline of fields, sections and repeating groups, a property panel generated from
  * each type's `propsSchema`, a live preview through `<Form>`, and a JSON view
  * with import and export. Everything works with buttons and the keyboard.
  */
@@ -98,6 +111,8 @@ export function FormBuilder({
     tabRefs.current[next]?.focus();
   };
   const [error, setError] = useState<string>();
+  /** Value paths the last move changed, shown with the moved item until the selection or history moves on. */
+  const [moveNote, setMoveNote] = useState<{ id: string; epoch: number; changes: ValuePathChange[] }>();
 
   // A selection that no longer exists (after undo or an import) falls back to the form.
   const selectedId = selection.id !== null && findItem(definition, selection.id) ? selection.id : null;
@@ -120,6 +135,8 @@ export function FormBuilder({
     try {
       const next = run();
       history.commit(next);
+      // Any other edit ends a move's note; `move` sets a new one after this.
+      setMoveNote(undefined);
       setError(undefined);
       setAnnouncement(message);
       if (focus !== undefined) select(focus, true);
@@ -132,9 +149,13 @@ export function FormBuilder({
     }
   };
 
-  /** A new item for a palette entry. Sources keep a field type named "section" apart from a new section. */
+  /** A new item for a palette entry. Sources keep field types named "section" or "repeat" apart from new containers. */
   const newItem = (source: NewItemSource) =>
-    source.kind === 'new-section' ? createSection(definition, messages.section) : newField(source.type);
+    source.kind === 'new-section'
+      ? createSection(definition, messages.section)
+      : source.kind === 'new-repeat'
+        ? createRepeat(definition, messages.repeat)
+        : newField(source.type);
 
   const newField = (type: string) => {
     const fieldType = registry.get(type);
@@ -151,7 +172,7 @@ export function FormBuilder({
     const location = selectedId === null ? undefined : findItem(definition, selectedId);
     let parent: ParentId = null;
     let index = definition.fields.length;
-    if (location && isSection(location.item)) {
+    if (location && isContainer(location.item)) {
       parent = location.item.id;
       index = location.item.fields.length;
     } else if (location) {
@@ -161,16 +182,29 @@ export function FormBuilder({
     apply(() => insertItem(definition, item, parent, index), messages.added(itemName(item), parentName(definition, parent, messages)), item.id);
   };
 
+  /** Moves an item, noting any value paths that change (fields into or out of a repeating group). */
+  const move = (id: string, parent: ParentId, index: number, message: string, focus?: string) => {
+    let changes: ValuePathChange[] = [];
+    const applied = apply(
+      () => {
+        const next = moveItem(definition, id, parent, index);
+        changes = valuePathChanges(definition, next);
+        return next;
+      },
+      message,
+      focus,
+    );
+    // The move is a commit, not an outside change, so the epoch stays as it is.
+    if (applied) setMoveNote(changes.length > 0 ? { id, epoch: history.epoch, changes } : undefined);
+    return applied;
+  };
+
   const onAction = (action: CanvasAction) => {
     const location = findItem(definition, action.id);
     if (!location) return;
     const name = itemName(location.item);
     if (action.kind === 'move') {
-      apply(
-        () => moveItem(definition, action.id, action.parent, action.index),
-        messages.moved(name, action.index + 1, parentName(definition, action.parent, messages)),
-        action.id,
-      );
+      move(action.id, action.parent, action.index, messages.moved(name, action.index + 1, parentName(definition, action.parent, messages)), action.id);
     } else if (action.kind === 'duplicate') {
       let copyId = '';
       apply(
@@ -205,7 +239,7 @@ export function FormBuilder({
         setAnnouncement(messages.droppedInPlace(data.name));
         return;
       }
-      if (apply(() => moveItem(definition, id, parent, index), messages.moved(data.name, index + 1, where))) select(id);
+      if (move(id, parent, index, messages.moved(data.name, index + 1, where))) select(id);
       return;
     }
     const item = newItem(data.source);
@@ -262,13 +296,17 @@ export function FormBuilder({
                 <li>
                   <PaletteEntry source={{ kind: 'new-section' }} label={messages.section} name={messages.newSection} onAdd={() => add({ kind: 'new-section' })} />
                 </li>
+                <li>
+                  <PaletteEntry source={{ kind: 'new-repeat' }} label={messages.repeat} name={messages.newRepeat} onAdd={() => add({ kind: 'new-repeat' })} />
+                </li>
               </ul>
               <p className="lf-builder-hint">
-                {selectedId === null
-                  ? messages.addHintForm
-                  : isSection(findItem(definition, selectedId)!.item)
-                    ? messages.addHintSection
-                    : messages.addHintField}{' '}
+                {(() => {
+                  const selected = selectedId === null ? undefined : findItem(definition, selectedId)!.item;
+                  if (!selected) return messages.addHintForm;
+                  if (isRepeat(selected)) return messages.addHintRepeat;
+                  return isContainer(selected) ? messages.addHintSection : messages.addHintField;
+                })()}{' '}
                 {messages.dragHint}
               </p>
             </section>
@@ -281,7 +319,10 @@ export function FormBuilder({
                 selectedId={selectedId}
                 issues={issues}
                 focusId={focusId}
-                onSelect={(id) => select(id)}
+                onSelect={(id) => {
+                  if (id !== moveNote?.id) setMoveNote(undefined);
+                  select(id);
+                }}
                 onAction={onAction}
                 drag={dnd.drag}
                 dropStatus={dnd.status}
@@ -299,6 +340,7 @@ export function FormBuilder({
                 extensions={extensions}
                 issues={issues}
                 commit={history.commit}
+                movedValues={moveNote && moveNote.id === selectedId && moveNote.epoch === history.epoch ? moveNote.changes : undefined}
                 onRenamed={(id) => setSelection((current) => ({ ...current, id }))}
               />
             </section>

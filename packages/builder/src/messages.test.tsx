@@ -31,6 +31,7 @@ const definition: FormDef = {
     { kind: 'section', id: 'contact', title: '§Contact', columns: 2, fields: [{ id: 'email', type: 'text', label: '§Email' }] },
     { kind: 'section', id: 'extra', title: '§Extra', fields: [] },
     { kind: 'repeat', id: 'kids', title: '§Kids', itemLabel: '§Kid', minItems: 1, fields: [{ id: 'kidName', type: 'text', label: '§Kid name' }] },
+    { kind: 'repeat', id: 'pets', title: '§Pets', fields: [] },
     { id: 'plan', type: 'select', label: '§Plan', props: { options: [{ value: 'a', label: '§A' }] } },
     { id: 'look', type: 'card', label: '§Look' },
     { id: 'sig', type: 'signature', label: '§Signature' },
@@ -68,6 +69,8 @@ describe('the builder in the pseudo-locale', () => {
     ['a custom type, with generated settings', 'look'],
     ['a field of an unknown type', 'sig'],
     ['a repeating group', 'kids'],
+    ['a field inside a repeating group', 'kidName'],
+    ['an empty repeating group', 'pets'],
   ])('leaves no built-in text untranslated with %s selected', async (_name, id) => {
     const { select } = setup();
     await select(id);
@@ -97,6 +100,34 @@ describe('the builder in the pseudo-locale', () => {
     await user.clear(id);
     await user.type(id, '1bad');
     expect(screen.getByRole('alert')).toHaveTextContent(/^⟦ID not changed: ⟦Use letters/);
+    expect(untranslated(document.body)).toEqual([]);
+  });
+
+  it('translates repeating groups: new ones, moves into them, value-path notes and refusals', async () => {
+    const { user, select, status } = setup();
+    const palette = within(screen.getByRole('region', { name: '⟦Palette⟧' }));
+    await select('');
+    await user.click(palette.getByRole('button', { name: '⟦Repeating group⟧' }));
+    expect(status()).toBe('⟦Added ⟦Repeating group⟧ to ⟦the form⟧.⟧');
+    expect(screen.getByRole('heading', { name: '⟦Repeating group: ⟦Repeating group⟧⟧' })).toBeInTheDocument();
+    expect(untranslated(document.body)).toEqual([]);
+
+    await select('name');
+    await user.selectOptions(screen.getByLabelText('⟦Move §Name to⟧'), '⟦repeating group §Kids⟧');
+    await user.click(screen.getByRole('button', { name: '⟦Move⟧' }));
+    expect(status()).toBe('⟦Moved §Name to position 2 in ⟦repeating group §Kids⟧.⟧');
+    expect(screen.getByRole('note')).toHaveTextContent(/^⟦Moving this changes where values are stored/);
+    expect(untranslated(document.body)).toEqual([]);
+
+    await select('kidName');
+    const id = screen.getByRole('textbox', { name: /^⟦ID⟧/ });
+    await user.clear(id);
+    await user.type(id, 'kidFullName');
+    expect(screen.getByRole('note')).toHaveTextContent(/^⟦Renamed from/);
+    expect(untranslated(document.body)).toEqual([]);
+
+    await user.click(palette.getByRole('button', { name: '⟦Repeating group⟧' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('⟦A repeating group cannot go inside another repeating group⟧');
     expect(untranslated(document.body)).toEqual([]);
   });
 

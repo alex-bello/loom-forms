@@ -1,10 +1,10 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { isContainer, isRepeat, isSection, MAX_SECTION_DEPTH, type FormDef, type FormItem } from '@loom-forms/core';
+import { isContainer, isRepeat, isSection, type FormDef, type FormItem } from '@loom-forms/core';
 import type { ReactFieldRegistry } from '@loom-forms/react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEventHandler } from 'react';
 import type { DragData, DragState, DropData } from './dnd';
 import type { ItemIssue } from './issues';
-import { findItem, listItems, sectionHeight, type ParentId } from './model';
+import { findItem, listItems, placementProblem, type ParentId } from './model';
 import { useBuilderMessages, type BuilderMessages } from './messages';
 import { itemName, parentName } from './names';
 
@@ -33,17 +33,20 @@ type OutlineContext = Pick<CanvasProps, 'definition' | 'registry' | 'selectedId'
   messages: BuilderMessages;
 };
 
-/** Sections (and the root) an item can be moved into: not itself, not inside itself, not too deep. */
-function moveTargets(definition: FormDef, id: string, topLevel: string): Array<{ parent: ParentId; label: string }> {
+/**
+ * Sections and repeating groups (and the root) an item can be moved into: not
+ * itself, not inside itself, not a repeating group into another, not too deep.
+ */
+function moveTargets(definition: FormDef, id: string, messages: BuilderMessages): Array<{ parent: ParentId; label: string }> {
   const location = findItem(definition, id)!;
-  const height = sectionHeight(location.item);
   const inside = isContainer(location.item) ? new Set(listItems(location.item).map(({ item }) => item.id)) : new Set<string>();
-  const targets: Array<{ parent: ParentId; label: string }> = [{ parent: null, label: topLevel }];
-  for (const { item, depth, repeat } of listItems(definition)) {
-    // Sections inside repeating groups are not edited by this version of the builder.
-    if (!isSection(item) || repeat !== undefined || item.id === id || inside.has(item.id)) continue;
-    if (depth + 1 + height > MAX_SECTION_DEPTH) continue;
-    targets.push({ parent: item.id, label: `${'  '.repeat(depth)}${itemName(item)}` });
+  const targets: Array<{ parent: ParentId; label: string }> = [{ parent: null, label: messages.topLevel }];
+  for (const { item, depth } of listItems(definition)) {
+    if (!isContainer(item) || item.id === id || inside.has(item.id)) continue;
+    if (placementProblem(definition, location.item, item.id)) continue;
+    // Groups are named like the destination in announcements, so "Children" the group and "Children" a section differ.
+    const name = isRepeat(item) ? messages.inRepeat(itemName(item)) : itemName(item);
+    targets.push({ parent: item.id, label: `${'  '.repeat(depth)}${name}` });
   }
   return targets;
 }
@@ -94,7 +97,7 @@ function MoveTo({ item, parent, ctx }: { item: FormItem; parent: ParentId; ctx: 
         <span className="lf-builder-sr">{messages.moveTo(name)}</span>
         <select id={moveLabel} value={destination} onChange={(event) => setDestination(event.target.value)}>
           <option value="">{messages.moveToPlaceholder}</option>
-          {moveTargets(definition, item.id, messages.topLevel)
+          {moveTargets(definition, item.id, messages)
             .filter((option) => option.parent !== parent)
             .map((option) => (
               <option key={option.parent ?? ROOT} value={option.parent ?? ROOT}>
@@ -137,7 +140,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
   const name = itemName(item);
 
   const dragData: DragData = { source: { kind: 'item', id: item.id }, name };
-  const dropData: DropData = { over: { kind: 'item', id: item.id }, section: isSection(item) };
+  const dropData: DropData = { over: { kind: 'item', id: item.id }, section: isContainer(item) };
   const { attributes, listeners, setNodeRef: setDragRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: `item:${item.id}`,
     data: dragData,
@@ -209,11 +212,11 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
           </div>
         )}
       </div>
-      {isSection(item) &&
+      {isContainer(item) &&
         (item.fields.length > 0 ? (
           <OutlineList items={item.fields} parent={item.id} ctx={ctx} />
         ) : (
-          <EndZone as="p" parent={item.id} label={messages.emptySection} ctx={ctx} />
+          <EndZone as="p" parent={item.id} label={isRepeat(item) ? messages.emptyRepeat : messages.emptySection} ctx={ctx} />
         ))}
     </li>
   );
@@ -221,8 +224,8 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
 
 /**
  * The definition as an outline. Each item is a button that selects it; the
- * selected item gets a toolbar (move up and down, move to a section,
- * duplicate, delete). Alt+↑ and Alt+↓ move the selected item. Each row also
+ * selected item gets a toolbar (move up and down, move to a section or
+ * repeating group, duplicate, delete). Alt+↑ and Alt+↓ move the selected item. Each row also
  * has a drag handle: drag it with the pointer, or press Space or Enter on it
  * and move with the arrow keys.
  */

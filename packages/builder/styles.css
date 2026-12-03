@@ -25,6 +25,8 @@
   --lf-builder-on-badge: light-dark(#ffffff, #16191d);
   --lf-builder-gap: 16px;
   --lf-builder-surface: Canvas;
+  /* The rule beside a repeating group's items and the stacked edge on its row. */
+  --lf-builder-repeat-rule: color-mix(in srgb, currentColor 40%, transparent);
   container-type: inline-size;
   display: grid;
   gap: 12px;
@@ -113,7 +115,19 @@
   padding-inline-start: 5px;
 }
 .lf-builder-form-row { margin-bottom: 8px; }
-.lf-builder-item[data-kind='section'] > .lf-builder-row .lf-builder-name { font-weight: 600; }
+.lf-builder-item[data-kind='section'] > .lf-builder-row .lf-builder-name,
+.lf-builder-item[data-kind='repeat'] > .lf-builder-row .lf-builder-name { font-weight: 600; }
+/*
+ * A repeating group's items are answered once per item: a double rule (a
+ * border, so it survives forced colors) and a stacked edge on its row mark it
+ * apart from a section's single rule. The outline text also names its kind.
+ */
+.lf-builder-item[data-kind='repeat'] > .lf-builder-outline,
+.lf-builder-item[data-kind='repeat'] > .lf-builder-empty {
+  border-inline-start: 4px double var(--lf-builder-repeat-rule);
+}
+.lf-builder-item[data-kind='repeat'] > .lf-builder-empty { padding-inline-start: 10px; }
+.lf-builder-item[data-kind='repeat'] > .lf-builder-row > .lf-builder-select { box-shadow: 3px 3px 0 -1px var(--lf-builder-surface), 3px 3px 0 0 var(--lf-builder-repeat-rule); }
 .lf-builder-meta { min-width: 0; color: var(--lf-builder-muted); font-size: 0.75rem; overflow-wrap: anywhere; }
 .lf-builder-badge {
   margin-inline-start: auto;

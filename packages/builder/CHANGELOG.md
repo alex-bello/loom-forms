@@ -8,11 +8,11 @@ The first release.
 
 ### Added
 
-- `<FormBuilder>`: a palette of field types, an outline of fields and sections, a property panel generated from each type's `propsSchema`, a live preview, and JSON copy, download and import.
-- Definitions with repeating groups import, preview and export unchanged. A group is shown as one item that can be moved, duplicated or deleted; its settings and fields are edited in the JSON view for now.
+- `<FormBuilder>`: a palette of field types, an outline of fields, sections and repeating groups, a property panel generated from each type's `propsSchema`, a live preview, and JSON copy, download and import.
+- Repeating groups: a palette entry, a container in the outline, a property panel (item label, minimum and maximum items, columns, starting items as JSON), drops and moves into and out of groups, and a `repeat-in-repeat` refusal for a group inside another. Moving a field into or out of a group, or renaming one inside it, notes the migration step stored submissions need.
 - Drag-and-drop with a pointer or the keyboard, with every move announced, and undo and redo.
 - `extensions` to replace a type's generated settings or give new fields starting props.
-- Editing functions with no React dependency (`insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`, `resolveDrop`).
+- Editing functions with no React dependency (`insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`, `createRepeat`, `resolveDrop`), and `valuePath` and `valuePathChanges` for migration paths.
 - Message catalog (`defaultBuilderMessages`), with overrides for translations.
 - Optional `styles.css` for the builder's layout.
 - Accessibility reviewed against WCAG 2.2 AA, including with VoiceOver.

@@ -6,6 +6,7 @@ import {
   isFieldEmpty,
   isRepeat,
   isSection,
+  MAX_REPEAT_ITEMS,
   resolveFieldProps,
   type FieldDef,
   type FormDef,
@@ -19,7 +20,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { BuilderExtensions } from './extensions';
 import type { ItemIssue } from './issues';
 import { JsonBox } from './JsonBox';
-import { BuilderError, findItem, renameItem, updateForm, updateItem } from './model';
+import { BuilderError, findItem, renameItem, updateForm, updateItem, valuePath, type ValuePathChange } from './model';
 import { useBuilderMessages, type BuilderMessages } from './messages';
 import { itemName } from './names';
 import { applyPropChange, jsonEqual, propsFormFromSchema } from './propsForm';
@@ -77,6 +78,44 @@ function sectionPanel(m: BuilderMessages): FormDef {
   };
 }
 const SECTION_KEYS = ['id', 'title', 'description', 'columns'] as const;
+
+function repeatPanel(m: BuilderMessages): FormDef {
+  return {
+    id: 'lf-builder-repeat',
+    version: 1,
+    fields: [
+      { id: 'id', type: 'text', label: m.id, required: true, description: m.idDescription, validation: idRules(m) },
+      { id: 'title', type: 'text', label: m.title },
+      { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
+      { id: 'itemLabel', type: 'text', label: m.itemLabel, description: m.itemLabelDescription },
+      {
+        kind: 'section',
+        id: 'counts',
+        columns: 2,
+        fields: [
+          {
+            id: 'minItems',
+            type: 'number',
+            label: m.minItems,
+            description: m.minItemsDescription(MAX_REPEAT_ITEMS),
+            validation: { min: 0, max: MAX_REPEAT_ITEMS },
+            props: { step: 1 },
+          },
+          {
+            id: 'maxItems',
+            type: 'number',
+            label: m.maxItems,
+            description: m.maxItemsDescription(MAX_REPEAT_ITEMS),
+            validation: { min: 1, max: MAX_REPEAT_ITEMS },
+            props: { step: 1 },
+          },
+        ],
+      },
+      { id: 'columns', type: 'number', label: m.columns, description: m.repeatColumnsDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },
+    ],
+  };
+}
+const REPEAT_KEYS = ['id', 'title', 'description', 'itemLabel', 'minItems', 'maxItems', 'columns'] as const;
 
 function formPanel(m: BuilderMessages): FormDef {
   return {
@@ -194,6 +233,8 @@ export interface PropertyPanelProps {
   issues: ReadonlyMap<string, readonly ItemIssue[]>;
   commit(next: FormDef, mergeKey?: string): void;
   onRenamed(newId: string): void;
+  /** Value paths the selected item's last move changed, for the migration note. */
+  movedValues?: readonly ValuePathChange[] | undefined;
 }
 
 function conditionProblems(value: unknown): string[] {
@@ -215,14 +256,98 @@ export function PropertyPanel(props: PropertyPanelProps) {
   );
 }
 
-/** A repeating group is kept as it is: this version of the builder shows it but does not edit it. */
-function RepeatProperties({ repeat, issues }: PropertyPanelProps & { repeat: RepeatDef }) {
+/** The migration step for a stored value, formatted as code. */
+const step = (value: object) => <code>{JSON.stringify(value).replace(/,"/g, ', "').replace(/":/g, '": ').replace(/^\{/, '{ ').replace(/\}$/, ' }')}</code>;
+
+/** Joins code snippets with commas, keeping each one a separate element. */
+function codeList(parts: ReactNode[]): ReactNode {
+  return parts.map((part, index) => (
+    <span key={index}>
+      {index > 0 && ', '}
+      {part}
+    </span>
+  ));
+}
+
+/**
+ * Notes that stored submissions need migrating: after a rename (the `rename`
+ * step, with `[]` paths inside a repeating group) and after a move that
+ * changed value paths (a `drop` step per old path, since a rename cannot cross
+ * a group's boundary, D40).
+ */
+function ValuePathNotes({ definition, item, renamedFrom, movedValues }: { definition: FormDef; item: FormItem; renamedFrom: string; movedValues: PropertyPanelProps['movedValues'] }) {
   const messages = useBuilderMessages();
+  const to = valuePath(definition, item.id);
+  const from = to === undefined ? undefined : to.slice(0, to.length - item.id.length) + renamedFrom;
+  return (
+    <>
+      {from !== undefined && item.id !== renamedFrom && (
+        <p className="lf-builder-hint" role="note">
+          {messages.renamedHint(<code>{from}</code>, step({ op: 'rename', from, to }))}
+        </p>
+      )}
+      {movedValues && movedValues.length > 0 && (
+        <p className="lf-builder-hint" role="note">
+          {messages.movedValuesHint(
+            codeList(movedValues.map((change) => <code key={change.id}>{`${change.from} → ${change.to}`}</code>)),
+            codeList(movedValues.map((change) => step({ op: 'drop', field: change.from }))),
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** A starting item must be a plain object; the schema checks the rest. */
+function defaultItemsProblems(value: unknown, messages: BuilderMessages): string[] {
+  const ok = Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item));
+  return ok ? [] : [messages.defaultItemsMustBeArray];
+}
+
+function RepeatProperties(props: PropertyPanelProps & { repeat: RepeatDef }) {
+  const { definition, repeat, panelRegistry, issues, commit, onRenamed, selectionToken, movedValues } = props;
+  const { rename, error } = useRename(props, repeat);
+  const renamedFrom = useRef(repeat.id).current;
+  const messages = useBuilderMessages();
+  const panel = useMemo(() => repeatPanel(messages), [messages]);
   return (
     <div className="lf-builder-properties">
       <h3>{messages.repeatHeading(itemName(repeat))}</h3>
       <IssueList issues={issues.get(repeat.id) ?? []} />
-      <p className="lf-builder-hint">{messages.repeatJsonHint}</p>
+      <PanelForm
+        label={messages.repeatProperties}
+        definition={panel}
+        initialValues={pick(repeat, REPEAT_KEYS)}
+        keys={REPEAT_KEYS}
+        registry={panelRegistry}
+        onChanges={(changes) => {
+          const { id, ...rest } = changes;
+          let next: FormDef | undefined = definition;
+          let currentId = repeat.id;
+          if ('id' in changes) {
+            next = rename(definition, id);
+            if (!next) return;
+            currentId = id as string;
+          }
+          if (Object.keys(rest).length > 0) next = updateItem(next, currentId, rest);
+          commit(next, `${selectionToken}:${Object.keys(changes).join(',')}`);
+          if (currentId !== repeat.id) onRenamed(currentId);
+        }}
+      />
+      {error && <p className="lf-builder-error" role="alert">{error}</p>}
+      <ValuePathNotes definition={definition} item={repeat} renamedFrom={renamedFrom} movedValues={movedValues} />
+      <Group title={messages.defaultValue}>
+        <JsonBox
+          label={messages.defaultItems}
+          description={messages.defaultItemsDescription}
+          value={repeat.defaultValue}
+          validate={(value) => defaultItemsProblems(value, messages)}
+          onChange={(value) =>
+            commit(updateItem(definition, repeat.id, { defaultValue: value as RepeatDef['defaultValue'] }), `${selectionToken}:defaultValue`)
+          }
+        />
+      </Group>
+      <ShowIfEditor {...props} item={repeat} />
     </div>
   );
 }
@@ -306,6 +431,7 @@ function SectionProperties(props: PropertyPanelProps & { section: SectionDef }) 
         }}
       />
       {error && <p className="lf-builder-error" role="alert">{error}</p>}
+      <ValuePathNotes definition={definition} item={section} renamedFrom={section.id} movedValues={props.movedValues} />
       <ShowIfEditor {...props} item={section} />
     </div>
   );
@@ -362,11 +488,7 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
         }}
       />
       {error && <p className="lf-builder-error" role="alert">{error}</p>}
-      {field.id !== renamedFrom && (
-        <p className="lf-builder-hint" role="note">
-          {messages.renamedHint(<code>{renamedFrom}</code>, <code>{`{ "op": "rename", "from": "${renamedFrom}", "to": "${field.id}" }`}</code>)}
-        </p>
-      )}
+      <ValuePathNotes definition={definition} item={field} renamedFrom={renamedFrom} movedValues={props.movedValues} />
       <Group title={messages.defaultValue}>
         <DefaultValueEditor {...props} />
       </Group>

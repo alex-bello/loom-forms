@@ -15,7 +15,7 @@ Components you supply (field `Edit` and `Display` components, layout components,
 | Package | States checked |
 | --- | --- |
 | react | Edit form pristine; with every error showing after a failed submit; with a field shown by a condition; disabled; with an unregistered type. Read-only view with answers, empty fields and sections. Every built-in type and sections with columns are included. Repeating groups pristine, with errors inside items and with the group's own error, and read-only. |
-| builder | Form selected (with reported problems); empty form; a field, a section, an empty section, a dropdown with its options editor, a custom type with generated settings, an unknown type, a field with problems and a repeating group each selected; a refused rename; the JSON tab and a failed import; invalid JSON in a JSON box; mid keyboard drag, with the status line and drop areas showing. |
+| builder | Form selected (with reported problems); empty form; a field, a section, an empty section, a dropdown with its options editor, a custom type with generated settings, an unknown type, a field with problems, a repeating group, a field inside one and an empty one each selected; the note after moving a field into a group, and a refused group inside a group; a refused rename; the JSON tab and a failed import; invalid JSON in a JSON box; mid keyboard drag, with the status line and drop areas showing. |
 | playground | The sample form, including the custom address and rating types and its repeating group, with the unstyled defaults and with the Base UI adapter: pristine, with errors, and read-only; the repeating group again after adding, moving and removing items. |
 
 **Rules switched off in jsdom,** because a single component can't satisfy them or jsdom can't evaluate them:
@@ -33,6 +33,7 @@ Components you supply (field `Edit` and `Display` components, layout components,
 - States: the edit form pristine and with errors, the read-only view, and the builder with the form, a field, a section, a dropdown, the rating type and the address type selected, plus its JSON tab.
 - 40 runs, no violations.
 - Repeating groups (Item 9a), axe 4.14.1 in Chrome: both renderers, light and dark, in edit mode pristine and with errors inside items, in the read-only view, and the builder with the group selected. 12 runs, no violations.
+- Repeating groups in the builder (Item 9b), axe 4.14.1 in Chrome: both renderers, light and dark, with a group built in the builder selected, a field moved into it selected, and a field inside it selected; then, in light and dark, an empty group selected, a refused group inside a group, and the note after moving a field out of a group. 18 runs, no violations.
 
 **By hand:** the keyboard walkthrough below, and contrast ratios worked out for every colour token (see [Colours](#colours)).
 
@@ -42,8 +43,8 @@ Components you supply (field `Edit` and `Display` components, layout components,
 | --- | --- |
 | Form | Tab and Shift+Tab move through the fields in reading order. Checkboxes toggle with Space. Enter submits. A failed submit moves focus to the first invalid field, whose error is linked with `aria-describedby`. |
 | Repeating group | Tab reaches each item's heading buttons (Move up, Move down, Remove) before its fields, and Add after the last item. Enter or Space presses them. See [Repeating groups](#repeating-groups) for where focus goes. |
-| Builder palette | Tab to an entry, Enter or Space to add it after the selection. |
-| Builder outline | Tab to an item's name, Enter or Space to select it. Alt+↑ and Alt+↓ move the selected item. Its toolbar holds move up and down, "Move to…" (choose a section, then press Move), Duplicate and Delete. Focus stays on the item after each action. |
+| Builder palette | Tab to an entry, Enter or Space to add it after the selected field, or at the end of the selected section or repeating group. |
+| Builder outline | Tab to an item's name, Enter or Space to select it. Alt+↑ and Alt+↓ move the selected item. Its toolbar holds move up and down, "Move to…" (choose a section or repeating group, then press Move), Duplicate and Delete. Focus stays on the item after each action. |
 | Drag with the keyboard | Tab to an item's handle (⠿). Space or Enter picks it up, ↑ and ↓ step through every place it can go, Space or Enter drops it, Escape cancels. Each step is announced. |
 | Undo and redo | Ctrl/⌘+Z, and Shift+Ctrl/⌘+Z (or Ctrl+Y). Focus stays in the outline. |
 | Preview and JSON tabs | The tab list is one Tab stop. ← and → (or Home and End) switch tabs. |
@@ -52,6 +53,7 @@ Components you supply (field `Edit` and `Display` components, layout components,
 - **Form:** Tab order matches the layout, through every built-in type, the address parts and the rating stars, then leaves the form; there are no traps. Every control showed a visible focus indicator. Enter on submit moved focus to "Full name", which is marked invalid, required, and described by its error.
 - **Repeating group** (unstyled defaults, then Base UI): Tab from "Additional guests" reached "Add Child"; Enter added Child 1, announced "Child 1 added" and put focus in its name. Ticking "Has allergies" showed "Allergy details" for that child only. A second Add focused Child 2's name. Shift+Tab reached "Move Child 2 up" (Move down, disabled, was skipped); Enter announced "Child 2 is now Child 1" and focused the moved item's heading, because its Move up was now disabled. "Move Child 1 down" moved it back, with Byron's allergy answer still in his item. "Remove Child 2" announced "Child 2 removed" and focused the "Child 1" heading. Submitting with an empty second child focused its name, invalid and described by "This field is required"; moving that child up took both errors with it.
 - **Builder:** Tab order is palette, form row, then each row's handle and name, with the selected row's toolbar after it; disabled buttons are skipped. Alt+↓ moved Email and announced "Moved Email to position 2 in section Contact details.", keeping focus on Email. ⌘Z restored it with focus kept. → on the Preview tab moved to the JSON tab and selected it.
+- **Repeating groups in the builder:** from the form row, Shift+Tab reached the palette's "Repeating group"; Enter announced "Added Repeating group to the form." and put focus on the new group's row. With the group selected, Enter on "Text" announced "Added Text to repeating group Repeating group." The group's ID, title, item label and item counts were typed in its panel; minimum 5 with maximum 3 listed "minItems (5) is more than maxItems (3)" on the group, and renaming it showed the `rename` step. Picking up "I agree to the code of conduct" by its handle, ↓ announced "position 1 of 3 in repeating group Pets", and Space moved it there, announced the move, returned focus to the handle and showed the note with its `drop` step. A pointer drag of another field into the group did the same. With a group selected, the palette's "Repeating group" was refused with "A repeating group cannot go inside another repeating group", in the alert and the status. The Output panel showed the new group in Edit, Display, Text and Markdown.
 
 ## Repeating groups
 
@@ -179,5 +181,11 @@ Run with VoiceOver (⌘F5) in Safari and in Chrome on macOS, using `pnpm dev`, w
 21. Tab to "Remove Child 2" and press Enter. *Expected:* "Child 2 removed", with focus on the "Child 1" heading.
 22. Leave a child's name empty and submit. *Expected:* focus moves to that child's name, read as "invalid data" with "This field is required".
 23. Switch to Display. *Expected:* "Children attending" is a group with its heading, and each child is a group named "Child 1", "Child 2", with the answers read under it.
+
+**Repeating groups in the builder** (Builder mode):
+
+24. Select the form row, Tab back to the palette's "Repeating group" and press Enter, then press Enter on "Text". *Expected:* "Added Repeating group to the form.", then "Added Text to repeating group Repeating group."; the outline reads the group's row as "Repeating group · repeat1".
+25. Drag "Full name" into the group with the keyboard. *Expected:* a step reads "Full name: position … in repeating group …", the drop reads "Moved Full name to position … in repeating group …", and VO+→ from the panel's heading reaches the note naming `name → repeat1[].name`.
+26. With the group selected, press Enter on the palette's "Repeating group". *Expected:* "Not done: A repeating group cannot go inside another repeating group" is announced.
 
 Record any finding with its step number. Fix it, or add it to the known limitations with the reason.

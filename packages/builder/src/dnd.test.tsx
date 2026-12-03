@@ -131,6 +131,42 @@ describe('keyboard drag-and-drop', () => {
     await step('[Escape]', '⟦Cancelled. Contact stays where it was.⟧');
   });
 
+  it('moves a field into a repeating group, and refuses a group inside another, with the keyboard', async () => {
+    const family: FormDef = {
+      id: 'family',
+      version: 1,
+      fields: [
+        field('name', 'Name'),
+        { kind: 'repeat', id: 'kids', title: 'Children', fields: [field('kidName', 'Child’s name')] },
+        { kind: 'repeat', id: 'pets', title: 'Pets', fields: [] },
+      ],
+    };
+    const { user, emitted, definition, announcement } = setup(family);
+    const tree = (items: readonly FormItem[]): unknown[] => items.map((item) => ('fields' in item ? [item.id, tree(item.fields)] : item.id));
+
+    // Down once: before Children is where Name already is, so the first stop is inside the group.
+    await pickUp(user, 'Name');
+    await press(user, '[ArrowDown]');
+    expect(announcement()).toBe('Name: position 1 of 2 in repeating group Children.');
+    await user.keyboard('[Space]');
+    await waitFor(() => expect(handle('Name')).toHaveFocus());
+    expect(tree(definition().fields)).toEqual([['kids', ['name', 'kidName']], ['pets', []]]);
+    expect(announcement()).toBe('Moved Name to position 1 in repeating group Children.');
+    expect(emitted).toHaveLength(1);
+    // The moved field is selected, with the note about its new value path.
+    expect(screen.getByRole('note')).toHaveTextContent('name → kids[].name');
+
+    // Children over Pets: every stop inside Pets is refused, with the reason.
+    await pickUp(user, 'Children');
+    for (let step = 0; step < 8 && !announcement().includes('another repeating group'); step += 1) await press(user, '[ArrowDown]');
+    expect(announcement()).toBe('Children cannot go here: A repeating group cannot go inside another repeating group.');
+    expect(document.querySelector('.lf-builder-drop-status')).toHaveAttribute('data-refused');
+    await user.keyboard('[Space]');
+    await waitFor(() => expect(announcement()).toBe('Not dropped: A repeating group cannot go inside another repeating group.'));
+    expect(screen.getByRole('alert')).toHaveTextContent('A repeating group cannot go inside another repeating group');
+    expect(emitted).toHaveLength(1);
+  });
+
   it('moves a field into, within and out of a section, one undo step per drop', async () => {
     const { user, emitted, definition, announcement } = setup();
 
@@ -316,6 +352,18 @@ describe('pointer drag-and-drop', () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     await user.click(palette.getByRole('button', { name: 'Section' }));
     expect((definition().fields[1] as { fields: FormItem[] }).fields[1]).toMatchObject({ kind: 'section', id: 'section3', fields: [] });
+  });
+
+  it('adds a field for a custom type named "repeat", and a repeating group from the palette by drag', async () => {
+    const clause = defineFieldType<string>({ type: 'repeat', label: 'Repeat clause', emptyValue: '', toText: (value) => value, Edit: () => null });
+    const { user, definition, announcement } = setup(start, defaultRegistry.with(clause));
+    const palette = within(screen.getByRole('region', { name: 'Palette' }));
+    await user.click(palette.getByRole('button', { name: 'Repeat clause' }));
+    expect(definition().fields[3]).toEqual({ id: 'repeat1', type: 'repeat', label: 'Repeat clause' });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    pointer(palette.getByRole('button', { name: 'Repeating group' }), () => at(document.querySelector('[data-select-id="email"]')!.parentElement!, 0.25));
+    expect((definition().fields[1] as { fields: FormItem[] }).fields[0]).toEqual({ kind: 'repeat', id: 'repeat2', title: 'Repeating group', fields: [] });
+    expect(announcement()).toBe('Added Repeating group at position 1 in section Contact.');
   });
 });
 

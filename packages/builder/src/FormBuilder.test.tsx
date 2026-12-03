@@ -1,6 +1,6 @@
-import { checkDefinition, parseFormDef, type FormDef } from '@loom-forms/core';
+import { checkDefinition, parseFormDef, type FormDef, type RepeatDef } from '@loom-forms/core';
 import { defaultRegistry, defineFieldType, Form, type ReactFieldRegistry } from '@loom-forms/react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { z } from 'zod';
 import sampleForm from '../../../apps/playground/src/sample-form.json';
 import type { BuilderExtensions } from './extensions';
 import { FormBuilder } from './FormBuilder';
-import { findItem } from './model';
+import { createRepeat, findItem, insertItem } from './model';
 
 const empty: FormDef = { id: 'event', version: 1, title: 'Event', fields: [] };
 
@@ -172,6 +172,9 @@ const family: FormDef = {
   ],
   migrations: [{ op: 'rename', from: 'children[].first', to: 'children[].childName' }],
 };
+
+/** `family` with a second, empty group "Pets" at the end. */
+const insertPets = (def: FormDef): FormDef => insertItem(def, { ...createRepeat(def, 'Pets'), id: 'pets' }, null, def.fields.length);
 
 describe('round trip', () => {
   const fixtures: Array<[string, FormDef]> = [
@@ -484,19 +487,213 @@ it('follows a definition replaced from outside, re-mounting the panel', async ()
   expect(screen.getByRole('group', { name: 'Form properties' }).querySelector('input[value="Loaded"]')).not.toBeNull();
 });
 
-describe('repeating groups, kept but not edited in this version', () => {
-  it('shows a group as one item with a read-only panel, and refuses dropping into it', async () => {
-    const { user, emitted } = setup(family);
+const repeatPanel = () => within(screen.getByRole('group', { name: 'Repeating group properties' }));
+/** The builder's own live region (the preview's form has one too, for its repeating groups). */
+const builderStatus = () => document.querySelector('.lf-builder-sr[role="status"]');
+const note = () => screen.getAllByRole('note').map((element) => element.textContent).join(' ');
+
+describe('repeating groups', () => {
+  it('builds a group only through the builder: its JSON parses cleanly, renders identically and round-trips', async () => {
+    const { user, definition } = setup();
+
+    await user.click(palette().getByRole('button', { name: 'Text' }));
+    await replaceText(user, fieldPanel().getByLabelText(/^ID/), 'name');
+    await replaceText(user, fieldPanel().getByLabelText('Label'), 'Name');
+
+    // The group, added at the end of the form, then filled in from the palette while it is selected.
+    await selectItem(user, '');
+    await user.click(palette().getByRole('button', { name: 'Repeating group' }));
+    expect(builderStatus()).toHaveTextContent('Added Repeating group to the form.');
+    expect(palette().getByText(/Adds to the end of the selected repeating group/)).toBeInTheDocument();
+    await replaceText(user, repeatPanel().getByLabelText(/^ID/), 'children');
+    await replaceText(user, repeatPanel().getByLabelText('Title'), 'Children');
+    await replaceText(user, repeatPanel().getByLabelText(/^Item label/), 'Child');
+    await replaceText(user, repeatPanel().getByLabelText(/^Minimum items/), '1');
+    await replaceText(user, repeatPanel().getByLabelText(/^Maximum items/), '3');
+    await replaceText(user, repeatPanel().getByLabelText(/^Columns/), '2');
+
+    await user.click(palette().getByRole('button', { name: 'Text' }));
+    expect(builderStatus()).toHaveTextContent('Added Text to repeating group Children.');
+    await replaceText(user, fieldPanel().getByLabelText(/^ID/), 'childName');
+    await replaceText(user, fieldPanel().getByLabelText('Label'), 'Child’s name');
+    await user.click(fieldPanel().getByLabelText('Required'));
+
+    // A section inside the group, holding a field shown by a condition on the same item.
+    await selectItem(user, 'children');
+    await user.click(palette().getByRole('button', { name: 'Section' }));
+    await replaceText(user, sectionPanel().getByLabelText('Title'), 'More');
+    await user.click(palette().getByRole('button', { name: 'Number' }));
+    await replaceText(user, fieldPanel().getByLabelText(/^ID/), 'childAge');
+    await replaceText(user, fieldPanel().getByLabelText('Label'), 'Age');
+    fireEvent.change(screen.getByLabelText('Show only when (showIf)'), { target: { value: '{"field": "childName", "isNotEmpty": true}' } });
+
+    const built = definition();
+    expect(built).toEqual({
+      id: 'event',
+      version: 1,
+      title: 'Event',
+      fields: [
+        { id: 'name', type: 'text', label: 'Name' },
+        {
+          kind: 'repeat',
+          id: 'children',
+          title: 'Children',
+          itemLabel: 'Child',
+          minItems: 1,
+          maxItems: 3,
+          columns: 2,
+          fields: [
+            { id: 'childName', type: 'text', label: 'Child’s name', required: true },
+            {
+              kind: 'section',
+              id: 'section1',
+              title: 'More',
+              fields: [{ id: 'childAge', type: 'number', label: 'Age', showIf: { field: 'childName', isNotEmpty: true } }],
+            },
+          ],
+        },
+      ],
+    });
+    const parsed = parseFormDef(JSON.parse(JSON.stringify(built)));
+    expect(parsed.success).toBe(true);
+    expect(checkDefinition(built, defaultRegistry)).toEqual([]);
+
+    // The preview starts with one item (minItems), like a standalone form.
+    const preview = screen.getByRole('region', { name: 'Output' }).querySelector('form')!;
+    expect(within(preview).getByRole('heading', { name: 'Child 1' })).toBeInTheDocument();
+    const standalone = render(<Form definition={parsed.success ? parsed.data : built} />).container.querySelector('form')!;
+    expect(normalizeIds(preview.outerHTML)).toBe(normalizeIds(standalone.outerHTML));
+
+    // Export, then import into a fresh builder: the same definition.
+    await user.click(screen.getByRole('tab', { name: 'JSON' }));
+    const exported = screen.getByLabelText('Definition JSON').textContent!;
+    expect(JSON.parse(exported)).toEqual(built);
+    cleanup();
+    const fresh = setup();
+    await fresh.user.click(screen.getByRole('tab', { name: 'JSON' }));
+    fireEvent.change(screen.getByLabelText('Paste a definition'), { target: { value: exported } });
+    await fresh.user.click(screen.getByRole('button', { name: 'Import pasted JSON' }));
+    expect(fresh.definition()).toEqual(built);
+  });
+
+  it('lists a group’s items in the outline, marked as a repeating group, with the usual actions', async () => {
+    const { user, definition } = setup(family);
     const row = structure().getAllByRole('button').find((button) => button.dataset.selectId === 'children')!;
     expect(row.closest('li')).toHaveAttribute('data-kind', 'repeat');
-    expect(row.closest('li')).toHaveTextContent('Repeating group');
-    // The group's own fields are not listed as items of their own.
-    expect(structure().getAllByRole('button').some((button) => button.dataset.selectId === 'childName')).toBe(false);
-    await user.click(row);
-    expect(screen.getByRole('heading', { name: 'Repeating group: Children' })).toBeInTheDocument();
-    expect(screen.getByText(/Edit this group and its fields in the JSON view/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(row).toHaveTextContent('Repeating group · children');
+    const inside = within(row.closest('li')!);
+    expect(inside.getAllByRole('button').filter((button) => button.dataset.selectId).map((button) => button.dataset.selectId)).toEqual([
+      'children',
+      'childName',
+      'childMore',
+      'childAge',
+    ]);
+
+    // Alt+↓ moves an item within the group, and the toolbar's buttons work as for a section.
+    await selectItem(user, 'childName');
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    expect((findItem(definition(), 'children')!.item as RepeatDef).fields.map((item) => item.id)).toEqual(['childMore', 'childName']);
+    expect(builderStatus()).toHaveTextContent('Moved Child’s name to position 2 in repeating group Children.');
+    await user.click(screen.getByRole('button', { name: 'Move Child’s name up' }));
+    await user.click(screen.getByRole('button', { name: 'Duplicate Child’s name' }));
+    expect(findItem(definition(), 'childName1')).toMatchObject({ parent: 'children', index: 1 });
+    await user.click(screen.getByRole('button', { name: /^Delete/ }));
+    expect(findItem(definition(), 'childName1')).toBeUndefined();
+
+    // An empty group says how to fill it.
+    await selectItem(user, '');
+    await user.click(palette().getByRole('button', { name: 'Repeating group' }));
+    expect(structure().getByText(/Empty repeating group: drag fields here/)).toBeInTheDocument();
+  });
+
+  it('refuses a group inside a group, from the palette and from "Move to…"', async () => {
+    const { user, definition, emitted } = setup(insertPets(family));
+    await selectItem(user, 'childName');
+    await user.click(palette().getByRole('button', { name: 'Repeating group' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('A repeating group cannot go inside another repeating group');
+    expect(builderStatus()).toHaveTextContent('Not done: A repeating group cannot go inside another repeating group');
     expect(emitted).toEqual([]);
+
+    // "Move to…" offers only the places a group can go: not the other group or the section inside it
+    // (Pets is already at the top level, so nothing is left).
+    await selectItem(user, 'pets');
+    const destinations = within(screen.getByLabelText('Move Pets to')).getAllByRole('option').map((option) => option.textContent);
+    expect(destinations).toEqual(['Move to…']);
+    // A field can go into a group, or a section inside one.
+    await selectItem(user, 'name');
+    const fieldDestinations = within(screen.getByLabelText('Move Name to')).getAllByRole('option').map((option) => option.textContent);
+    expect(fieldDestinations).toEqual(['Move to…', 'repeating group Children', '  More', 'repeating group Pets']);
+    expect(definition()).toEqual(insertPets(family));
+  });
+
+  it('edits a group’s properties, starting items and condition, and lists problems by path', async () => {
+    const { user, definition } = setup(family);
+    await selectItem(user, 'children');
+    expect(screen.getByRole('heading', { name: 'Repeating group: Children' })).toBeInTheDocument();
+    await replaceText(user, repeatPanel().getByLabelText('Title'), 'Kids');
+    await replaceText(user, repeatPanel().getByLabelText(/^Item label/), '');
+    expect(findItem(definition(), 'children')!.item).toMatchObject({ title: 'Kids', minItems: 1, maxItems: 3 });
+    expect(findItem(definition(), 'children')!.item).not.toHaveProperty('itemLabel');
+
+    // minItems over maxItems: the schema's problem shows on the group.
+    await replaceText(user, repeatPanel().getByLabelText(/^Minimum items/), '5');
+    const problems = () => screen.getByRole('list', { name: 'Problems' });
+    expect(problems()).toHaveTextContent('minItems (5) is more than maxItems (3)');
+    expect(structure().getAllByRole('button').find((button) => button.dataset.selectId === 'children')).toHaveTextContent('1');
+    await replaceText(user, repeatPanel().getByLabelText(/^Minimum items/), '2');
+    expect(screen.queryByRole('list', { name: 'Problems' })).not.toBeInTheDocument();
+
+    const items = screen.getByLabelText(/^Starting items/);
+    fireEvent.change(items, { target: { value: '{"childName": "Bo"}' } });
+    expect(screen.getByText('Starting items must be an array of objects')).toBeInTheDocument();
+    expect(findItem(definition(), 'children')!.item).toMatchObject({ defaultValue: [{ childName: 'Kim' }] });
+    fireEvent.change(items, { target: { value: '[{"childName": "Bo"}, {"childName": "Al"}]' } });
+    expect(findItem(definition(), 'children')!.item).toMatchObject({ defaultValue: [{ childName: 'Bo' }, { childName: 'Al' }] });
+    fireEvent.change(screen.getByLabelText('Show only when (showIf)'), { target: { value: '' } });
+    expect(findItem(definition(), 'children')!.item).not.toHaveProperty('showIf');
+
+    // A condition outside the group cannot read a field inside it: the problem shows on the field that has it.
+    await selectItem(user, 'name');
+    fireEvent.change(screen.getByLabelText('Show only when (showIf)'), { target: { value: '{"field": "childName", "isNotEmpty": true}' } });
+    expect(problems()).toHaveTextContent('showIf.field');
+    expect(problems()).toHaveTextContent(/childName/);
+    // A problem inside the group goes to the item it concerns, not the group.
+    await selectItem(user, 'childAge');
+    expect(screen.queryByRole('list', { name: 'Problems' })).not.toBeInTheDocument();
+  });
+
+  it('notes the migration when a field moves into or out of a group, or is renamed inside one', async () => {
+    const { user, definition } = setup(family);
+    await selectItem(user, 'name');
+    await user.selectOptions(screen.getByLabelText('Move Name to'), 'repeating group Children');
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+    expect(findItem(definition(), 'name')).toMatchObject({ parent: 'children' });
+    expect(note()).toContain('name → children[].name');
+    expect(note()).toContain('{ "op": "drop", "field": "name" }');
+
+    // Selecting another item clears the note.
+    await selectItem(user, 'childAge');
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Move childAge to'), 'Form (top level)');
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+    expect(note()).toContain('children[].childAge → childAge');
+    expect(note()).toContain('{ "op": "drop", "field": "children[].childAge" }');
+    // Undo moves it back, so the note no longer applies.
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+
+    // Moving within the group keeps every value path: no note.
+    await selectItem(user, 'childAge');
+    await user.selectOptions(screen.getByLabelText('Move childAge to'), 'repeating group Children');
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+
+    // A rename inside the group names the `[]` step.
+    await selectItem(user, 'childName');
+    await replaceText(user, fieldPanel().getByLabelText(/^ID/), 'fullName');
+    expect(note()).toContain('{ "op": "rename", "from": "children[].childName", "to": "children[].fullName" }');
+    expect(findItem(definition(), 'childAge')?.item.showIf).toEqual({ field: 'fullName', isNotEmpty: true });
+    expect(findItem(definition(), 'children')?.item).toMatchObject({ defaultValue: [{ fullName: 'Kim' }] });
   });
 
   it('renders the group in the preview exactly as a standalone <Form> does', async () => {
