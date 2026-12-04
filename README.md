@@ -403,6 +403,8 @@ There are two override points, and both can be set once with `<LoomFormsProvider
 
 `Edit` components receive `id`, `name`, `invalid`, `required`, `disabled` and `describedBy`. Put `id` on the focusable element, because the form focuses it when submit fails. Libraries that link labels and errors themselves (like Base UI's `Field`) can ignore `describedBy`. See [apps/playground/src/adapters/baseui.tsx](apps/playground/src/adapters/baseui.tsx) for a complete Base UI adapter.
 
+An error is shown once its field has been left. While a primary-button pointer press is in progress the mark is held, and the error appears when the press ends (after the `click`, or a short time after the pointer is released with no click). Without this, an error that appears because pressing Submit blurred the field above it would shift the layout, move the button from under the pointer and lose the click. It is applied below your components, so a replacement `FieldWrapper` or `SubmitButton` needs no space reserved for errors and no code of its own. Keyboard and programmatic blurs show their error at once, and a failed submit shows every error and moves focus as before.
+
 ## Translations and theming
 
 **Every built-in string is replaceable.** Each package has a typed message catalog with English defaults, and you pass only the entries you want to change:

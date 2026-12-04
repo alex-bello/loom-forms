@@ -8,7 +8,7 @@ The first release.
 
 ### Added
 
-- `<Form>` in edit mode (validation on blur and submit, conditional fields, sections and columns) and display mode (stored values, read-only).
+- `<Form>` in edit mode (validation on blur and submit, with a blur caused by a pointer press holding its error until the press ends so the click on Submit is not lost, conditional fields, sections and columns) and display mode (stored values, read-only).
 - `<LoomFormsProvider>` for the registry, layout components and messages of every form below it.
 - Unstyled built-in fields, and `defineFieldType` and `createFieldRegistry` for custom field types.
 - Built-in `date`, `datetime` and `date-range` fields (`dateField`, `datetimeField`, `dateRangeField`): native date and datetime-local controls, and a date range as a group of two date inputs whose end cannot be picked before the start. The range reports one error for the field from either control, and counts as left only when focus leaves the group. New messages `rangeStart` and `rangeEnd`, and `.lf-date-range` styles.

@@ -11,7 +11,8 @@ import {
   type CoreMessages,
   type RepeatDef,
 } from '@loom-forms/core';
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
+import { afterPress, isPressActive, retainPressTracking } from './pointerPress';
 import type { ReactFieldRegistry } from './types';
 
 /** Stable identities for the items of each repeating group, by group ID, in item order. */
@@ -30,6 +31,7 @@ type Action =
   | { type: 'setValues'; values: FormValues }
   | { type: 'setItems'; values: FormValues; itemKeys: ItemKeys; touched: Readonly<Record<string, true>> }
   | { type: 'blur'; id: string }
+  | { type: 'blurMany'; ids: readonly string[] }
   | { type: 'submitAttempt' }
   | { type: 'submitting'; isSubmitting: boolean };
 
@@ -41,6 +43,11 @@ function reducer(state: State, action: Action): State {
       return { ...state, values: action.values, itemKeys: action.itemKeys, touched: action.touched };
     case 'blur':
       return state.touched[action.id] ? state : { ...state, touched: { ...state.touched, [action.id]: true } };
+    case 'blurMany': {
+      const fresh = action.ids.filter((id) => !state.touched[id]);
+      if (fresh.length === 0) return state;
+      return { ...state, touched: { ...state.touched, ...Object.fromEntries(fresh.map((id) => [id, true as const])) } };
+    }
     case 'submitAttempt':
       return { ...state, submitCount: state.submitCount + 1 };
     case 'submitting':
@@ -56,6 +63,12 @@ export interface FormState {
   /** The error to display at a value path: shown once it is touched or a submit was attempted. */
   visibleError(path: string): string | undefined;
   setValue(path: string, value: unknown): void;
+  /**
+   * Marks a value path as left, which makes its error visible. While a pointer
+   * press is in progress the mark is held until the press ends, so an error
+   * that appears because the press moved focus cannot shift the layout out
+   * from under the pointer and lose the click (see `pointerPress.ts`).
+   */
   blur(path: string): void;
   /** Stable keys for a repeating group's items, in item order; they follow items when others are removed or moved. */
   itemKeys(repeatId: string): readonly string[];
@@ -125,10 +138,24 @@ export function useFormState(
   const keysRef = useRef(state.itemKeys);
   const touchedRef = useRef(state.touched);
   const onChangeRef = useRef(onChange);
+  // Paths left during a pointer press, whose touched marks wait for its end.
+  const heldRef = useRef(new Set<string>());
+  const cancelHoldRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     onChangeRef.current = onChange;
     touchedRef.current = state.touched;
   });
+
+  useEffect(() => {
+    const release = retainPressTracking();
+    const held = heldRef.current;
+    return () => {
+      release();
+      cancelHoldRef.current?.();
+      cancelHoldRef.current = null;
+      held.clear();
+    };
+  }, []);
 
   const errors = useMemo(
     () => validateForm(definition, state.values, registry, messages),
@@ -147,7 +174,14 @@ export function useFormState(
     (repeat: RepeatDef, items: unknown[], keys: string[], order: ReadonlyArray<number | undefined>) => {
       const values = setPath(valuesRef.current, repeat.id, items);
       const itemKeys = { ...keysRef.current, [repeat.id]: keys };
-      const touched = remapTouched(touchedRef.current, repeat.id, order);
+      // A press on Remove or Move ends the hold here: apply the held marks
+      // before the paths are renumbered, so each follows its own item.
+      const held = heldRef.current;
+      const marked = held.size ? { ...touchedRef.current, ...Object.fromEntries([...held].map((path) => [path, true as const])) } : touchedRef.current;
+      held.clear();
+      cancelHoldRef.current?.();
+      cancelHoldRef.current = null;
+      const touched = remapTouched(marked, repeat.id, order);
       valuesRef.current = values;
       keysRef.current = itemKeys;
       touchedRef.current = touched;
@@ -201,7 +235,24 @@ export function useFormState(
 
   const itemKeys = useCallback((repeatId: string) => state.itemKeys[repeatId] ?? [], [state.itemKeys]);
 
-  const blur = useCallback((path: string) => dispatch({ type: 'blur', id: path }), []);
+  const applyHeld = useCallback(() => {
+    cancelHoldRef.current = null;
+    const ids = [...heldRef.current];
+    heldRef.current.clear();
+    if (ids.length > 0) dispatch({ type: 'blurMany', ids });
+  }, []);
+
+  const blur = useCallback(
+    (path: string) => {
+      if (!isPressActive()) {
+        dispatch({ type: 'blur', id: path });
+        return;
+      }
+      heldRef.current.add(path);
+      cancelHoldRef.current ??= afterPress(applyHeld);
+    },
+    [applyHeld],
+  );
 
   const attemptSubmit = useCallback(() => {
     dispatch({ type: 'submitAttempt' });
