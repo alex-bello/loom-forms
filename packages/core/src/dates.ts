@@ -10,6 +10,14 @@
 /** The built-in field types whose values are dates; `validation.min` / `max` never apply to them. */
 export const DATE_FIELD_TYPES: readonly string[] = ['date', 'datetime', 'date-range'];
 
+/**
+ * Whether a field type name is one of the built-in date types. It goes by name,
+ * so a type that replaces `date`, `datetime` or `date-range` counts too.
+ */
+export function isDateFieldType(type: string): boolean {
+  return DATE_FIELD_TYPES.includes(type);
+}
+
 // `$` without the `m` flag only matches at the very end, so "2026-12-03\n" is refused.
 const DATE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
 const DATE_TIME = /^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2})$/;

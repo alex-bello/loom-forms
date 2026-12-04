@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { checkConditions } from './conditions';
-import { DATE_FIELD_TYPES } from './dates';
+import { isDateFieldType } from './dates';
 import type { FieldTypeContext } from './messages';
 import { checkMigrations } from './migrations';
 import { isPlainRecord } from './plainObjects';
@@ -209,7 +209,7 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
       continue;
     }
     // The numeric rules never apply to a date's string (or a range's object), so say where the bounds go.
-    if (DATE_FIELD_TYPES.includes(field.type)) {
+    if (isDateFieldType(field.type)) {
       for (const rule of ['min', 'max'] as const) {
         if (field.validation?.[rule] === undefined) continue;
         issues.push({

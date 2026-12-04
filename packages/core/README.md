@@ -43,7 +43,7 @@ A definition is JSON:
 ## What is in it
 
 - **Definitions:** `formDefSchema`, `parseFormDef`, `parseFormDefJson` and `checkDefinition`, which report every problem with a path such as `fields[2].id`.
-- **Field types:** `createRegistry` and `checkFieldType`, and the built-in `text`, `textarea`, `number`, `checkbox`, `select`, `date`, `datetime` and `date-range` types in `coreRegistry`.
+- **Field types:** `createRegistry` and `checkFieldType`, and the built-in `text`, `textarea`, `number`, `checkbox`, `select`, `date`, `datetime` and `date-range` types in `coreRegistry`; `isDateFieldType` tells whether a type name is one of the three date types.
 - **Values:** path helpers for dotted and indexed paths (`getPath`, `setPath`, `deletePath`), `locateValues`, `validateField`, `validateForm`, `evaluateCondition`, `getVisibleFieldIds` and `getSubmittedValues`.
 - **Output:** `renderText` and `renderMarkdown`.
 - **Storage:** the `StorageAdapter` interface, in-memory, `localStorage` and HTTP stores, submission records and `migrateValues`.

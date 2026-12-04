@@ -7,6 +7,7 @@ export * from './values';
 export * from './validation';
 export * from './conditions';
 export * from './builtins';
+export { isDateFieldType } from './dates';
 export * from './text';
 export * from './markdown';
 export * from './migrations';

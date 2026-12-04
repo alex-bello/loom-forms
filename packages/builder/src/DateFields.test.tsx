@@ -125,3 +125,77 @@ describe('the date types in the builder', () => {
     expect(defaults().getByLabelText('End date')).toHaveAttribute('max', '2026-12-31');
   });
 });
+
+describe('the validation rules of a field', () => {
+  const RULES = ['Minimum value', 'Maximum value', 'Minimum length', 'Maximum length', 'Pattern', 'Pattern message'];
+  const rules = () => screen.queryByRole('group', { name: 'Validation' });
+  const ruleInputs = () => RULES.flatMap((label) => screen.queryAllByLabelText(label));
+
+  it.each([
+    ['date', 'Date settings'],
+    ['datetime', 'Date and time settings'],
+    ['date-range', 'Date range settings'],
+  ])('are not offered for a %s, whose bounds are its own Min and Max', async (type, group) => {
+    const { user } = setup({ ...empty, fields: [{ id: 'when', type }] });
+    await selectItem(user, 'when');
+    expect(rules()).toBeNull();
+    expect(screen.queryByText('Validation')).toBeNull();
+    expect(ruleInputs()).toEqual([]);
+    expect(setting(group, 'Min')).toBeInTheDocument();
+    expect(setting(group, 'Max')).toBeInTheDocument();
+    // The rest of the field's properties are still there.
+    expect(screen.getByLabelText('Required')).toBeInTheDocument();
+  });
+
+  it.each(['text', 'number', 'checkbox'])('are still offered for a %s', async (type) => {
+    const { user } = setup({ ...empty, fields: [{ id: 'other', type }] });
+    await selectItem(user, 'other');
+    expect(rules()).not.toBeNull();
+    expect(ruleInputs()).toHaveLength(RULES.length);
+  });
+
+  it('are shown for a field of an unknown type', async () => {
+    const { user } = setup({ ...empty, fields: [{ id: 'mystery', type: 'rating' }] });
+    await selectItem(user, 'mystery');
+    expect(rules()).not.toBeNull();
+  });
+
+  it('follow the selection from a date to a text field and back', async () => {
+    const { user } = setup({ ...empty, fields: [{ id: 'when', type: 'date' }, { id: 'name', type: 'text' }] });
+    await selectItem(user, 'when');
+    expect(rules()).toBeNull();
+    await selectItem(user, 'name');
+    expect(rules()).not.toBeNull();
+    await selectItem(user, 'when');
+    expect(rules()).toBeNull();
+  });
+
+  it('that a date field already has stay in its definition, and its problem stays listed', async () => {
+    const { user, definition } = setup({
+      ...empty,
+      fields: [{ id: 'when', type: 'date', label: 'When', validation: { min: 5, minLength: 2 } }],
+    });
+    await selectItem(user, 'when');
+    expect(rules()).toBeNull();
+    expect(problems()).toHaveTextContent('"min" does not apply to a date field; use props.min');
+    // Neither a change to another property nor one to the bounds touches them.
+    change(screen.getByLabelText('Label'), 'Arrival');
+    change(screen.getByLabelText('Description'), 'When you arrive');
+    change(setting('Date settings', 'Min'), '2026-12-01');
+    expect(findItem(definition(), 'when')?.item).toMatchObject({
+      label: 'Arrival',
+      description: 'When you arrive',
+      validation: { min: 5, minLength: 2 },
+      props: { min: '2026-12-01' },
+    });
+    expect(problems()).toHaveTextContent('"min" does not apply to a date field; use props.min');
+  });
+
+  it('are not added to a date field by editing its other properties', async () => {
+    const { user, definition } = setup({ ...empty, fields: [{ id: 'when', type: 'date' }] });
+    await selectItem(user, 'when');
+    change(screen.getByLabelText('Label'), 'When');
+    await user.click(screen.getByLabelText('Required'));
+    expect(findItem(definition(), 'when')?.item).toEqual({ id: 'when', type: 'date', label: 'When', required: true });
+  });
+});

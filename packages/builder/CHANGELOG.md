@@ -15,4 +15,5 @@ The first release.
 - Editing functions with no React dependency (`insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`, `createRepeat`, `resolveDrop`), and `valuePath` and `valuePathChanges` for migration paths.
 - Message catalog (`defaultBuilderMessages`), with overrides for translations.
 - Optional `styles.css` for the builder's layout.
+- A `date`, `datetime` or `date-range` field has no "Validation" section in its property panel: none of its rules (minimum and maximum value, length, pattern) apply to a date, whose bounds are the "Min" and "Max" under the type's own settings. A `validation` already in the definition is left as it is, and `checkDefinition` still warns about it.
 - Accessibility reviewed against WCAG 2.2 AA, including with VoiceOver.

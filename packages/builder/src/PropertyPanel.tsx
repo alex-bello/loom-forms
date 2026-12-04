@@ -3,6 +3,7 @@ import {
   FIELD_ID_PATTERN,
   formatIssuePath,
   getPath,
+  isDateFieldType,
   isFieldEmpty,
   isRepeat,
   isSection,
@@ -34,7 +35,30 @@ const idRules = (m: BuilderMessages) => ({
   patternMessage: m.problem({ kind: 'id-format', id: '' }),
 });
 
-function fieldPanel(m: BuilderMessages): FormDef {
+function rulesSection(m: BuilderMessages): SectionDef {
+  return {
+    kind: 'section',
+    id: 'rules',
+    title: m.validation,
+    columns: 2,
+    fields: [
+      { id: 'validation.min', type: 'number', label: m.minValue },
+      { id: 'validation.max', type: 'number', label: m.maxValue },
+      { id: 'validation.minLength', type: 'number', label: m.minLength, validation: { min: 0 }, props: { step: 1 } },
+      { id: 'validation.maxLength', type: 'number', label: m.maxLength, validation: { min: 0 }, props: { step: 1 } },
+      { id: 'validation.pattern', type: 'text', label: m.pattern, description: m.patternDescription },
+      { id: 'validation.patternMessage', type: 'text', label: m.patternMessage },
+    ],
+  };
+}
+
+/**
+ * `withRules` is false for the date types: the numeric rules never apply to a
+ * date, a range is an object, and the string rules are meaningless on a
+ * fixed-width date string. Their bounds are `props.min` and `props.max`, under
+ * the type's own settings.
+ */
+function fieldPanel(m: BuilderMessages, withRules: boolean): FormDef {
   return {
     id: 'lf-builder-field',
     version: 1,
@@ -46,24 +70,17 @@ function fieldPanel(m: BuilderMessages): FormDef {
       { id: 'required', type: 'checkbox', label: m.required },
       { id: 'disabled', type: 'checkbox', label: m.disabled },
       { id: 'span', type: 'number', label: m.span, description: m.spanDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },
-      {
-        kind: 'section',
-        id: 'rules',
-        title: m.validation,
-        columns: 2,
-        fields: [
-          { id: 'validation.min', type: 'number', label: m.minValue },
-          { id: 'validation.max', type: 'number', label: m.maxValue },
-          { id: 'validation.minLength', type: 'number', label: m.minLength, validation: { min: 0 }, props: { step: 1 } },
-          { id: 'validation.maxLength', type: 'number', label: m.maxLength, validation: { min: 0 }, props: { step: 1 } },
-          { id: 'validation.pattern', type: 'text', label: m.pattern, description: m.patternDescription },
-          { id: 'validation.patternMessage', type: 'text', label: m.patternMessage },
-        ],
-      },
+      ...(withRules ? [rulesSection(m)] : []),
     ],
   };
 }
 const FIELD_KEYS = ['id', 'label', 'description', 'placeholder', 'required', 'disabled', 'span', 'validation'] as const;
+/**
+ * Without the rules section, `validation` is not a key of the panel either, so
+ * the panel never reports it as changed and never touches a `validation` the
+ * author's JSON already has, whatever the form does with values it does not show.
+ */
+const fieldKeys = (withRules: boolean): readonly string[] => (withRules ? FIELD_KEYS : FIELD_KEYS.filter((key) => key !== 'validation'));
 
 function sectionPanel(m: BuilderMessages): FormDef {
   return {
@@ -458,7 +475,9 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
   const { rename, error } = useRename(props, field);
   const renamedFrom = useRef(field.id).current;
   const messages = useBuilderMessages();
-  const panel = useMemo(() => fieldPanel(messages), [messages]);
+  const withRules = !isDateFieldType(field.type);
+  const panel = useMemo(() => fieldPanel(messages, withRules), [messages, withRules]);
+  const keys = fieldKeys(withRules);
   const typeLabel = fieldType ? messages.typeLabel(fieldType.type, fieldType.label) : undefined;
 
   return (
@@ -470,8 +489,8 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
       <PanelForm
         label={messages.fieldProperties}
         definition={panel}
-        initialValues={pick(field, FIELD_KEYS)}
-        keys={FIELD_KEYS}
+        initialValues={pick(field, keys)}
+        keys={keys}
         registry={panelRegistry}
         onChanges={(changes) => {
           const { id, ...rest } = changes;

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { coreRegistry, dateFieldType, datetimeFieldType } from './builtins';
-import { isValidDate, isValidDateTime, readBounds } from './dates';
+import * as core from './index';
+import { isDateFieldType, isValidDate, isValidDateTime, readBounds } from './dates';
 import { checkDefinition } from './registry';
 import { parseFormDef, type FieldDef, type FormDef } from './schema';
 import { renderMarkdown } from './markdown';
@@ -20,6 +21,21 @@ const datetime = (props?: Record<string, unknown>, extra: Partial<FieldDef> = {}
   label: 'Slot',
   ...(props ? { props } : {}),
   ...extra,
+});
+
+describe('isDateFieldType', () => {
+  it.each(['date', 'datetime', 'date-range'])('is true for %s', (type) => {
+    expect(isDateFieldType(type)).toBe(true);
+  });
+
+  it.each(['text', 'textarea', 'number', 'checkbox', 'select', 'Date', 'date-range ', 'time', '', 'constructor', 'toString'])('is false for %j', (type) => {
+    expect(isDateFieldType(type)).toBe(false);
+  });
+
+  it('is exported from the package, and the list behind it is not', () => {
+    expect(core.isDateFieldType).toBe(isDateFieldType);
+    expect(core).not.toHaveProperty('DATE_FIELD_TYPES');
+  });
 });
 
 describe('isValidDate', () => {
