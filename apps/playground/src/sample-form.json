@@ -97,6 +97,45 @@
       ]
     },
     {
+      "kind": "section",
+      "id": "travel",
+      "title": "Travel",
+      "description": "The event runs from 10 to 14 December 2026.",
+      "columns": 2,
+      "fields": [
+        {
+          "id": "arrivalDate",
+          "type": "date",
+          "label": "Arrival date",
+          "props": { "min": "2026-12-10", "max": "2026-12-14" }
+        },
+        {
+          "id": "workshop",
+          "type": "datetime",
+          "label": "Workshop slot",
+          "description": "Workshops run from 9:00 to 17:00 on the 12th.",
+          "props": { "min": "2026-12-12T09:00", "max": "2026-12-12T17:00" }
+        },
+        {
+          "id": "lateArrival",
+          "type": "textarea",
+          "label": "Late arrival details",
+          "description": "Tell us when you expect to get there.",
+          "props": { "rows": 2 },
+          "span": 2,
+          "showIf": { "field": "arrivalDate", "gt": "2026-12-12" }
+        },
+        {
+          "id": "hotelNights",
+          "type": "date-range",
+          "label": "Hotel nights",
+          "description": "First and last night, if we are booking your room.",
+          "props": { "min": "2026-12-09", "max": "2026-12-15" },
+          "span": 2
+        }
+      ]
+    },
+    {
       "kind": "repeat",
       "id": "children",
       "title": "Children attending",

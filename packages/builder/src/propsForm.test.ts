@@ -10,12 +10,20 @@ describe('propsFormFromSchema', () => {
     ['textarea', [{ id: 'rows', type: 'number', label: 'Rows', validation: { min: 1 }, props: { step: 1 } }], []],
     ['number', [{ id: 'step', type: 'number', label: 'Step' }], []],
     ['select', [], ['options']],
+    // The date types take optional bounds, which are typed as text in their stored format.
+    ['date', [{ id: 'min', type: 'text', label: 'Min' }, { id: 'max', type: 'text', label: 'Max' }], []],
+    ['datetime', [{ id: 'min', type: 'text', label: 'Min' }, { id: 'max', type: 'text', label: 'Max' }], []],
+    ['date-range', [{ id: 'min', type: 'text', label: 'Min' }, { id: 'max', type: 'text', label: 'Max' }], []],
   ])('maps the built-in %s type', (type, fields, jsonKeys) => {
     const form = propsFormFromSchema(coreRegistry.get(type)!.propsSchema);
     expect(form.definition.fields).toEqual(fields);
     expect(form.jsonKeys).toEqual(jsonKeys);
     expect(form.wholeJson).toBe(false);
     expect(parseFormDef(form.definition).success).toBe(true);
+  });
+
+  it.each(['date', 'datetime', 'date-range'])('has no required setting for the %s type, only optional bounds', (type) => {
+    expect(propsFormFromSchema(coreRegistry.get(type)!.propsSchema).required.size).toBe(0);
   });
 
   it('maps the playground rating schema, keeping bounds and requiredness', () => {

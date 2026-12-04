@@ -99,7 +99,7 @@ Never trust what the browser sends. [`cleanAndValidate`](src/server/values.ts) r
 1. **`getSubmittedValues`** drops hidden fields and groups, as `<Form>` does before `onSubmit`.
 2. **Item counts are capped.** A repeating group with more items than the library reads (`MAX_REPEAT_ITEMS`, 100) is refused rather than cut short.
 3. **Unknown keys are dropped.** The values are rebuilt from the definition's own value paths (`locateValues`), including inside repeat items, so a client can't store extra data.
-4. **Value types are checked.** The built-in text, paragraph and checkbox types have no `validate`, so `validateForm` alone would accept `{ "summary": 42 }`. A field type the server has no check for is refused, so a custom type can't be added without one.
+4. **Value types are checked.** The built-in text, paragraph and checkbox types have no `validate`, so `validateForm` alone would accept `{ "summary": 42 }`. A field type the server has no check for is refused, so a custom type can't be added without one. The date types are in `VALUE_SHAPES` too: a date and a datetime are a string (or `null`), a date range an object with exactly `start` and `end`. Only after that shape check does the library's own `validate` look at the format, the order of a range and its `props.min` / `props.max`, so a malformed or hostile answer is refused as the wrong type before any rule reads it.
 5. **`validateForm`** applies the definition's own rules, the same ones the browser applied.
 
 The endpoint also accepts only `application/json`. That forces a CORS preflight for requests from other sites, which this server never answers, so a page elsewhere can't file tickets through a visitor's browser.

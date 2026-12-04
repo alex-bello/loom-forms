@@ -100,7 +100,8 @@ These are stable, and you can style against them.
 | `.lf-field` | One field's wrapper, with `data-field-type`, `data-invalid`, `data-required`, `data-disabled` |
 | `.lf-label`, `.lf-required`, `.lf-description`, `.lf-error` | Its label, required mark, description and error |
 | `.lf-inline` | Label and control side by side (checkboxes) |
-| `.lf-input`, `.lf-textarea`, `.lf-select`, `.lf-checkbox` | Built-in controls |
+| `.lf-input`, `.lf-textarea`, `.lf-select`, `.lf-checkbox` | Built-in controls (the date and datetime fields use `.lf-input`) |
+| `.lf-date-range`, `.lf-date-range-part`, `.lf-date-range-label` | A date range's group, each of its two controls with its label, and that label |
 | `.lf-unknown` | Placeholder for an unregistered type |
 | `.lf-section` | A section, with `data-section` (its ID) and `data-columns` |
 | `.lf-section-title`, `.lf-section-description`, `.lf-section-body` | Its legend, description and grid |

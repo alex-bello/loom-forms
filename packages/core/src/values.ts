@@ -7,17 +7,57 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** A plain object, as `JSON.parse` makes them; a `Date`, `Map` or class instance is not one. */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** Nesting beyond this is not copied: such a value is used as it is, as it was before values were copied. */
+const MAX_CLONE_DEPTH = 100;
+
+/**
+ * A copy of a plain object or array and everything plain inside it. Anything
+ * else (strings, numbers, a `Date`, a `Map`, a class instance) is returned as
+ * it is, so an `emptyValue` or `defaultValue` of that kind must not be mutated.
+ * A plain object keeps a `null` prototype if it had one, and a key named
+ * `__proto__` stays an ordinary key.
+ *
+ * An empty or default value that is an object would otherwise be one object
+ * shared by every field, and every item of a repeating group, that starts from it.
+ *
+ * Stored and supplied values are untrusted, so this never throws and never
+ * runs away: an object that contains itself (or is nested more than
+ * `MAX_CLONE_DEPTH` deep) is left as it is at that point instead of being followed.
+ * `path` holds the objects being copied, from the outermost in.
+ */
+function cloneValue<T>(value: T, path: Set<object> = new Set()): T {
+  const isArray = Array.isArray(value);
+  if (!isArray && !isPlainRecord(value)) return value;
+  if (path.size >= MAX_CLONE_DEPTH || path.has(value as object)) return value;
+  path.add(value as object);
+  try {
+    if (isArray) return value.map((item: unknown) => cloneValue(item, path)) as T;
+    const copy = Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, cloneValue(inner, path)]));
+    // `Object.fromEntries` makes a normal object; give back the `null` prototype if there was one.
+    return (Object.getPrototypeOf(value) === null ? Object.assign(Object.create(null), copy) : copy) as T;
+  } finally {
+    path.delete(value as object);
+  }
+}
+
 /** Fills the fields of `values` that have no value: field `defaultValue`, else the type's `emptyValue`. */
 function fillFields(values: FormValues, fields: readonly FieldDef[], registry: FieldRegistry, provided: FormValues): FormValues {
   let out = values;
   for (const field of fields) {
     if (getPath(provided, field.id) !== undefined) continue;
     if (field.defaultValue !== undefined) {
-      out = setPath(out, field.id, field.defaultValue);
+      out = setPath(out, field.id, cloneValue(field.defaultValue));
       continue;
     }
     const fieldType = registry.get(field.type);
-    if (fieldType) out = setPath(out, field.id, fieldType.emptyValue);
+    if (fieldType) out = setPath(out, field.id, cloneValue(fieldType.emptyValue));
   }
   return out;
 }

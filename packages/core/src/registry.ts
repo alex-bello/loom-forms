@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { checkConditions } from './conditions';
+import { DATE_FIELD_TYPES } from './dates';
 import type { FieldTypeContext } from './messages';
 import { checkMigrations } from './migrations';
 import type { DefinitionIssue, FieldDef, FormDef } from './schema';
@@ -193,9 +194,12 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
 
 /**
  * Checks a parsed definition against a registry: unknown field types are
- * warnings (they render as placeholders), invalid `props` are errors, and
- * `showIf` and migration problems are reported as described in
- * `checkConditions` and `checkMigrations`.
+ * warnings (they render as placeholders), invalid `props` are errors,
+ * `validation.min` and `max` on a date, datetime or date range field are
+ * warnings (they only compare numbers; its bounds are `props.min` and `max`),
+ * and `showIf` and migration problems are reported as described in
+ * `checkConditions` and `checkMigrations`. The date checks go by type name, so a
+ * type that replaces `date`, `datetime` or `date-range` is checked like it.
  */
 export function checkDefinition(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
@@ -208,6 +212,17 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
         severity: 'warning',
       });
       continue;
+    }
+    // The numeric rules never apply to a date's string (or a range's object), so say where the bounds go.
+    if (DATE_FIELD_TYPES.includes(field.type)) {
+      for (const rule of ['min', 'max'] as const) {
+        if (field.validation?.[rule] === undefined) continue;
+        issues.push({
+          path: formatIssuePath([...path, 'validation', rule]),
+          message: `"${rule}" does not apply to a ${field.type} field; use props.${rule}`,
+          severity: 'warning',
+        });
+      }
     }
     if (!fieldType.propsSchema) continue;
     const result = fieldType.propsSchema.safeParse(resolveFieldProps(fieldType, field));

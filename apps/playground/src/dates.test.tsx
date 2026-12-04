@@ -1,0 +1,153 @@
+import { Form, LoomFormsProvider, parseFormDef, renderMarkdown, renderText, type FormDef } from '@loom-forms/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { baseUiComponents } from './adapters/baseui';
+import { registries } from './registries';
+import sample from './sample-form.json';
+import { axeViolations } from './test/axe';
+
+const parsed = parseFormDef(sample);
+if (!parsed.success) throw new Error('The sample form is invalid');
+const definition: FormDef = parsed.data;
+
+const renderers: Array<[string, keyof typeof registries, (children: ReactNode) => ReactNode]> = [
+  ['the unstyled defaults', 'default', (children) => children],
+  ['the Base UI adapter', 'baseui', (children) => <LoomFormsProvider components={baseUiComponents}>{children}</LoomFormsProvider>],
+];
+
+const change = (control: HTMLElement, value: string) => fireEvent.change(control, { target: { value } });
+const travel = () => within(screen.getByRole('group', { name: 'Travel' }));
+
+describe.each(renderers)('the date fields of the sample form with %s', (_name, renderer, wrap) => {
+  const registry = registries[renderer];
+  const show = (props: Partial<Parameters<typeof Form>[0]> = {}) =>
+    render(wrap(<Form definition={definition} registry={registry} {...(props as object)} />));
+
+  it('are native date controls with the bounds the author set', () => {
+    show();
+    expect(travel().getByLabelText('Arrival date')).toHaveAttribute('type', 'date');
+    expect(travel().getByLabelText('Arrival date')).toHaveAttribute('min', '2026-12-10');
+    expect(travel().getByLabelText('Arrival date')).toHaveAttribute('max', '2026-12-14');
+    expect(travel().getByLabelText('Workshop slot')).toHaveAttribute('type', 'datetime-local');
+    expect(travel().getByLabelText('Workshop slot')).toHaveAttribute('max', '2026-12-12T17:00');
+    const nights = within(travel().getByRole('group', { name: 'Hotel nights' }));
+    expect(nights.getByLabelText('Start date')).toHaveAttribute('min', '2026-12-09');
+    expect(nights.getByLabelText('End date')).toHaveAttribute('max', '2026-12-15');
+  });
+
+  it('report what is typed, as the type’s own string, and null when cleared', () => {
+    const onChange = vi.fn();
+    show({ onChange });
+    const last = () => onChange.mock.lastCall![0];
+    change(travel().getByLabelText('Arrival date'), '2026-12-11');
+    change(travel().getByLabelText('Workshop slot'), '2026-12-12T10:30');
+    change(travel().getByLabelText('Start date'), '2026-12-10');
+    change(travel().getByLabelText('End date'), '2026-12-12');
+    expect(last()).toMatchObject({
+      arrivalDate: '2026-12-11',
+      workshop: '2026-12-12T10:30',
+      hotelNights: { start: '2026-12-10', end: '2026-12-12' },
+    });
+    change(travel().getByLabelText('Arrival date'), '');
+    change(travel().getByLabelText('Start date'), '');
+    expect(last().arrivalDate).toBeNull();
+    expect(last().hotelNights).toEqual({ start: null, end: '2026-12-12' });
+  });
+
+  it('keep the end of the hotel stay from being picked before its start', () => {
+    show();
+    const end = () => travel().getByLabelText('End date');
+    expect(end()).toHaveAttribute('min', '2026-12-09');
+    change(travel().getByLabelText('Start date'), '2026-12-11');
+    expect(end()).toHaveAttribute('min', '2026-12-11');
+  });
+
+  it('show the late-arrival question only for an arrival after the 12th', () => {
+    show();
+    const late = () => screen.queryByLabelText('Late arrival details');
+    expect(late()).not.toBeInTheDocument();
+    change(travel().getByLabelText('Arrival date'), '2026-12-12');
+    expect(late()).not.toBeInTheDocument();
+    change(travel().getByLabelText('Arrival date'), '2026-12-13');
+    expect(late()).toBeInTheDocument();
+    change(travel().getByLabelText('Arrival date'), '2026-12-11');
+    expect(late()).not.toBeInTheDocument();
+  });
+
+  it('stop the year at four digits when the author gave no upper bound', () => {
+    const open: FormDef = {
+      id: 'f',
+      version: 1,
+      fields: [
+        { id: 'day', type: 'date', label: 'Day' },
+        { id: 'moment', type: 'datetime', label: 'Moment' },
+        { id: 'stay', type: 'date-range', label: 'Stay', props: { min: 'whenever' } },
+      ],
+    };
+    render(wrap(<Form definition={open} registry={registry} />));
+    expect(screen.getByLabelText('Day')).toHaveAttribute('max', '9999-12-31');
+    expect(screen.getByLabelText('Moment')).toHaveAttribute('max', '9999-12-31T23:59');
+    expect(screen.getByLabelText('Start date')).toHaveAttribute('max', '9999-12-31');
+    expect(screen.getByLabelText('Start date')).not.toHaveAttribute('min'); // not a date, so not passed on
+    change(screen.getByLabelText('Start date'), '2026-12-10');
+    expect(screen.getByLabelText('End date')).toHaveAttribute('min', '2026-12-10');
+  });
+
+  it('describe both controls of the hotel stay by its error, in a way that resolves to the message', async () => {
+    const user = userEvent.setup();
+    show();
+    change(travel().getByLabelText('Start date'), '2026-12-10');
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+    const message = 'Enter both a start date and an end date';
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    for (const control of [travel().getByLabelText('Start date'), travel().getByLabelText('End date')]) {
+      expect(control).toHaveAttribute('aria-invalid', 'true');
+      const described = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id));
+      expect(described.every(Boolean), control.getAttribute('aria-describedby')!).toBe(true);
+      expect(described.map((element) => element!.textContent)).toContain(message);
+      expect(described.map((element) => element!.textContent)).toContain('First and last night, if we are booking your room.');
+    }
+  });
+
+  it('have no accessibility violations with a range error and a bound error showing', async () => {
+    const user = userEvent.setup();
+    const { container } = show({ initialValues: { arrivalDate: '2026-12-20', hotelNights: { start: '2026-12-12', end: '2026-12-10' } } });
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+    expect(await screen.findByText('The end date must not be before the start date')).toBeInTheDocument();
+    expect(screen.getByText('Must be on or before 2026-12-14')).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('read back in the read-only view as stored text and the ISO interval', () => {
+    render(
+      wrap(
+        <Form
+          mode="display"
+          definition={definition}
+          registry={registry}
+          values={{ arrivalDate: '2026-12-13', hotelNights: { start: '2026-12-12', end: '2026-12-14' }, lateArrival: 'Around midnight' }}
+        />,
+      ),
+    );
+    expect(screen.getByText('2026-12-13')).toBeInTheDocument();
+    expect(screen.getByText('2026-12-12/2026-12-14')).toBeInTheDocument();
+    expect(screen.getByText('Around midnight')).toBeInTheDocument();
+  });
+});
+
+describe('the date fields of the sample form as text', () => {
+  const values = { arrivalDate: '2026-12-13', workshop: '2026-12-12T10:30', hotelNights: { start: '2026-12-12', end: '2026-12-14' } };
+
+  it('print the stored strings, and the range as an ISO interval', () => {
+    // The titled section's heading comes first, then one line per answer.
+    expect(renderText(definition, values, registries.default).split('\n')).toEqual([
+      'Travel',
+      'Arrival date: 2026-12-13',
+      'Workshop slot: 2026-12-12T10:30',
+      'Hotel nights: 2026-12-12/2026-12-14',
+    ]);
+    expect(renderMarkdown(definition, values, registries.default)).toContain('- **Hotel nights:** 2026-12-12/2026-12-14');
+  });
+});

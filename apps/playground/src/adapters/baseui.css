@@ -41,6 +41,12 @@
 .bui-input[data-invalid] { border-color: var(--bui-destructive); }
 .bui-input[data-invalid]:focus-visible { box-shadow: 0 0 0 3px rgb(220 38 38 / 0.2); }
 .bui-textarea { min-height: 88px; resize: vertical; }
+/* A date range: two inputs that are not bound to Base UI's Field, so they style their own invalid state. */
+.bui-date-range { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.bui-date-range-part { display: grid; flex: 1 1 9rem; gap: 0.25rem; min-width: 0; }
+.bui-date-range-label { font-size: 0.8125rem; color: var(--bui-muted-fg); }
+.bui-date-range .bui-input[aria-invalid='true'] { border-color: var(--bui-destructive); }
+.bui-date-range .bui-input[aria-invalid='true']:focus-visible { box-shadow: 0 0 0 3px rgb(220 38 38 / 0.2); }
 
 .bui-number-group { display: flex; }
 .bui-number-input { border-radius: 0; text-align: center; max-width: 96px; }

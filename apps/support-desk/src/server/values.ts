@@ -18,6 +18,14 @@ export type CleanResult = { ok: true; values: FormValues } | { ok: false; fieldE
 const isString = (value: unknown) => typeof value === 'string';
 const isNumberOrNull = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value));
 const isStringOrNull = (value: unknown) => value === null || typeof value === 'string';
+/** A date range: exactly the keys `start` and `end`, each a string or null. */
+const isDateRange = (value: unknown) =>
+  isPlainObject(value) &&
+  Object.keys(value).length === 2 &&
+  Object.hasOwn(value, 'start') &&
+  Object.hasOwn(value, 'end') &&
+  isStringOrNull(value.start) &&
+  isStringOrNull(value.end);
 
 /**
  * The JavaScript type each field type's value must have. The built-in text,
@@ -32,6 +40,10 @@ export const VALUE_SHAPES: Readonly<Record<string, (value: unknown) => boolean>>
   checkbox: (value) => typeof value === 'boolean',
   number: isNumberOrNull,
   select: isStringOrNull,
+  // Dates are strings (or null when not set). The library's own `validate` then checks the format and the range.
+  date: isStringOrNull,
+  datetime: isStringOrNull,
+  'date-range': isDateRange,
   // The app's own type (shared/severity.ts): a level, or null when not set. Its `validate` then checks
   // the level is one of the four, but never sees "" (the library counts it as empty), so "" is refused here.
   severity: (value) => value === null || (typeof value === 'string' && value !== ''),

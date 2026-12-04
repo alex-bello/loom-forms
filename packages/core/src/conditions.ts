@@ -1,6 +1,7 @@
+import { isValidDate, isValidDateTime } from './dates';
 import { deletePath, getPath } from './paths';
 import type { AnyFieldTypeCore, FieldRegistry } from './registry';
-import { formatIssuePath, type Condition, type DefinitionIssue, type FormDef, type FormValues, type RepeatDef } from './schema';
+import { formatIssuePath, type Condition, type DefinitionIssue, type FieldDef, type FormDef, type FormValues, type RepeatDef } from './schema';
 import {
   formRepeats,
   formSections,
@@ -43,6 +44,34 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 }
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** The operators that compare order: after, after or equal, before, before or equal. */
+const ORDER_OPERATORS = ['gt', 'gte', 'lt', 'lte'] as const;
+type OrderOperator = (typeof ORDER_OPERATORS)[number];
+
+/**
+ * `gt` / `gte` / `lt` / `lte`. A number operand compares with a value that is a
+ * finite number. A string operand compares with a value that is a string, in
+ * code-unit order (JavaScript's `<` on strings), which is time order for
+ * canonical `date` and `datetime` values. Any other value never satisfies one.
+ */
+function compareOrder(operator: OrderOperator, value: unknown, operand: number | string): boolean {
+  const order =
+    typeof operand === 'number'
+      ? isFiniteNumber(value)
+        ? sign(value, operand)
+        : undefined
+      : typeof value === 'string'
+        ? sign(value, operand)
+        : undefined;
+  if (order === undefined) return false;
+  return operator === 'gt' ? order > 0 : operator === 'gte' ? order >= 0 : operator === 'lt' ? order < 0 : order <= 0;
+}
+
+/** `-1` when `a` comes before `b`, `1` when after, `0` when equal. */
+function sign<T extends number | string>(a: T, b: T): -1 | 0 | 1 {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 /**
  * A node in the visibility graph: a field, section or repeating group, which
@@ -165,10 +194,8 @@ class Visibility {
     if (condition.notEquals !== undefined) return !jsonEqual(value, condition.notEquals);
     if (condition.in !== undefined) return condition.in.some((option) => jsonEqual(value, option));
     if (condition.notIn !== undefined) return !condition.notIn.some((option) => jsonEqual(value, option));
-    if (condition.gt !== undefined) return isFiniteNumber(value) && value > condition.gt;
-    if (condition.gte !== undefined) return isFiniteNumber(value) && value >= condition.gte;
-    if (condition.lt !== undefined) return isFiniteNumber(value) && value < condition.lt;
-    if (condition.lte !== undefined) return isFiniteNumber(value) && value <= condition.lte;
+    const operator = ORDER_OPERATORS.find((candidate) => condition[candidate] !== undefined);
+    if (operator) return compareOrder(operator, value, condition[operator]!);
 
     const fieldType = this.registry.get(this.fields.get(condition.field)?.field.type ?? '');
     const empty = isFieldEmpty(fieldType, value);
@@ -261,15 +288,27 @@ export function getSubmittedValues(def: FormDef, values: FormValues, registry: F
   return result;
 }
 
-/** Built-in types whose values are never numbers, so `gt` / `gte` / `lt` / `lte` on them is a mistake. */
-const NON_NUMERIC_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'checkbox', 'select']);
-const NUMERIC_OPERATORS = ['gt', 'gte', 'lt', 'lte'] as const;
+/** Built-in types whose values are never numbers, so `gt` / `gte` / `lt` / `lte` with a number on them is a mistake. */
+const NON_NUMERIC_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'checkbox', 'select', 'date-range']);
+/** Built-in types that are not dates, so `gt` / `gte` / `lt` / `lte` with a string on them is a mistake. */
+const NON_DATE_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'checkbox', 'select', 'number', 'date-range']);
+/** The types compared with dates as strings, and what an operand for each looks like. */
+const DATE_OPERANDS: ReadonlyMap<string, { isValid: (value: unknown) => boolean; shape: string }> = new Map([
+  ['date', { isValid: isValidDate, shape: 'a date as YYYY-MM-DD' }],
+  ['datetime', { isValid: isValidDateTime, shape: 'a date and time as YYYY-MM-DDTHH:mm' }],
+]);
 
 interface ConditionReference {
   field: string;
   /** Path of the leaf condition, e.g. `['fields', 2, 'showIf', 'all', 0]`. */
   path: PropertyKey[];
-  numericOperator: (typeof NUMERIC_OPERATORS)[number] | undefined;
+  /** The order operator the condition uses (`gt`, `gte`, `lt` or `lte`), with its operand. */
+  comparison: { operator: OrderOperator; operand: number | string } | undefined;
+}
+
+function comparisonOf(condition: Condition): ConditionReference['comparison'] {
+  const operator = ORDER_OPERATORS.find((candidate) => condition[candidate] !== undefined);
+  return operator ? { operator, operand: condition[operator]! } : undefined;
 }
 
 function collectReferences(condition: Condition, path: PropertyKey[], out: ConditionReference[]): void {
@@ -280,7 +319,7 @@ function collectReferences(condition: Condition, path: PropertyKey[], out: Condi
     out.push({
       field: condition.field,
       path,
-      numericOperator: NUMERIC_OPERATORS.find((operator) => condition[operator] !== undefined),
+      comparison: comparisonOf(condition),
     });
   }
 }
@@ -296,11 +335,38 @@ interface GraphNode {
 }
 
 /**
+ * What is wrong with comparing a built-in type's value with this operand, if
+ * anything. Numbers go with numbers and canonical date strings with `date` and
+ * `datetime` fields; other types are not flagged, since only their author knows.
+ */
+function checkComparison(
+  { operator, operand }: NonNullable<ConditionReference['comparison']>,
+  target: FieldDef,
+): Pick<DefinitionIssue, 'message' | 'severity'> | undefined {
+  const dateOperand = DATE_OPERANDS.get(target.type);
+  if (typeof operand === 'number') {
+    return dateOperand || NON_NUMERIC_TYPES.has(target.type)
+      ? { message: `"${operator}" compares numbers, but "${target.id}" is a ${target.type} field`, severity: 'warning' }
+      : undefined;
+  }
+  if (dateOperand) {
+    return dateOperand.isValid(operand)
+      ? undefined
+      : { message: `"${operator}" needs ${dateOperand.shape} for "${target.id}", not ${JSON.stringify(operand)}`, severity: 'error' };
+  }
+  return NON_DATE_TYPES.has(target.type)
+    ? { message: `"${operator}" compares dates, but "${target.id}" is a ${target.type} field`, severity: 'warning' }
+    : undefined;
+}
+
+/**
  * Problems with `showIf` conditions that the schema cannot see: references to
  * unknown fields, a field depending on itself, references into a repeating
  * group from outside it, and reference cycles, including through enclosing
  * sections and groups (errors); numeric comparisons on built-in text,
- * checkbox or select fields, or on a repeating group (warnings).
+ * checkbox, select or date range fields, or on a repeating group, and date
+ * comparisons on fields that are not dates (warnings); and a date operand that
+ * is not a valid value of the `date` or `datetime` field it is compared with (error).
  */
 export function checkConditions(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
@@ -333,10 +399,11 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
         const repeat = repeatsById.get(reference.field)?.repeat;
         if (repeat) {
           dependsOn.add(repeatKey(repeat.id));
-          if (reference.numericOperator) {
+          if (reference.comparison) {
+            const { operator, operand } = reference.comparison;
             issues.push({
-              path: formatIssuePath([...reference.path, reference.numericOperator]),
-              message: `"${reference.numericOperator}" compares numbers, but "${repeat.id}" is a repeating group`,
+              path: formatIssuePath([...reference.path, operator]),
+              message: `"${operator}" compares ${typeof operand === 'number' ? 'numbers' : 'dates'}, but "${repeat.id}" is a repeating group`,
               severity: 'warning',
             });
           }
@@ -357,12 +424,9 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
           continue;
         }
         dependsOn.add(fieldKey(target.id));
-        if (reference.numericOperator && NON_NUMERIC_TYPES.has(target.type) && registry.has(target.type)) {
-          issues.push({
-            path: formatIssuePath([...reference.path, reference.numericOperator]),
-            message: `"${reference.numericOperator}" compares numbers, but "${target.id}" is a ${target.type} field`,
-            severity: 'warning',
-          });
+        if (reference.comparison && registry.has(target.type)) {
+          const issue = checkComparison(reference.comparison, target);
+          if (issue) issues.push({ path: formatIssuePath([...reference.path, reference.comparison.operator]), ...issue });
         }
       }
     }

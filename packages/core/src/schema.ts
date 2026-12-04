@@ -67,6 +67,9 @@ export const CONDITION_COMBINATORS = ['all', 'any', 'not'] as const;
 /** How deeply `all` / `any` / `not` may nest inside one `showIf`. */
 export const MAX_CONDITION_DEPTH = 8;
 
+/** What `gt` / `gte` / `lt` / `lte` compare a value with: a number, or a string (such as a date). */
+const orderOperand = z.union([z.number(), z.string()]);
+
 /**
  * A visibility condition: data, never code. Either a leaf,
  * `{ field, <one operator> }`, or exactly one combinator: `all` / `any` (a
@@ -82,10 +85,12 @@ export const conditionSchema = z
     notEquals: z.json().optional(),
     in: z.array(z.json()).optional(),
     notIn: z.array(z.json()).optional(),
-    gt: z.number().optional(),
-    gte: z.number().optional(),
-    lt: z.number().optional(),
-    lte: z.number().optional(),
+    // A number compares numbers; a string compares strings in code-unit order, which is
+    // time order for the zero-padded values of `date` and `datetime` fields.
+    gt: orderOperand.optional(),
+    gte: orderOperand.optional(),
+    lt: orderOperand.optional(),
+    lte: orderOperand.optional(),
     /** Uses the field type's `isEmpty`, the same rule as `required`. */
     isEmpty: z.literal(true).optional(),
     isNotEmpty: z.literal(true).optional(),

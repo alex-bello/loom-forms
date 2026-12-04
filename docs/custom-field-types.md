@@ -15,7 +15,7 @@ This guide builds a postal address field step by step. The complete example is [
 | --- | --- | --- | --- |
 | `type` | core | yes | The registry key, matched against `FieldDef.type`. A letter first, then letters, digits, `_` or `-`, with `.` or `:` between parts (`acme:address`), at most 64 characters. |
 | `label` | core | yes | The name in the builder palette. |
-| `emptyValue` | core | yes | The value when nothing has been entered. Use `null` rather than leaving it out. |
+| `emptyValue` | core | yes | The value when nothing has been entered. Use `null` rather than leaving it out. A plain object or array is copied for each field and each item of a repeating group, so none share it. |
 | `toText(value, field)` | core | yes | Plain text for text output, markdown and the read-only view's fallback. |
 | `isEmpty(value)` | core | no | Whether `required` should fail. Defaults to the generic check (`null`, `''`, `[]`, and so on). |
 | `validate(value, field)` | core | no | The type's own rule, run after the generic ones pass. Returns a message or `undefined`. |
@@ -52,7 +52,7 @@ export interface Address {
 type AddressValue = Address | null;
 ```
 
-`emptyValue` is `null` rather than an object with blank parts. The registry's `emptyValue` is one shared value, copied into every form that starts empty, so an object there would be shared by every form.
+`emptyValue` is `null` rather than an object with blank parts, because for an address "nothing entered" and "no address" are the same thing. An object is allowed (the built-in `date-range` uses `{ start: null, end: null }`): when a form starts, plain objects and arrays in `emptyValue` and in a field's `defaultValue` are copied, so no two fields, and no two items of a repeating group, share one. A plain object keeps a `null` prototype if it had one. Other values (a `Date`, a `Map`, a class instance) are used as they are, so every field shares them and they must never be mutated. Nesting deeper than 100 levels, and an object that contains itself, are also left as they are rather than followed.
 
 **Values are untrusted.** They come from stored JSON and from callers, so every member must handle anything:
 
@@ -285,6 +285,7 @@ Field type "address" is invalid: label must be a non-empty string; emptyValue is
 - **Core checks:** the members in the table above. `type` follows the naming rule, `label` is non-empty, `emptyValue` is present, `toText` is a function, and `isEmpty`, `validate`, `defaultProps` and `propsSchema` have the right shape when given.
 - **React checks:** `createFieldRegistry` and every registry derived from `defaultRegistry` also check that `Edit` (and `Display`) is a component (a function, a class, or `memo`, `forwardRef` or `lazy`) and that `labelPlacement` is valid. Passing `<MyInput />` instead of `MyInput` is reported as such.
 - **Duplicates:** the same `type` twice in one `createRegistry` or `with()` call is an error. Replacing a type registered earlier is allowed. That is how you swap a built-in's `Edit`: `defaultRegistry.with({ ...textField, Edit: MyTextInput })`.
+- **Built-in names:** `date`, `datetime` and `date-range` are the library's. `checkDefinition` goes by the type's name: it warns about `validation.min` and `max` on a field of one of these types, and checks the date operands of `showIf` conditions that read it. A type of yours that replaces one of them is checked the same way, so give a different kind of date its own name (`acme:when`). Starting a registry from `createFieldRegistry([...defaultFieldTypes, yourDate])` throws for the duplicate; use `defaultRegistry.with(yourDate)` to replace one on purpose.
 - **Checking without registering:** `checkFieldType(fieldType)` returns the core problems as `{ member, message }` without throwing. Registration never calls the type's own functions.
 
 Definitions are not affected by these rules. A definition can name any type. One that isn't registered renders a placeholder, and `checkDefinition` reports it as a warning.

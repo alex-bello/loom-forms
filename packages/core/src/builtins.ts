@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidDate, isValidDateTime, readBounds } from './dates';
 import { defaultCoreMessages } from './messages';
 import { createRegistry, type FieldTypeCore } from './registry';
 import type { FieldDef } from './schema';
@@ -102,6 +103,140 @@ export const selectFieldType: FieldTypeCore<string | null> = {
       : (context?.messages ?? defaultCoreMessages).invalidOption(field),
 };
 
+/**
+ * `props` of the date types: optional inclusive bounds, each a valid value of the
+ * type's own format, with `min` not after `max`.
+ */
+function boundsSchema(isValid: (value: unknown) => value is string, shape: string) {
+  const bound = z.string().refine(isValid, `Must be a valid ${shape}`);
+  return z
+    .strictObject({ min: bound.optional(), max: bound.optional() })
+    .refine((props) => !isValid(props.min) || !isValid(props.max) || props.min <= props.max, {
+      message: 'min must not be after max',
+      path: ['max'],
+    });
+}
+
+interface DateTypeOptions {
+  type: string;
+  label: string;
+  /** The stored format, for the `props` messages. */
+  shape: string;
+  isValid: (value: unknown) => value is string;
+  /** The catalog entry for a value that isn't valid. */
+  invalid: 'invalidDate' | 'invalidDateTime';
+}
+
+/**
+ * A date type: a string in a fixed, zero-padded format (or `null`), checked
+ * against `props.min` and `props.max` by comparing strings, which is time order
+ * for values of the same format. Text output is the stored string.
+ */
+function createDateType({ type, label, shape, isValid, invalid }: DateTypeOptions): FieldTypeCore<string | null> {
+  return {
+    type,
+    label,
+    emptyValue: null,
+    propsSchema: boundsSchema(isValid, shape),
+    // Only nothing and `''` are empty. The default also counts `[]`, which would let an array through as "no date".
+    isEmpty: (value) => value === null || value === undefined || value === '',
+    toText: valueToText,
+    validate: (value, field, context) => {
+      const messages = context?.messages ?? defaultCoreMessages;
+      if (!isValid(value)) return messages[invalid](field);
+      const { min, max } = readBounds(field.props, isValid);
+      if (min !== undefined && value < min) return messages.dateMin(min, field);
+      if (max !== undefined && value > max) return messages.dateMax(max, field);
+      return undefined;
+    },
+  };
+}
+
+/** A calendar date, `YYYY-MM-DD`. */
+export const dateFieldType = createDateType({
+  type: 'date',
+  label: 'Date',
+  shape: 'date (YYYY-MM-DD)',
+  isValid: isValidDate,
+  invalid: 'invalidDate',
+});
+
+/** A local date and time with no timezone, `YYYY-MM-DDTHH:mm`, as a `datetime-local` control produces it. */
+export const datetimeFieldType = createDateType({
+  type: 'datetime',
+  label: 'Date and time',
+  shape: 'date and time (YYYY-MM-DDTHH:mm)',
+  isValid: isValidDateTime,
+  invalid: 'invalidDateTime',
+});
+
+/**
+ * The answer of a `date-range` field: both ends as `YYYY-MM-DD`, or both `null`.
+ * Stored data is untrusted, so validation checks the shape rather than trusting this type.
+ */
+export interface DateRangeValue {
+  start: string | null;
+  end: string | null;
+}
+
+/** A plain object, as `JSON.parse` makes them: not an array, a class instance or a `Map`. */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** An object with exactly the own keys `start` and `end`; any other key makes it a different kind of answer. */
+function isRangeShape(value: unknown): value is Record<'start' | 'end', unknown> {
+  return isPlainRecord(value) && Object.keys(value).length === 2 && Object.hasOwn(value, 'start') && Object.hasOwn(value, 'end');
+}
+
+const isBlankEnd = (end: unknown) => end === null || end === undefined || end === '';
+
+/** Not answered: nothing at all, or both ends left blank. A range with extra keys is never empty, so it is reported. */
+function isRangeEmpty(value: unknown): boolean {
+  return value === null || value === undefined || (isRangeShape(value) && isBlankEnd(value.start) && isBlankEnd(value.end));
+}
+
+/**
+ * A span of calendar days: `{ start, end }`, both `YYYY-MM-DD`, or both `null`.
+ * One end alone is an error whether or not the field is required, and the end
+ * may be the start day but not before it. `props.min` bounds the start and
+ * `props.max` the end (so both ends lie within them). Text output is the ISO
+ * interval, `2026-12-03/2026-12-10`.
+ */
+export const dateRangeFieldType: FieldTypeCore<DateRangeValue> = {
+  type: 'date-range',
+  label: 'Date range',
+  emptyValue: { start: null, end: null },
+  propsSchema: boundsSchema(isValidDate, 'date (YYYY-MM-DD)'),
+  isEmpty: isRangeEmpty,
+  toText: (value) => {
+    if (isRangeEmpty(value)) return '';
+    if (isRangeShape(value) && typeof value.start === 'string' && typeof value.end === 'string' && !isBlankEnd(value.start) && !isBlankEnd(value.end)) {
+      return `${value.start}/${value.end}`;
+    }
+    return valueToText(value);
+  },
+  validate: (value, field, context) => {
+    const messages = context?.messages ?? defaultCoreMessages;
+    const isEnd = (end: unknown) => end === null || typeof end === 'string';
+    if (!isRangeShape(value) || !isEnd(value.start) || !isEnd(value.end)) return messages.invalidRange(field);
+    const hasStart = !isBlankEnd(value.start);
+    const hasEnd = !isBlankEnd(value.end);
+    if (hasStart !== hasEnd) return messages.incompleteRange(field);
+    if (!hasStart) return undefined; // both blank: empty, and `required` has already had its say
+    const { start, end } = value;
+    if (!isValidDate(start) || !isValidDate(end)) return messages.invalidDate(field);
+    if (start > end) return messages.endBeforeStart(field);
+    // `start <= end`, so a start inside `min` puts the end inside it too, and an end inside `max` the start.
+    const { min, max } = readBounds(field.props, isValidDate);
+    if (min !== undefined && start < min) return messages.dateMin(min, field);
+    if (max !== undefined && end > max) return messages.dateMax(max, field);
+    return undefined;
+  },
+};
+
 /** The built-in field types, without any UI. */
 export const coreFieldTypes = [
   textFieldType,
@@ -109,6 +244,9 @@ export const coreFieldTypes = [
   numberFieldType,
   checkboxFieldType,
   selectFieldType,
+  dateFieldType,
+  datetimeFieldType,
+  dateRangeFieldType,
 ] as const;
 
 /** A UI-free registry of the built-ins; enough for validation and text output on a server. */

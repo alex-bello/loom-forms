@@ -16,6 +16,9 @@ import { NumberField } from '@base-ui/react/number-field';
 import { Select } from '@base-ui/react/select';
 import {
   checkboxField,
+  dateField,
+  datetimeField,
+  dateRangeField,
   defaultRegistry,
   defineFieldType,
   getSelectOptions,
@@ -24,6 +27,7 @@ import {
   textareaField,
   textField,
   useFormMessages,
+  type DateRangeValue,
   type FieldEditProps,
   type FieldWrapperProps,
   type FormComponents,
@@ -36,7 +40,7 @@ import type { CSSProperties } from 'react';
 import './baseui.css';
 
 /** Field types whose control is a button/group, so the label must not be a native <label>. */
-const NON_NATIVE_LABEL_TYPES = new Set(['select', 'rating', 'address']);
+const NON_NATIVE_LABEL_TYPES = new Set(['select', 'rating', 'address', 'date-range']);
 
 function BaseUiFieldWrapper({
   field,
@@ -44,6 +48,8 @@ function BaseUiFieldWrapper({
   label,
   description,
   error,
+  descriptionId,
+  errorId,
   labelPlacement,
   invalid,
   required,
@@ -94,8 +100,14 @@ function BaseUiFieldWrapper({
       style={span > 1 ? ({ '--bui-span': span } as CSSProperties) : undefined}
     >
       {body}
-      {description && <Field.Description className="bui-description">{description}</Field.Description>}
-      <Field.Error className="bui-error" match={invalid}>
+      {/* The ids are the ones the form hands to controls as `describedBy`. Base UI links the control it
+          binds by itself; a field of several plain inputs (the date range) points at these instead. */}
+      {description && (
+        <Field.Description id={descriptionId} className="bui-description">
+          {description}
+        </Field.Description>
+      )}
+      <Field.Error id={errorId} className="bui-error" match={invalid}>
         {error}
       </Field.Error>
     </Field.Root>
@@ -126,6 +138,87 @@ function TextEdit(p: FieldEditProps<string>) {
       onValueChange={(value) => p.onChange(value)}
       onBlur={p.onBlur}
     />
+  );
+}
+
+const DATE_SHAPE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const DATETIME_SHAPE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$/;
+/** Without a `max`, a browser's date control takes years of up to six digits, which the four-digit format refuses. */
+const LATEST_DATE = '9999-12-31';
+const LATEST_DATETIME = '9999-12-31T23:59';
+/** A bound for the control: what the author wrote if it has the type's format, otherwise none. */
+const bound = (value: unknown, shape: RegExp) => (typeof value === 'string' && shape.test(value) ? value : undefined);
+
+/** Date and datetime-local use Base UI's Input like text does; the stored string is the control's own value. */
+function DateInput({ type, ...p }: FieldEditProps<string | null> & { type: 'date' | 'datetime-local' }) {
+  const shape = type === 'date' ? DATE_SHAPE : DATETIME_SHAPE;
+  return (
+    <Input
+      id={p.id}
+      type={type}
+      className="bui-input"
+      aria-required={p.required || undefined}
+      min={bound(p.props.min, shape)}
+      max={bound(p.props.max, shape) ?? (type === 'date' ? LATEST_DATE : LATEST_DATETIME)}
+      value={typeof p.value === 'string' ? p.value : ''}
+      onValueChange={(value) => p.onChange(value === '' ? null : value)}
+      onBlur={p.onBlur}
+    />
+  );
+}
+
+const DateEdit = (p: FieldEditProps<string | null>) => <DateInput {...p} type="date" />;
+const DatetimeEdit = (p: FieldEditProps<string | null>) => <DateInput {...p} type="datetime-local" />;
+
+/**
+ * Two plain inputs in a group. Base UI's Field binds one control, so these are
+ * not bound to it: each carries the description and error ids from the wrapper
+ * itself, and the field counts as left when focus leaves the group.
+ */
+function DateRangeEdit(p: FieldEditProps<DateRangeValue>) {
+  const messages = useFormMessages();
+  const stored = typeof p.value === 'object' && p.value !== null ? p.value : undefined;
+  const text = (end: unknown) => (typeof end === 'string' ? end : '');
+  const start = text(stored?.start);
+  const end = text(stored?.end);
+  const min = bound(p.props.min, DATE_SHAPE);
+  const max = bound(p.props.max, DATE_SHAPE) ?? LATEST_DATE;
+  const set = (part: 'start' | 'end', value: string) => p.onChange({ start: start || null, end: end || null, [part]: value === '' ? null : value });
+  const part = (which: 'start' | 'end', label: string, value: string, lowest: string | undefined) => {
+    const labelId = `${p.id}-${which}-label`;
+    return (
+      <label className="bui-date-range-part">
+        <span id={labelId} className="bui-date-range-label">
+          {label}
+        </span>
+        <input
+          id={which === 'start' ? p.id : `${p.id}-end`}
+          name={`${p.name}.${which}`}
+          type="date"
+          className="bui-input"
+          aria-labelledby={labelId}
+          aria-required={p.required || undefined}
+          aria-invalid={p.invalid || undefined}
+          aria-describedby={p.describedBy}
+          disabled={p.disabled}
+          min={lowest}
+          max={max}
+          value={value}
+          onChange={(event) => set(which, event.target.value)}
+        />
+      </label>
+    );
+  };
+  return (
+    <div
+      className="bui-date-range"
+      role="group"
+      aria-label={p.field.label ?? p.field.id}
+      onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && p.onBlur()}
+    >
+      {part('start', messages.rangeStart, start, min)}
+      {part('end', messages.rangeEnd, end, [start, min].filter((date) => date !== undefined && DATE_SHAPE.test(date)).sort().at(-1))}
+    </div>
   );
 }
 
@@ -245,6 +338,9 @@ export const baseUiFieldTypes = [
   defineFieldType({ ...numberField, Edit: NumberEdit }),
   defineFieldType({ ...checkboxField, Edit: CheckboxEdit }),
   defineFieldType({ ...selectField, Edit: SelectEdit }),
+  defineFieldType({ ...dateField, Edit: DateEdit }),
+  defineFieldType({ ...datetimeField, Edit: DatetimeEdit }),
+  defineFieldType({ ...dateRangeField, Edit: DateRangeEdit }),
 ];
 
 export const baseUiRegistry = defaultRegistry.with(...baseUiFieldTypes);

@@ -49,7 +49,7 @@ Each stage is independently useful and ends with something runnable.
 ### Stage 1: Definition schema + registry (no UI)
 - Define TypeScript types and a JSON Schema / Zod schema for `FormDef`, `FieldDef`.
 - Implement the `FieldType` registry (register, lookup, list).
-- Built-in types: text, textarea, number, checkbox, select.
+- Built-in types: text, textarea, number, checkbox, select. (`date`, `datetime` and `date-range` were added afterwards; see the README.)
 - Unit tests: definition round-trips through JSON; unknown type handled gracefully.
 - Done when: a hand-written JSON definition validates.
 

@@ -75,8 +75,8 @@ A definition:
 ```
 
 - Field `id`s are the value keys; dots nest (`contact.email` → `values.contact.email`).
-- Built-in types: `text`, `textarea`, `number`, `checkbox`, `select`.
-- Rules: `required`, plus `validation: { min, max, minLength, maxLength, pattern, patternMessage }`.
+- Built-in types: `text`, `textarea`, `number`, `checkbox`, `select`, `date`, `datetime` and `date-range` (see [Dates and date ranges](#dates-and-date-ranges)).
+- Rules: `required`, plus `validation: { min, max, minLength, maxLength, pattern, patternMessage }`. (`min` and `max` compare numbers; dates take `props.min` and `props.max` instead.)
 - Value precedence: `initialValues` > field `defaultValue` > the type's empty value.
 - Unknown types render a placeholder; `checkDefinition(def, registry)` reports them, and invalid `props`, ahead of time.
 
@@ -133,6 +133,31 @@ A `"kind": "repeat"` entry collects a list of answers with the same fields, such
 - Indexed paths are strict: `getPath`, `setPath` and `deletePath` accept `a[0].b`, but refuse leading zeros (`a[01]`) and `__proto__`-style segments, and `setPath` writes at most one past the end of an array. `deletePath` on an index removes that item.
 - `<FormBuilder>` builds repeating groups like sections: see [Building forms visually](#building-forms-visually).
 
+## Dates and date ranges
+
+Three built-in types hold calendar dates as plain strings, with no timezone and no `Date` objects:
+
+| Type | Stored value | Control |
+| --- | --- | --- |
+| `date` | `"2026-12-03"` (`YYYY-MM-DD`: years 0001–9999, real calendar days, leap years included), or `null` | `<input type="date">` |
+| `datetime` | `"2026-12-03T14:30"` (`YYYY-MM-DDTHH:mm`: local time, no seconds, no zone), or `null` | `<input type="datetime-local">` |
+| `date-range` | `{ "start": "2026-12-03", "end": "2026-12-10" }`, or `{ "start": null, "end": null }` | two date inputs in a group ("Start date", "End date") |
+
+```json
+{ "id": "hotelNights", "type": "date-range", "label": "Hotel nights", "required": true,
+  "props": { "min": "2026-12-09", "max": "2026-12-15" } }
+```
+
+- **Bounds:** `props.min` and `props.max`, inclusive, each a valid value in the type's own format, with `min` not after `max`. For a range, `min` bounds the start and `max` the end. `validation.min` and `max` only compare numbers and never apply to these types; `checkDefinition` warns and points to `props`. A malformed bound is an error there, and is ignored when validating.
+- **A range is both ends or neither.** One end alone is an error whether or not the field is required, the end may be the start day but not before it, and an empty range fails `required`. The value must have exactly the keys `start` and `end`; anything else (an array, an extra key) is reported as an invalid range, never stored as empty. One message is shown for the field, from either control.
+- **No timezone, no locale.** Checks are plain string and number logic, never `Date`, so a server and a browser in any timezone agree. The formats are fixed-width and zero-padded, so strings compare in time order.
+- **Text output** is the stored string (`2026-12-03T14:30` keeps its `T`) and a complete range prints as an ISO interval, `2026-12-03/2026-12-10`. Anything malformed prints as it is stored, so no answer is dropped. To format for a locale, replace the type's `toText` (`Intl.DateTimeFormat`).
+- **Conditions:** `equals`, `in` and `isEmpty` work on all three, and `gt` / `gte` / `lt` / `lte` take a date string for `date` and `datetime` fields (see the table below).
+- **Messages** (`invalidDate`, `invalidDateTime`, `dateMin`, `dateMax`, `invalidRange`, `incompleteRange`, `endBeforeStart`, and the range's labels `rangeStart` and `rangeEnd`) are in the message catalogs, so they translate like the rest.
+- **The controls** are the browser's. A date's year is capped at 9999 unless `props.max` says otherwise, because without a `max` a browser lets people type a five- or six-digit year that the four-digit format refuses.
+- **Upgrading and rolling back:** a definition that uses these types, or a string operand of `gt` / `gte` / `lt` / `lte`, is not understood by a reader without them. A string operand makes the whole definition fail to parse, and the date types show as unknown-type placeholders (a server such as the support desk then refuses answers to them). Update every backend that mirrors the condition table before publishing such definitions, and remove them before reverting.
+- **Not included:** time-only fields, timezone-aware instants, seconds, relative dates ("today"), open-ended ranges, and a datetime range.
+
 ## Conditional fields
 
 A field with `showIf` is shown only while its condition holds. Conditions are JSON data, never code:
@@ -155,7 +180,8 @@ A field with `showIf` is shown only while its condition holds. Conditions are JS
 | `{ field, notEquals: v }` | does not equal `v` |
 | `{ field, in: [v…] }` | equals one of the listed values |
 | `{ field, notIn: [v…] }` | equals none of them |
-| `{ field, gt / gte / lt / lte: n }` | is a finite number and compares as `>` / `>=` / `<` / `<=` to `n` (never true for strings, `null` or `NaN`) |
+| `{ field, gt / gte / lt / lte: n }` with a number `n` | is a finite number and compares as `>` / `>=` / `<` / `<=` to `n` (never true for strings, `null` or `NaN`) |
+| `{ field, gt / gte / lt / lte: "text" }` with a string | is a string and compares as `>` / `>=` / `<` / `<=` to it in code-unit order, as JavaScript's `<` does for strings (never true for numbers, `null` or anything that is not a string). The values of `date` (`"2026-12-03"`) and `datetime` (`"2026-12-03T14:30"`) fields are fixed-width and zero-padded, so for them that is time order |
 | `{ field, isEmpty: true }` | is empty by the field type's `isEmpty`, the same rule as `required` (an unchecked checkbox is empty) |
 | `{ field, isNotEmpty: true }` | is not empty |
 | `{ all: [c…] }` / `{ any: [c…] }` / `{ not: c }` | all / any of the conditions hold / the condition does not hold |
@@ -164,7 +190,7 @@ A field with `showIf` is shown only while its condition holds. Conditions are JS
 - **A condition that reads a hidden field sees it as missing**, so in a chain A → B → C, hiding B also hides C, even if B still holds a value. A field that references an unknown field reads it as missing too.
 - **Hidden fields keep their value** in form state, so showing them again restores it. They are **not validated** (a hidden `required` field never blocks submit) and are **left out** of `onSubmit`, the display view, `renderText` and `renderMarkdown`.
 - `onChange` reports the full live values, including hidden ones. `onSubmit` receives `getSubmittedValues(def, values, registry)`: the same values without hidden fields. Parent objects are kept even if that empties them.
-- `checkDefinition` reports references to unknown fields, a field depending on itself and reference cycles as errors (fields in a cycle are always hidden), and `gt` / `gte` / `lt` / `lte` on built-in text, checkbox or select fields as warnings.
+- `checkDefinition` reports references to unknown fields, a field depending on itself and reference cycles as errors (fields in a cycle are always hidden), and a number operand of `gt` / `gte` / `lt` / `lte` on a built-in text, paragraph, checkbox, select, date, datetime or date range field, or a string operand on a text, paragraph, checkbox, select, number or date range field, as warnings. A string operand that is not a valid value of the `date` or `datetime` field it is compared with (`"soon"`, `"2023-02-29"`, a date for a datetime field) is an error. Other custom types are not checked; a type named `date`, `datetime` or `date-range` is checked by its name, even if it replaces the built-in.
 - **Inside a repeating group, conditions are scoped to the item.** A field that references another field of the same group reads that field *in the same item*, so ticking "Has allergies" in one child shows the details for that child only. A field outside the group cannot reference the group's fields (`checkDefinition` reports it as an error), but it can reference the group itself, which reads its array (`isEmpty` / `isNotEmpty` work; `gt` and the like on a group are a warning). A hidden group hides all its items, and `getSubmittedValues` leaves it out entirely.
 - `evaluateCondition` and `getVisibleFieldIds` are exported for server-side checks. A backend that validates submissions (for example in .NET) must implement the table above exactly.
 

@@ -8,6 +8,9 @@ export { defaultComponents } from './components';
 export { createFieldRegistry } from './registry';
 export {
   checkboxField,
+  dateField,
+  datetimeField,
+  dateRangeField,
   defaultFieldTypes,
   defaultRegistry,
   numberField,

@@ -16,6 +16,10 @@ export interface FormMessages extends CoreMessages {
   emptyValue: string;
   /** The empty first option of a dropdown without its own `placeholder`. */
   selectPlaceholder: string;
+  /** The label of a date range's first control. */
+  rangeStart: string;
+  /** The label of a date range's second control. */
+  rangeEnd: string;
   /** The placeholder for a field whose type isn't registered. */
   unknownField(type: string, id: string): string;
   /** The button that adds an item to a repeating group. */
@@ -41,6 +45,8 @@ export const defaultFormMessages: FormMessages = {
   submitting: 'Submitting…',
   emptyValue: '—',
   selectPlaceholder: 'Select…',
+  rangeStart: 'Start date',
+  rangeEnd: 'End date',
   unknownField: (type, id) => `Unknown field type “${type}” for field “${id}”`,
   addItem: (repeat) => `Add ${repeat.itemLabel ?? 'item'}`,
   removeItem: (item) => `Remove ${item}`,

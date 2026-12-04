@@ -14,9 +14,9 @@ Components you supply (field `Edit` and `Display` components, layout components,
 
 | Package | States checked |
 | --- | --- |
-| react | Edit form pristine; with every error showing after a failed submit; with a field shown by a condition; disabled; with an unregistered type. Read-only view with answers, empty fields and sections. Every built-in type and sections with columns are included. Repeating groups pristine, with errors inside items and with the group's own error, and read-only. |
+| react | Edit form pristine; with every error showing after a failed submit; with a field shown by a condition; disabled; with an unregistered type. Read-only view with answers, empty fields and sections. Every built-in type and sections with columns are included. The date, datetime and date range fields: pristine, with errors (a missing range, one end, an end before the start), disabled, and read-only. Repeating groups pristine, with errors inside items and with the group's own error, and read-only. |
 | builder | Form selected (with reported problems); empty form; a field, a section, an empty section, a dropdown with its options editor, a custom type with generated settings, an unknown type, a field with problems, a repeating group, a field inside one and an empty one each selected; the note after moving a field into a group, and a refused group inside a group; a refused rename; the JSON tab and a failed import; invalid JSON in a JSON box; mid keyboard drag, with the status line and drop areas showing. |
-| playground | The sample form, including the custom address and rating types and its repeating group, with the unstyled defaults and with the Base UI adapter: pristine, with errors, and read-only; the repeating group again after adding, moving and removing items. |
+| playground | The sample form, including the custom address and rating types, its date fields and date range, and its repeating group, with the unstyled defaults and with the Base UI adapter: pristine, with errors, and read-only; the repeating group again after adding, moving and removing items. |
 
 **Rules switched off in jsdom,** because a single component can't satisfy them or jsdom can't evaluate them:
 
@@ -120,6 +120,7 @@ Replacing a component means taking on what it did for accessibility.
 ## Known limitations
 
 - **Screen readers:** checked with VoiceOver only (see the checklist below). NVDA and JAWS are untested.
+- **Date fields:** covered by axe and by keyboard tests (focus on a failed submit, an error shown only once focus leaves the date range, not while it moves between its two controls), but **not yet by the VoiceOver checklist**: step 27 is to be run. The native date and datetime-local controls look and are read differently between browsers and operating systems. In the Base UI adapter the range's two inputs are not bound to Base UI's `Field`, so they point at its description and error by id (tested).
 - **Tab stops in the outline:** each row is two (its handle and its name), so long forms take many Tab presses. A tree with arrow-key navigation would shorten this.
 - **The status line while dragging** is sticky at the bottom of the viewport. Near the bottom edge, it can cover the row being dragged (WCAG 2.4.11). Scrolling a little shows it.
 - **Forced colors:** the CSS is in place, but the axe and keyboard runs were done without forced-colors emulation. Check with Chrome DevTools: Rendering → Emulate CSS media feature `forced-colors: active`.
@@ -187,5 +188,9 @@ Run with VoiceOver (⌘F5) in Safari and in Chrome on macOS, using `pnpm dev`, w
 24. Select the form row, Tab back to the palette's "Repeating group" and press Enter, then press Enter on "Text". *Expected:* "Added Repeating group to the form.", then "Added Text to repeating group Repeating group."; the outline reads the group's row as "Repeating group · repeat1".
 25. Drag "Full name" into the group with the keyboard. *Expected:* a step reads "Full name: position … in repeating group …", the drop reads "Moved Full name to position … in repeating group …", and VO+→ from the panel's heading reaches the note naming `name → repeat1[].name`.
 26. With the group selected, press Enter on the palette's "Repeating group". *Expected:* "Not done: A repeating group cannot go inside another repeating group" is announced.
+
+**Dates** (edit form, sample form's Travel section, both renderers):
+
+27. Tab to "Hotel nights". *Expected:* the group is read as "Hotel nights", then "Start date" with the field's description ("First and last night, if we are booking your room."). Pick a start date only, Tab to "End date", and Tab on past it. *Expected:* no error is shown while focus is between the two controls, and "Enter both a start date and an end date" is shown once it has left the group. Press Submit. *Expected:* focus moves to "Start date", read as "invalid data" with that message; Tab to "End date": read as "invalid data" with the same message. Then pick an end date before the start. *Expected:* "The end date must not be before the start date" is read with either control.
 
 Record any finding with its step number. Fix it, or add it to the known limitations with the reason.

@@ -35,6 +35,16 @@ const definition: FormDef = {
       ],
     },
     { id: 'notes', type: 'textarea', label: 'Notes', placeholder: 'Anything else?' },
+    {
+      kind: 'section',
+      id: 'when',
+      columns: 2,
+      fields: [
+        { id: 'arrival', type: 'date', label: 'Arrival date', description: 'The day you get here.', props: { min: '2026-12-01' } },
+        { id: 'slot', type: 'datetime', label: 'Arrival time' },
+        { id: 'stay', type: 'date-range', label: 'Stay', description: 'First and last night.', span: 2 },
+      ],
+    },
     { id: 'terms', type: 'checkbox', label: 'I agree to the terms', required: true },
   ],
 };
@@ -73,7 +83,14 @@ describe('accessibility of the edit form (axe)', () => {
 
 describe('accessibility of the read-only view (axe)', () => {
   it('has no violations with answers, empty fields and sections', async () => {
-    const values = { name: 'Ada', contact: { email: 'ada@example.com', byPhone: false }, notes: 'Line one\nLine two', terms: true };
+    const values = {
+      name: 'Ada',
+      contact: { email: 'ada@example.com', byPhone: false },
+      notes: 'Line one\nLine two',
+      arrival: '2026-12-03',
+      stay: { start: '2026-12-03', end: '2026-12-10' },
+      terms: true,
+    };
     const { container } = render(<Form mode="display" definition={definition} values={values} />);
     expect(await axeViolations(container)).toEqual([]);
   });

@@ -1,10 +1,14 @@
 import {
   checkboxFieldType,
+  dateFieldType,
+  datetimeFieldType,
+  dateRangeFieldType,
   getSelectOptions,
   numberFieldType,
   selectFieldType,
   textareaFieldType,
   textFieldType,
+  type DateRangeValue,
 } from '@loom-forms/core';
 import { useState } from 'react';
 import { useFormMessages } from '../messages';
@@ -123,14 +127,142 @@ function SelectEdit(p: FieldEditProps<string | null>) {
   );
 }
 
+const DATE_SHAPE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const DATETIME_SHAPE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$/;
+
+/**
+ * The latest value a date can have. Without a `max`, a browser's date control
+ * takes years of up to six digits and reports values (`20261-12-03`) that the
+ * four-digit format refuses, with only "Enter a valid date" to say so. With a
+ * `max` it stops at four.
+ */
+const LATEST_DATE = '9999-12-31';
+const LATEST_DATETIME = '9999-12-31T23:59';
+
+/**
+ * `props.min` / `props.max` as an attribute value: the string the author wrote
+ * when it has the type's format, otherwise none. (A bound that is not a date is
+ * reported by `checkDefinition`; a browser would ignore it anyway, and it must not
+ * be mistaken for a date when the end of a range takes its lower limit from it.)
+ */
+const bound = (value: unknown, shape: RegExp): string | undefined => (typeof value === 'string' && shape.test(value) ? value : undefined);
+
+/** A date or datetime value for a native control; anything else (a stored `null`, say) shows as empty. */
+const controlValue = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/**
+ * The native date and datetime-local controls read and write exactly the
+ * strings the types store (`YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`), and report `''`
+ * while a date is incomplete or cleared. `''` becomes `null`, the types' empty value.
+ */
+function DateEdit(p: FieldEditProps<string | null>) {
+  return (
+    <input
+      {...controlAttributes(p)}
+      className="lf-input"
+      type="date"
+      min={bound(p.props.min, DATE_SHAPE)}
+      max={bound(p.props.max, DATE_SHAPE) ?? LATEST_DATE}
+      value={controlValue(p.value)}
+      onChange={(event) => p.onChange(event.target.value === '' ? null : event.target.value)}
+    />
+  );
+}
+
+function DatetimeEdit(p: FieldEditProps<string | null>) {
+  return (
+    <input
+      {...controlAttributes(p)}
+      className="lf-input"
+      type="datetime-local"
+      min={bound(p.props.min, DATETIME_SHAPE)}
+      max={bound(p.props.max, DATETIME_SHAPE) ?? LATEST_DATETIME}
+      value={controlValue(p.value)}
+      onChange={(event) => p.onChange(event.target.value === '' ? null : event.target.value)}
+    />
+  );
+}
+
+/** The later of the dates given: for a start and `props.min`, the earliest the end may be. */
+const latest = (...dates: Array<string | undefined>): string | undefined =>
+  dates.filter((date): date is string => date !== undefined && DATE_SHAPE.test(date)).sort().at(-1);
+
+/**
+ * Two date controls in a group named by the field's label, each named by its own
+ * label ("Start date", "End date"). The wrapper's label points at the first one,
+ * where a failed submit puts focus. The description and error go on both
+ * controls, because a group's own description isn't read when focus is inside
+ * it, and either control may be the one that is wrong. The field counts as left
+ * only when focus leaves the group: tabbing from start to end must not report a
+ * missing end date before anyone has reached it. The end cannot be picked
+ * before the start (or `props.min`).
+ */
+function DateRangeEdit(p: FieldEditProps<DateRangeValue>) {
+  const messages = useFormMessages();
+  const stored = typeof p.value === 'object' && p.value !== null ? p.value : undefined;
+  const start = controlValue(stored?.start);
+  const end = controlValue(stored?.end);
+  const min = bound(p.props.min, DATE_SHAPE);
+  const max = bound(p.props.max, DATE_SHAPE) ?? LATEST_DATE;
+  // A new object every time, with `null` for a cleared end, as the type's empty value has.
+  const set = (part: 'start' | 'end', text: string) =>
+    p.onChange({ start: start || null, end: end || null, [part]: text === '' ? null : text });
+  const part = (which: 'start' | 'end', label: string, value: string, limits: { min?: string; max?: string }) => {
+    const labelId = `${p.id}-${which}-label`;
+    return (
+      <label className="lf-date-range-part" data-part={which}>
+        <span id={labelId} className="lf-date-range-label">
+          {label}
+        </span>
+        <input
+          {...controlAttributes(p)}
+          id={which === 'start' ? p.id : `${p.id}-end`}
+          name={`${p.name}.${which}`}
+          onBlur={undefined}
+          aria-labelledby={labelId}
+          className="lf-input"
+          type="date"
+          min={limits.min}
+          max={limits.max}
+          value={value}
+          onChange={(event) => set(which, event.target.value)}
+        />
+      </label>
+    );
+  };
+  return (
+    <div
+      className="lf-date-range"
+      role="group"
+      aria-label={p.field.label ?? p.field.id}
+      onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && p.onBlur()}
+    >
+      {part('start', messages.rangeStart, start, { min, max })}
+      {part('end', messages.rangeEnd, end, { min: latest(start, min), max })}
+    </div>
+  );
+}
+
 export const textField = defineFieldType({ ...textFieldType, Edit: TextEdit });
 export const textareaField = defineFieldType({ ...textareaFieldType, Edit: TextareaEdit });
 export const numberField = defineFieldType({ ...numberFieldType, Edit: NumberEdit });
 export const checkboxField = defineFieldType({ ...checkboxFieldType, Edit: CheckboxEdit, labelPlacement: 'after' });
 export const selectField = defineFieldType({ ...selectFieldType, Edit: SelectEdit });
+export const dateField = defineFieldType({ ...dateFieldType, Edit: DateEdit });
+export const datetimeField = defineFieldType({ ...datetimeFieldType, Edit: DatetimeEdit });
+export const dateRangeField = defineFieldType({ ...dateRangeFieldType, Edit: DateRangeEdit });
 
 /** The built-in field types with unstyled native controls. */
-export const defaultFieldTypes: readonly AnyFieldType[] = [textField, textareaField, numberField, checkboxField, selectField];
+export const defaultFieldTypes: readonly AnyFieldType[] = [
+  textField,
+  textareaField,
+  numberField,
+  checkboxField,
+  selectField,
+  dateField,
+  datetimeField,
+  dateRangeField,
+];
 
 /** Registry used by `<Form>` when neither a prop nor a provider supplies one. */
 export const defaultRegistry = createFieldRegistry(defaultFieldTypes);

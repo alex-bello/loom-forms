@@ -34,7 +34,16 @@ const broken = (patch: Record<string, unknown>) => ({ ...stars, ...patch }) as u
 
 describe('createFieldRegistry', () => {
   it('registers the built-ins and React field types', () => {
-    expect(createFieldRegistry(defaultFieldTypes).list()).toHaveLength(5);
+    expect(createFieldRegistry(defaultFieldTypes).list().map((type) => type.type)).toEqual([
+      'text',
+      'textarea',
+      'number',
+      'checkbox',
+      'select',
+      'date',
+      'datetime',
+      'date-range',
+    ]);
     expect(defaultRegistry.with(stars).get('stars')).toBe(stars);
   });
 

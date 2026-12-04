@@ -23,6 +23,20 @@ export interface CoreMessages extends ValidationMessages {
   notANumber(field: FieldDef): string;
   /** A select holding a value that isn't one of its options. */
   invalidOption(field: FieldDef): string;
+  /** A date field holding something that isn't a valid `YYYY-MM-DD` date. */
+  invalidDate(field: FieldDef): string;
+  /** A datetime field holding something that isn't a valid `YYYY-MM-DDTHH:mm` value. */
+  invalidDateTime(field: FieldDef): string;
+  /** A date or datetime before its `props.min`; `min` is written in the stored format. */
+  dateMin(min: string, field: FieldDef): string;
+  /** A date or datetime after its `props.max`; `max` is written in the stored format. */
+  dateMax(max: string, field: FieldDef): string;
+  /** A date range that isn't an object with exactly a `start` and an `end`, each a string or `null`. */
+  invalidRange(field: FieldDef): string;
+  /** A date range with one end filled in and the other left empty. */
+  incompleteRange(field: FieldDef): string;
+  /** A date range whose end is before its start. */
+  endBeforeStart(field: FieldDef): string;
   /** How a checked checkbox reads in text output. */
   yes: string;
   /** How an unchecked checkbox reads in text output. */
@@ -51,6 +65,13 @@ export const defaultCoreMessages: CoreMessages = {
   ...defaultValidationMessages,
   notANumber: () => 'Must be a number',
   invalidOption: () => 'Choose one of the listed options',
+  invalidDate: () => 'Enter a valid date',
+  invalidDateTime: () => 'Enter a valid date and time',
+  dateMin: (min) => `Must be on or after ${min}`,
+  dateMax: (max) => `Must be on or before ${max}`,
+  invalidRange: () => 'Enter a valid date range',
+  incompleteRange: () => 'Enter both a start date and an end date',
+  endBeforeStart: () => 'The end date must not be before the start date',
   yes: 'Yes',
   no: 'No',
   minItems: (n) => `Add at least ${n} item${n === 1 ? '' : 's'}`,

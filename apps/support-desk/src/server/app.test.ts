@@ -184,6 +184,83 @@ describe('POST /api/tickets', () => {
   });
 });
 
+describe('date answers', () => {
+  const trip = {
+    id: 'trip',
+    version: 1,
+    title: 'Trip request',
+    fields: [
+      { id: 'arrival', type: 'date', label: 'Arrival', props: { min: '2026-12-01', max: '2026-12-31' } },
+      { id: 'slot', type: 'datetime', label: 'Slot' },
+      { id: 'stay', type: 'date-range', label: 'Stay', required: true, props: { min: '2026-12-01', max: '2026-12-31' } },
+      { kind: 'repeat', id: 'legs', itemLabel: 'Leg', fields: [{ id: 'dates', type: 'date-range', label: 'Dates' }] },
+    ],
+  };
+  const answers = { arrival: '2026-12-03', slot: '2026-12-03T14:30', stay: { start: '2026-12-03', end: '2026-12-10' }, legs: [] };
+  const file = (values: unknown) => send(desk, 'POST', '/api/tickets', { formId: 'trip', definitionVersion: 1, values });
+
+  // An admin builds the form in the editor; the new types are in its palette because the browser registry has them.
+  beforeEach(async () => {
+    const saved = await send(desk, 'POST', '/api/forms/trip/versions', { expectedVersion: null, definition: trip }, 'admin');
+    expect(saved.status).toBe(201);
+  });
+
+  it('stores a ticket with valid dates, a datetime and a range, as they were sent, and shows it to staff', async () => {
+    const values = { ...answers, legs: [{ dates: { start: '2026-01-01', end: '2026-01-05' } }, { dates: { start: null, end: null } }] };
+    const response = await file(values);
+    expect(response.status).toBe(201);
+    const { id } = await response.json();
+    expect(storedAnswers(desk, id)).toEqual(values);
+    const shown = await send(desk, 'GET', `/api/tickets/${id}`, undefined, 'staff');
+    expect(shown.status).toBe(200);
+    expect((await shown.json()).values).toEqual(values);
+  });
+
+  it('stores empty optional dates as null, and an empty range inside an item', async () => {
+    const values = { arrival: null, slot: null, stay: { start: '2026-12-03', end: '2026-12-03' }, legs: [{ dates: { start: null, end: null } }] };
+    const response = await file(values);
+    expect(response.status).toBe(201);
+    expect(storedAnswers(desk, (await response.json()).id)).toEqual(values);
+  });
+
+  it.each([
+    ['a date that does not exist', { arrival: '2023-02-29' }, { arrival: 'Enter a valid date' }],
+    ['a date before its bound', { arrival: '2026-11-30' }, { arrival: 'Must be on or after 2026-12-01' }],
+    ['a datetime with seconds', { slot: '2026-12-03T14:30:00' }, { slot: 'Enter a valid date and time' }],
+    ['a range with one end', { stay: { start: '2026-12-03', end: null } }, { stay: 'Enter both a start date and an end date' }],
+    ['a range ending before it starts', { stay: { start: '2026-12-10', end: '2026-12-03' } }, { stay: 'The end date must not be before the start date' }],
+    ['a range past its bound', { stay: { start: '2026-12-30', end: '2027-01-02' } }, { stay: 'Must be on or before 2026-12-31' }],
+    ['a missing required range', { stay: { start: null, end: null } }, { stay: 'This field is required' }],
+    ['a bad range inside an item', { legs: [{ dates: { start: '2026-02-02', end: '2026-02-01' } }] }, { 'legs[0].dates': 'The end date must not be before the start date' }],
+  ])('refuses %s with the library’s message at its path, and stores nothing', async (_name, patch, fieldErrors) => {
+    const before = ticketCount();
+    const response = await file({ ...answers, ...patch });
+    expect(response.status).toBe(422);
+    const body = await response.json();
+    expect(body.error).toBe('invalid');
+    expect(body.fieldErrors).toEqual(fieldErrors);
+    expect(ticketCount()).toBe(before);
+  });
+
+  it.each([
+    ['a number for a date', { arrival: 20261203 }, 'arrival'],
+    ['an object for a datetime', { slot: { at: '2026-12-03T14:30' } }, 'slot'],
+    ['a string for a range', { stay: '2026-12-03/2026-12-10' }, 'stay'],
+    ['a range with an extra key', { stay: { start: '2026-12-03', end: '2026-12-10', note: 'x' } }, 'stay'],
+    ['a range with a __proto__ key', { stay: JSON.parse('{"start":"2026-12-03","end":"2026-12-10","__proto__":{"polluted":true}}') }, 'stay'],
+    ['a range with a numeric end inside an item', { legs: [{ dates: { start: '2026-01-01', end: 5 } }] }, 'legs[0].dates'],
+  ])('refuses %s as the wrong type of value, before any rule runs', async (_name, patch, path) => {
+    const before = ticketCount();
+    const response = await file({ ...answers, ...patch });
+    expect(response.status).toBe(422);
+    const body = await response.json();
+    expect(body.error).toBe('invalid');
+    expect(body.fieldErrors).toEqual({ [path]: 'This answer has the wrong type of value' });
+    expect(ticketCount()).toBe(before);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
+
 describe('severity, the app’s own field type', () => {
   it('is required on the bug report, and must be one of the four levels', async () => {
     const missing = await send(desk, 'POST', '/api/tickets', bugReport({ severity: null }));
