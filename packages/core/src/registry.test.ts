@@ -177,4 +177,143 @@ describe('checkDefinition', () => {
       { path: 'fields[1].props.options', message: 'A select needs at least one option', severity: 'error' },
     ]);
   });
+
+  describe('a "" default', () => {
+    const options = { options: [{ value: 'a', label: 'A' }] };
+    const warning = (path: string, type: string) => ({
+      path,
+      message: `"" is not a ${type} value, so the field starts empty instead; remove the default`,
+      severity: 'warning',
+    });
+
+    it('warns when a select, date, datetime, number or checkbox field starts empty instead', () => {
+      const def: FormDef = {
+        id: 'f',
+        version: 1,
+        fields: [
+          { id: 'plan', type: 'select', props: options, defaultValue: '' },
+          { id: 'day', type: 'date', defaultValue: '' },
+          { id: 'at', type: 'datetime', defaultValue: '' },
+          { id: 'count', type: 'number', defaultValue: '' },
+          { id: 'agree', type: 'checkbox', defaultValue: '' },
+        ],
+      };
+      expect(checkDefinition(def, coreRegistry)).toEqual([
+        warning('fields[0].defaultValue', 'select'),
+        warning('fields[1].defaultValue', 'date'),
+        warning('fields[2].defaultValue', 'datetime'),
+        warning('fields[3].defaultValue', 'number'),
+        warning('fields[4].defaultValue', 'checkbox'),
+      ]);
+    });
+
+    it('does not warn for types that keep "", a bare "" on a date range, unknown types or other defaults', () => {
+      const keepsEmpty: FieldTypeCore<string> = { type: 'code', label: 'Code', emptyValue: '', toText: (value) => value };
+      const def: FormDef = {
+        id: 'f',
+        version: 1,
+        fields: [
+          { id: 'name', type: 'text', defaultValue: '' },
+          { id: 'notes', type: 'textarea', defaultValue: '' },
+          { id: 'code', type: 'code', defaultValue: '' },
+          { id: 'span', type: 'date-range', defaultValue: '' },
+          { id: 'sig', type: 'signature', defaultValue: '' },
+          { id: 'plan', type: 'select', props: options, defaultValue: 'missing' },
+          { id: 'day', type: 'date', defaultValue: 'not a date' },
+          { id: 'count', type: 'number' },
+          { id: 'agree', type: 'checkbox', defaultValue: false },
+        ],
+      };
+      expect(checkDefinition(def, coreRegistry.with(keepsEmpty))).toEqual([
+        { path: 'fields[4].type', message: 'Unknown field type "signature"', severity: 'warning' },
+      ]);
+    });
+
+    it('warns for a custom type that counts "" as empty and has another emptyValue', () => {
+      const def: FormDef = { id: 'f', version: 1, fields: [{ id: 'stars', type: 'rating', defaultValue: '' }] };
+      expect(checkDefinition(def, coreRegistry.with(rating))).toEqual([warning('fields[0].defaultValue', 'rating')]);
+    });
+
+    it('warns alongside other issues of the same field', () => {
+      const def: FormDef = { id: 'f', version: 1, fields: [{ id: 'plan', type: 'select', props: { options: [] }, defaultValue: '' }] };
+      expect(checkDefinition(def, coreRegistry)).toEqual([
+        warning('fields[0].defaultValue', 'select'),
+        { path: 'fields[0].props.options', message: 'A select needs at least one option', severity: 'error' },
+      ]);
+    });
+
+    it('gives the path of a field inside a section or a repeating group', () => {
+      const def: FormDef = {
+        id: 'f',
+        version: 1,
+        fields: [
+          { kind: 'section', id: 'when', fields: [{ id: 'day', type: 'date', defaultValue: '' }] },
+          { kind: 'repeat', id: 'kids', fields: [{ id: 'age', type: 'number', defaultValue: '' }] },
+        ],
+      };
+      expect(checkDefinition(def, coreRegistry)).toEqual([
+        warning('fields[0].fields[0].defaultValue', 'date'),
+        warning('fields[1].fields[0].defaultValue', 'number'),
+      ]);
+    });
+
+    it('warns once per "" in a default item of a repeating group, also for a field in a section', () => {
+      const def: FormDef = {
+        id: 'f',
+        version: 1,
+        fields: [
+          { id: 'name', type: 'text' },
+          {
+            kind: 'repeat',
+            id: 'kids',
+            defaultValue: [
+              { name: '', age: 3, plan: 'a' },
+              { name: 'Ann', age: '', plan: '' },
+              { age: null },
+            ],
+            fields: [
+              { id: 'name', type: 'text' },
+              { id: 'age', type: 'number' },
+              { kind: 'section', id: 'extra', fields: [{ id: 'plan', type: 'select', props: options }] },
+            ],
+          },
+        ],
+      };
+      expect(checkDefinition(def, coreRegistry)).toEqual([
+        warning('fields[1].defaultValue[1].age', 'number'),
+        warning('fields[1].defaultValue[1].plan', 'select'),
+      ]);
+    });
+
+    it('warns once at the field for its own "" default in a repeating group, not per item', () => {
+      const def: FormDef = {
+        id: 'f',
+        version: 1,
+        fields: [{ kind: 'repeat', id: 'kids', defaultValue: [{}, {}], fields: [{ id: 'age', type: 'number', defaultValue: '' }] }],
+      };
+      expect(checkDefinition(def, coreRegistry)).toEqual([warning('fields[0].fields[0].defaultValue', 'number')]);
+    });
+
+    it('reads a default item by nested field ID and skips unknown types in it', () => {
+      const def: FormDef = {
+        id: 'f',
+        version: 1,
+        fields: [
+          {
+            kind: 'repeat',
+            id: 'kids',
+            defaultValue: [{ born: { day: '' }, sig: '' }],
+            fields: [
+              { id: 'born.day', type: 'date' },
+              { id: 'sig', type: 'signature' },
+            ],
+          },
+        ],
+      };
+      expect(checkDefinition(def, coreRegistry)).toEqual([
+        { path: 'fields[0].fields[1].type', message: 'Unknown field type "signature"', severity: 'warning' },
+        warning('fields[0].defaultValue[0].born.day', 'date'),
+      ]);
+    });
+  });
 });

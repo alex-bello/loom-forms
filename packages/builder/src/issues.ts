@@ -22,7 +22,7 @@ export const FORM_KEY = '';
 /**
  * Every problem with a definition, grouped by the item it concerns: schema
  * errors from `parseFormDef` (duplicate IDs, bad values) and registry checks
- * from `checkDefinition` (props, conditions, migrations).
+ * from `checkDefinition` (props, `''` defaults, conditions, migrations).
  */
 export function issuesByItem(def: FormDef, registry: FieldRegistry): Map<string, ItemIssue[]> {
   const parsed = parseFormDef(def);

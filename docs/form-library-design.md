@@ -36,7 +36,7 @@ Custom components implement this and register; builder palette and renderer both
 ## Value precedence
 `initialValues` prop > field `defaultValue` in definition > empty.
 
-An empty string is not kept for a type that has another empty value: a `''` from `initialValues` or `defaultValue` starts as the type's `emptyValue` (`null` for `select` and the date types, `false` for `checkbox`) when the type counts `''` as empty. `text` and `textarea` keep `''`, and so do types that don't count `''` as empty and unknown types. An initial `''` does not fall through to `defaultValue`. A `showIf` condition sees the starting value, so `equals: ''` no longer holds for such a field.
+An empty string is not kept for a type that has another empty value: a `''` from `initialValues` or `defaultValue` starts as the type's `emptyValue` (`null` for `select` and the date types, `false` for `checkbox`) when the type counts `''` as empty. `text` and `textarea` keep `''`, and so do types that don't count `''` as empty and unknown types. An initial `''` does not fall through to `defaultValue`. A `showIf` condition sees the starting value, so `equals: ''` no longer holds for such a field. `checkDefinition` warns about such a `''` in a field's `defaultValue` or in a repeating group's default item, at its path (`fields[2].defaultValue`, `fields[4].defaultValue[1].age`).
 
 ## Output modes
 - `<Form mode="edit" />`: interactive.

@@ -101,7 +101,7 @@ Delivery address:
 
 ## 3. Say when it is empty, and validate it
 
-- **`isEmpty`** decides when `required` fails. Without it, an address with every part blank would not count as empty, because it isn't `null`. It also decides what a `""` starts as: if `isEmpty("")` is true and `emptyValue` is not `""`, an initial or default `""` for the field starts as `emptyValue` (copied, as described above), so the field starts empty instead of with `""`. This calls `isEmpty("")` while the form starts, so `isEmpty` must accept a string. A `showIf` condition then sees `emptyValue`, not `""`. A type that wants to keep `""` as an answer returns `false` for it.
+- **`isEmpty`** decides when `required` fails. Without it, an address with every part blank would not count as empty, because it isn't `null`. It also decides what a `""` starts as: if `isEmpty("")` is true and `emptyValue` is not `""`, an initial or default `""` for the field starts as `emptyValue` (copied, as described above), so the field starts empty instead of with `""`. This calls `isEmpty("")` while the form starts, so `isEmpty` must accept a string. A `showIf` condition then sees `emptyValue`, not `""`. A type that wants to keep `""` as an answer returns `false` for it. `checkDefinition` uses the same rule (and so calls `isEmpty("")` too) to warn about a `""` default on such a field.
 - **`validate`** runs only after the generic rules pass, and never for a field hidden by `showIf`. Leave empty values to `required`, so an optional address can stay blank.
 
 From address.tsx:
@@ -135,7 +135,7 @@ type AddressProps = z.infer<typeof addressProps>;
 const DEFAULT_PROPS: AddressProps = { showCountry: true, postcodeLabel: 'Postcode' };
 ```
 
-**`checkDefinition(def, registry)`** checks each field's `props`, merged with the defaults, against `propsSchema`, and reports problems with paths such as `fields[3].props.postcodeLabel`.
+**`checkDefinition(def, registry)`** checks each field's `props`, merged with the defaults, against `propsSchema`, and reports problems with paths such as `fields[3].props.postcodeLabel`. It also warns, at `fields[3].defaultValue`, about a `""` default that the field would start without (see `isEmpty` above).
 
 **In the builder**, the type's settings are generated from the schema:
 

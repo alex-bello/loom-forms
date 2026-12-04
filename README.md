@@ -78,7 +78,7 @@ A definition:
 - Built-in types: `text`, `textarea`, `number`, `checkbox`, `select`, `date`, `datetime` and `date-range` (see [Dates and date ranges](#dates-and-date-ranges)).
 - Rules: `required`, plus `validation: { min, max, minLength, maxLength, pattern, patternMessage }`. (`min` and `max` compare numbers; dates take `props.min` and `props.max` instead.)
 - Value precedence: `initialValues` > field `defaultValue` > the type's empty value. An empty string (`''`) starts as the type's empty value (`null` for `select`, `date`, `datetime` and `number`, `false` for `checkbox`) when the type counts `''` as empty, so those fields don't start with `''`. `text`, `textarea`, a bare `''` on `date-range` (it is an invalid range) and custom types that keep `''` are unchanged. A `showIf` condition then sees the empty value, so `equals: ''` on such a field no longer holds.
-- Unknown types render a placeholder; `checkDefinition(def, registry)` reports them, and invalid `props`, ahead of time.
+- Unknown types render a placeholder; `checkDefinition(def, registry)` reports them, and invalid `props`, ahead of time. It also warns about a `''` default that starts as the empty value instead (a field's `defaultValue`, or a field's value in a repeating group's default item), so the author can remove it.
 
 ## Sections and columns
 

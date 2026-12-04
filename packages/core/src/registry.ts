@@ -1,12 +1,14 @@
 import type { z } from 'zod';
 import { checkConditions } from './conditions';
 import { isDateFieldType } from './dates';
+import { isEmptyStringForType } from './emptyString';
 import type { FieldTypeContext } from './messages';
 import { checkMigrations } from './migrations';
-import { isPlainRecord } from './plainObjects';
+import { getPath } from './paths';
+import { isNonArrayObject, isPlainRecord } from './plainObjects';
 import type { DefinitionIssue, FieldDef, FormDef } from './schema';
 import { formatIssuePath } from './schema';
-import { locateFields } from './tree';
+import { formRepeats, locateFields } from './tree';
 
 /**
  * The framework-agnostic half of a field type: everything needed to validate a
@@ -195,9 +197,23 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
  * and `showIf` and migration problems are reported as described in
  * `checkConditions` and `checkMigrations`. The date checks go by type name, so a
  * type that replaces `date`, `datetime` or `date-range` is checked like it.
+ *
+ * A `''` default is a warning when the field starts empty instead (see
+ * `isEmptyStringForType`: `select`, `number`, `checkbox`, `date`, `datetime`,
+ * and custom types that count `''` as empty but have another `emptyValue`):
+ * a field's `defaultValue`, and a field's value in a default item of a
+ * repeating group. This calls the type's `isEmpty` with `''`.
+ *
+ * `def` must have passed `parseFormDef`: field IDs are read as value paths here,
+ * and an ID the schema refuses can throw.
  */
 export function checkDefinition(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
+  const emptyDefault = (path: ReadonlyArray<string | number>, type: string): DefinitionIssue => ({
+    path: formatIssuePath(path),
+    message: `"" is not a ${type} value, so the field starts empty instead; remove the default`,
+    severity: 'warning',
+  });
   for (const { field, path } of locateFields(def)) {
     const fieldType = registry.get(field.type);
     if (!fieldType) {
@@ -219,6 +235,7 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
         });
       }
     }
+    if (isEmptyStringForType(fieldType, field.defaultValue)) issues.push(emptyDefault([...path, 'defaultValue'], field.type));
     if (!fieldType.propsSchema) continue;
     const result = fieldType.propsSchema.safeParse(resolveFieldProps(fieldType, field));
     if (result.success) continue;
@@ -229,6 +246,20 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
         severity: 'error',
       });
     }
+  }
+  // A default item's value is a starting value too: `createRepeatItem` replaces the same `''`.
+  for (const { repeat, path } of formRepeats(def)) {
+    if (!Array.isArray(repeat.defaultValue)) continue;
+    const fields = locateFields(repeat).map((location) => location.field);
+    repeat.defaultValue.forEach((item: unknown, index) => {
+      if (!isNonArrayObject(item)) return;
+      for (const field of fields) {
+        const fieldType = registry.get(field.type);
+        if (fieldType && isEmptyStringForType(fieldType, getPath(item, field.id))) {
+          issues.push(emptyDefault([...path, 'defaultValue', index, field.id], field.type));
+        }
+      }
+    });
   }
   issues.push(...checkConditions(def, registry), ...checkMigrations(def));
   return issues;
