@@ -57,6 +57,10 @@ describe('checkValueShapes', () => {
     expect(serverRegistry.list().map((type) => type.type).filter((type) => !Object.hasOwn(VALUE_SHAPES, type))).toEqual([]);
   });
 
+  it('refuses "" for a select, which is not its empty value (null is)', () => {
+    expect(checkValueShapes(definition, { size: '' })).toEqual({ size: 'This answer has the wrong type of value' });
+  });
+
   it('accepts each type’s own empty value, and missing values', () => {
     expect(checkValueShapes(definition, { contact: { email: '' }, count: null, agree: false, size: null, items: [{}] })).toEqual({});
   });
@@ -84,19 +88,34 @@ const dateForm: FormDef = {
 };
 
 describe('the value shapes of the date types', () => {
-  it('accept a string or null for a date and a datetime, and nothing else', () => {
+  it('accept a non-empty string or null for a date and a datetime, and nothing else', () => {
     for (const type of ['date', 'datetime']) {
       const shape = VALUE_SHAPES[type]!;
-      expect([shape('2026-12-03'), shape(''), shape(null)], type).toEqual([true, true, true]);
-      expect([shape(42), shape(true), shape({}), shape(['2026-12-03']), shape(undefined)], type).toEqual([false, false, false, false, false]);
+      expect([shape('2026-12-03'), shape(null)], type).toEqual([true, true]);
+      expect([shape(''), shape(42), shape(true), shape({}), shape(['2026-12-03']), shape(undefined)], type).toEqual([false, false, false, false, false, false]);
     }
   });
 
-  it('accept a range of exactly start and end, each a string or null', () => {
+  it('accept a select answer that is a non-empty string or null, never ""', () => {
+    const shape = VALUE_SHAPES['select']!;
+    expect([shape('s'), shape(null)]).toEqual([true, true]);
+    expect([shape(''), shape(3), shape(false), shape(undefined)]).toEqual([false, false, false, false]);
+  });
+
+  it('accept a range of exactly start and end, each a non-empty string or null', () => {
     const shape = VALUE_SHAPES['date-range']!;
     expect(shape({ start: '2026-12-03', end: '2026-12-10' })).toBe(true);
     expect(shape({ start: null, end: null })).toBe(true);
-    expect(shape({ start: '', end: null })).toBe(true);
+    expect(shape({ start: '2026-12-03', end: null })).toBe(true);
+  });
+
+  it.each([
+    ['an empty start', { start: '', end: null }],
+    ['an empty end', { start: null, end: '' }],
+    ['an empty start and end', { start: '', end: '' }],
+    ['an empty end next to a real start', { start: '2026-12-03', end: '' }],
+  ])('refuse a range with %s', (_name, value) => {
+    expect(VALUE_SHAPES['date-range']!(value)).toBe(false);
   });
 
   it.each([
@@ -126,6 +145,22 @@ describe('the value shapes of the date types', () => {
       stay: expect.any(String),
       awayDates: expect.any(String),
       'trips[0].dates': expect.any(String),
+    });
+  });
+
+  it('refuse "" for a date, a datetime and either end of a range, by path, as the wrong type of value', () => {
+    expect(
+      checkValueShapes(dateForm, {
+        arrival: '',
+        slot: '',
+        stay: { start: '', end: '' },
+        trips: [{ dates: { start: null, end: null } }, { dates: { start: '2026-01-01', end: '' } }],
+      }),
+    ).toEqual({
+      arrival: 'This answer has the wrong type of value',
+      slot: 'This answer has the wrong type of value',
+      stay: 'This answer has the wrong type of value',
+      'trips[1].dates': 'This answer has the wrong type of value',
     });
   });
 });

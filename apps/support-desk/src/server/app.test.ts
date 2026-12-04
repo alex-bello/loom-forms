@@ -259,6 +259,46 @@ describe('date answers', () => {
     expect(ticketCount()).toBe(before);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
+
+  // "" counts as empty to the library, so its own checks never see it: only the shape step can refuse it. null is the empty answer.
+  it.each([
+    ['an empty date', { arrival: '' }, 'arrival'],
+    ['an empty datetime', { slot: '' }, 'slot'],
+    ['an empty range start', { stay: { start: '', end: null } }, 'stay'],
+    ['an empty range end', { stay: { start: null, end: '' } }, 'stay'],
+    ['an empty range start and end', { stay: { start: '', end: '' } }, 'stay'],
+    ['an empty end next to a real start', { stay: { start: '2026-12-03', end: '' } }, 'stay'],
+    ['an empty range end inside an item', { legs: [{ dates: { start: '2026-01-01', end: '' } }] }, 'legs[0].dates'],
+  ])('refuses %s instead of storing it, and stores nothing', async (_name, patch, path) => {
+    const before = ticketCount();
+    const response = await file({ ...answers, ...patch });
+    expect(response.status).toBe(422);
+    const body = await response.json();
+    expect(body.error).toBe('invalid');
+    expect(body.fieldErrors).toEqual({ [path]: 'This answer has the wrong type of value' });
+    expect(ticketCount()).toBe(before);
+  });
+
+  it('refuses "" for a required date with the wrong-type message, not "This field is required"', async () => {
+    const response = await file({ ...answers, stay: { start: '', end: '' } });
+    expect(response.status).toBe(422);
+    expect((await response.json()).fieldErrors).toEqual({ stay: 'This answer has the wrong type of value' });
+  });
+});
+
+describe('select answers', () => {
+  it('refuses "" with the wrong-type message and stores nothing, while null stays "required"', async () => {
+    const before = ticketCount();
+    const blank = await send(desk, 'POST', '/api/tickets', bugReport({ product: '' }));
+    expect(blank.status).toBe(422);
+    expect((await blank.json()).fieldErrors).toEqual({ product: 'This answer has the wrong type of value' });
+
+    // The empty answer is null; for this required select the library then says so.
+    const unset = await send(desk, 'POST', '/api/tickets', bugReport({ product: null }));
+    expect(unset.status).toBe(422);
+    expect((await unset.json()).fieldErrors).toEqual({ product: 'This field is required' });
+    expect(ticketCount()).toBe(before);
+  });
 });
 
 describe('severity, the app’s own field type', () => {
@@ -359,6 +399,13 @@ describe('staff ticket API', () => {
     expect(blank.status).toBe(422);
     expect((await blank.json()).fieldErrors).toEqual({ confirmedSeverity: 'This answer has the wrong type of value' });
     expect((await (await triage(3, { status: 'open', confirmedSeverity: null })).json()).triage).toMatchObject({ confirmedSeverity: null });
+  });
+
+  it('refuses "" for the triage status, a select, and stores nothing', async () => {
+    const blank = await triage(3, { status: '' });
+    expect(blank.status).toBe(422);
+    expect((await blank.json()).fieldErrors).toEqual({ status: 'This answer has the wrong type of value' });
+    expect((await (await send(desk, 'GET', '/api/tickets/3', undefined, 'staff')).json()).triage).toBeNull();
   });
 
   it('still lists a ticket whose form version is missing, under its form ID', async () => {
