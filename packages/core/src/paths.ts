@@ -1,8 +1,5 @@
+import { isNonArrayObject } from './plainObjects';
 import { FORBIDDEN_PATH_SEGMENTS } from './schema';
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** A key of an object, or an index into an array. */
 type Segment = string | number;
@@ -32,7 +29,7 @@ function splitPath(path: string): Segment[] {
 
 function child(current: unknown, segment: Segment): unknown {
   if (typeof segment === 'number') return Array.isArray(current) && segment < current.length ? current[segment] : undefined;
-  return isPlainObject(current) && Object.hasOwn(current, segment) ? current[segment] : undefined;
+  return isNonArrayObject(current) && Object.hasOwn(current, segment) ? current[segment] : undefined;
 }
 
 /**
@@ -60,7 +57,7 @@ function setSegments(source: unknown, segments: readonly Segment[], value: unkno
     copy[head] = rest.length === 0 ? value : setSegments(array[head], rest, value, path);
     return copy;
   }
-  const object = isPlainObject(source) ? source : {};
+  const object = isNonArrayObject(source) ? source : {};
   return { ...object, [head]: rest.length === 0 ? value : setSegments(object[head], rest, value, path) };
 }
 
@@ -86,7 +83,7 @@ function deleteSegments(source: unknown, segments: readonly Segment[]): unknown 
     copy[head] = next;
     return copy;
   }
-  if (!isPlainObject(source) || !Object.hasOwn(source, head)) return source;
+  if (!isNonArrayObject(source) || !Object.hasOwn(source, head)) return source;
   if (rest.length === 0) {
     const { [head]: _removed, ...remaining } = source;
     return remaining;

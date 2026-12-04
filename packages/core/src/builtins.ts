@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isValidDate, isValidDateTime, readBounds } from './dates';
 import { defaultCoreMessages } from './messages';
+import { isPlainRecord } from './plainObjects';
 import { createRegistry, type FieldTypeCore } from './registry';
 import type { FieldDef } from './schema';
 
@@ -177,13 +178,6 @@ export const datetimeFieldType = createDateType({
 export interface DateRangeValue {
   start: string | null;
   end: string | null;
-}
-
-/** A plain object, as `JSON.parse` makes them: not an array, a class instance or a `Map`. */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }
 
 /** An object with exactly the own keys `start` and `end`; any other key makes it a different kind of answer. */

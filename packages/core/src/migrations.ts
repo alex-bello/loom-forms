@@ -1,10 +1,7 @@
 import { deletePath, getPath, setPath } from './paths';
+import { isNonArrayObject } from './plainObjects';
 import { formatIssuePath, repeatOfMigrationPath, type DefinitionIssue, type FormDef, type FormValues, type MigrationStep } from './schema';
 import { formRepeats, locateFields } from './tree';
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /**
  * The concrete paths a migration path stands for in `values`: the path
@@ -18,7 +15,7 @@ function expandPath(values: FormValues, path: string): string[] {
   const field = path.slice(repeat.length + 3);
   const items = getPath(values, repeat);
   if (!Array.isArray(items)) return [];
-  return items.flatMap((item, index) => (isPlainObject(item) ? [`${repeat}[${index}].${field}`] : []));
+  return items.flatMap((item, index) => (isNonArrayObject(item) ? [`${repeat}[${index}].${field}`] : []));
 }
 
 /**

@@ -1,18 +1,8 @@
 import { getPath, setPath } from './paths';
+import { isNonArrayObject, isPlainRecord } from './plainObjects';
 import type { FieldRegistry } from './registry';
 import type { FieldDef, FormDef, FormValues, RepeatDef } from './schema';
 import { formRepeats, locateFields } from './tree';
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** A plain object, as `JSON.parse` makes them; a `Date`, `Map` or class instance is not one. */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
 
 /** Nesting beyond this is not copied: such a value is used as it is, as it was before values were copied. */
 const MAX_CLONE_DEPTH = 100;
@@ -75,7 +65,7 @@ function itemFields(repeat: RepeatDef): FieldDef[] {
  * items loaded from `initialValues`.
  */
 export function createRepeatItem(repeat: RepeatDef, registry: FieldRegistry, item?: unknown): FormValues {
-  const base = isPlainObject(item) ? item : {};
+  const base = isNonArrayObject(item) ? item : {};
   return fillFields(base, itemFields(repeat), registry, base);
 }
 

@@ -3,6 +3,7 @@ import { checkConditions } from './conditions';
 import { DATE_FIELD_TYPES } from './dates';
 import type { FieldTypeContext } from './messages';
 import { checkMigrations } from './migrations';
+import { isPlainRecord } from './plainObjects';
 import type { DefinitionIssue, FieldDef, FormDef } from './schema';
 import { formatIssuePath } from './schema';
 import { locateFields } from './tree';
@@ -89,12 +90,6 @@ export class FieldTypeError extends Error {
   }
 }
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
-
 /**
  * Every problem that stops a field type from being registered, or `[]`.
  * Never throws and never calls the type's own functions. Checks the
@@ -121,7 +116,7 @@ export function checkFieldType(fieldType: unknown): FieldTypeIssue[] {
   for (const member of ['isEmpty', 'validate'] as const) {
     if (candidate[member] !== undefined && typeof candidate[member] !== 'function') add(member, `${member} must be a function`);
   }
-  if (candidate.defaultProps !== undefined && !isPlainObject(candidate.defaultProps)) add('defaultProps', 'defaultProps must be a plain object');
+  if (candidate.defaultProps !== undefined && !isPlainRecord(candidate.defaultProps)) add('defaultProps', 'defaultProps must be a plain object');
   const schema = candidate.propsSchema as { safeParse?: unknown } | undefined;
   if (schema !== undefined && (typeof schema !== 'object' || schema === null || typeof schema.safeParse !== 'function')) {
     add('propsSchema', 'propsSchema must be a schema with safeParse(), for example a Zod schema');
