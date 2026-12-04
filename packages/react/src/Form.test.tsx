@@ -199,3 +199,33 @@ describe('customisation', () => {
     expect(screen.getByRole('button', { name: 'From prop' })).toBeInTheDocument();
   });
 });
+
+describe('a "" default on a field whose empty value is not ""', () => {
+  const options = [{ value: 'a', label: 'A' }];
+  const withDefaults = (required: boolean): FormDef => ({
+    id: 'empty-defaults',
+    version: 1,
+    fields: [
+      { id: 'pick', type: 'select', label: 'Pick', required, defaultValue: '', props: { options } },
+      { id: 'day', type: 'date', label: 'Day', required, defaultValue: '' },
+      { id: 'note', type: 'text', label: 'Note', defaultValue: '' },
+    ],
+  });
+
+  it('submits null for an optional select and date left alone, and keeps "" for text', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Form definition={withDefaults(false)} onSubmit={onSubmit} />);
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledWith({ pick: null, day: null, note: '' });
+  });
+
+  it('reports a required one as required and submits nothing', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Form definition={withDefaults(true)} onSubmit={onSubmit} />);
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getAllByText('This field is required')).toHaveLength(2);
+  });
+});

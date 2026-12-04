@@ -3,7 +3,7 @@ import type userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SupportDesk } from '../server/app';
 import { axeViolations } from '../test/axe';
-import { createTestDesk, storedAnswers } from '../test/desk';
+import { createTestDesk, send, storedAnswers } from '../test/desk';
 import { fetchWith as fakeFetch, renderApp as render } from '../test/render';
 
 let desk: SupportDesk;
@@ -93,6 +93,28 @@ describe('filing a request', () => {
     expect(first!.compareDocumentPosition(second!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('A stray step')).not.toBeInTheDocument();
     expect(await axeViolations()).toEqual([]);
+  });
+
+  it('files a form whose optional select and date have a "" default, untouched, as null answers', async () => {
+    // A saved definition (hand-written or imported) can carry `defaultValue: ""`; the form must start those fields empty.
+    const definition = {
+      id: 'empty-defaults',
+      version: 1,
+      title: 'Empty defaults',
+      fields: [
+        { id: 'pick', type: 'select', label: 'Pick', defaultValue: '', props: { options: [{ value: 'a', label: 'A' }] } },
+        { id: 'day', type: 'date', label: 'Day', defaultValue: '' },
+      ],
+    };
+    const saved = await send(desk, 'POST', '/api/forms/empty-defaults/versions', { expectedVersion: null, definition }, 'admin');
+    expect(saved.status).toBe(201);
+
+    const user = renderApp('/new/empty-defaults');
+    await screen.findByRole('heading', { level: 2, name: 'Empty defaults' });
+    await user.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    const heading = await screen.findByRole('heading', { level: 1, name: /^Ticket #\d+ submitted$/ });
+    expect(storedAnswers(desk, Number(/#(\d+)/.exec(heading.textContent!)![1]))).toEqual({ pick: null, day: null });
   });
 
   it('describes the severity question on the group and on each level', async () => {

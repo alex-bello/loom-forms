@@ -1,3 +1,4 @@
+import { isEmptyStringForType } from './emptyString';
 import { getPath, setPath } from './paths';
 import { isNonArrayObject, isPlainRecord } from './plainObjects';
 import type { FieldRegistry } from './registry';
@@ -37,17 +38,26 @@ function cloneValue<T>(value: T, path: Set<object> = new Set()): T {
   }
 }
 
-/** Fills the fields of `values` that have no value: field `defaultValue`, else the type's `emptyValue`. */
+/**
+ * Fills the fields of `values` that have no value: field `defaultValue`, else
+ * the type's `emptyValue`. A starting value of `''` (provided or default) is
+ * replaced by the type's `emptyValue` when the type counts `''` as empty and
+ * its `emptyValue` is something else; see `isEmptyStringForType`.
+ */
 function fillFields(values: FormValues, fields: readonly FieldDef[], registry: FieldRegistry, provided: FormValues): FormValues {
   let out = values;
   for (const field of fields) {
-    if (getPath(provided, field.id) !== undefined) continue;
-    if (field.defaultValue !== undefined) {
-      out = setPath(out, field.id, cloneValue(field.defaultValue));
-      continue;
-    }
     const fieldType = registry.get(field.type);
-    if (fieldType) out = setPath(out, field.id, cloneValue(fieldType.emptyValue));
+    const given = getPath(provided, field.id);
+    const start = given !== undefined ? given : field.defaultValue;
+    if (start === undefined) {
+      if (fieldType) out = setPath(out, field.id, cloneValue(fieldType.emptyValue));
+    } else if (fieldType && isEmptyStringForType(fieldType, start)) {
+      // Replaced even when provided, and it never falls through to `defaultValue`: an empty answer stays empty.
+      out = setPath(out, field.id, cloneValue(fieldType.emptyValue));
+    } else if (given === undefined) {
+      out = setPath(out, field.id, cloneValue(start));
+    }
   }
   return out;
 }
@@ -60,7 +70,8 @@ function itemFields(repeat: RepeatDef): FieldDef[] {
 /**
  * One item of a repeating group, ready for editing: `item`'s values (a new
  * item when it is missing or not an object), with every field it has no
- * value for set to the field's `defaultValue`, else its type's `emptyValue`.
+ * value for set to the field's `defaultValue`, else its type's `emptyValue`
+ * (a `''` becomes the `emptyValue` as in `resolveInitialValues`).
  * Keys the group's fields don't mention are kept. Used for new items and for
  * items loaded from `initialValues`.
  */
@@ -72,6 +83,9 @@ export function createRepeatItem(repeat: RepeatDef, registry: FieldRegistry, ite
 /**
  * Builds the starting values for a form. Precedence per field:
  * `initialValues` > field `defaultValue` > the field type's `emptyValue`.
+ * A value of `''` for a field whose type counts `''` as empty but has another
+ * `emptyValue` (`select`, the date types, `number`, `checkbox`) starts as that
+ * `emptyValue`, wherever the `''` came from. `text` and `textarea` keep it.
  * A repeating group starts with the items in `initialValues`, else its
  * `defaultValue`, else `minItems` new items; each item's missing fields are
  * filled the same way (see `createRepeatItem`).

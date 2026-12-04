@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { coreRegistry } from './builtins';
 import { getPath, setPath } from './paths';
-import type { FormDef } from './schema';
+import type { FieldTypeCore } from './registry';
+import type { FieldDef, FormDef, RepeatDef } from './schema';
 import { validateField, validateForm } from './validation';
-import { resolveInitialValues } from './values';
+import { createRepeatItem, resolveInitialValues } from './values';
 
 describe('paths', () => {
   it('reads and writes nested values immutably', () => {
@@ -50,6 +51,124 @@ describe('resolveInitialValues', () => {
       age: null,
       agree: false,
       extra: 1,
+    });
+  });
+});
+
+describe('a "" starting value', () => {
+  const options = { options: [{ value: 'a', label: 'A' }] };
+  const cases: Array<[string, FieldDef, unknown]> = [
+    ['select', { id: 'x', type: 'select', props: options }, null],
+    ['date', { id: 'x', type: 'date' }, null],
+    ['datetime', { id: 'x', type: 'datetime' }, null],
+    ['number', { id: 'x', type: 'number' }, null],
+    ['checkbox', { id: 'x', type: 'checkbox' }, false],
+  ];
+  const form = (...fields: FieldDef[]): FormDef => ({ id: 'f', version: 1, fields });
+
+  it.each(cases)('starts a %s default of "" as its empty value', (_type, field, empty) => {
+    expect(resolveInitialValues(form({ ...field, defaultValue: '' }), coreRegistry)).toEqual({ x: empty });
+  });
+
+  it.each(cases)('starts a %s initial value of "" as its empty value', (_type, field, empty) => {
+    expect(resolveInitialValues(form(field), coreRegistry, { x: '' })).toEqual({ x: empty });
+  });
+
+  it('does not let an initial "" fall through to the default', () => {
+    const def = form({ id: 'x', type: 'select', props: options, defaultValue: 'a' });
+    expect(resolveInitialValues(def, coreRegistry, { x: '' })).toEqual({ x: null });
+  });
+
+  it('leaves a bare "" on a date-range as it is: its own check does not count it as empty', () => {
+    expect(resolveInitialValues(form({ id: 'x', type: 'date-range', defaultValue: '' }), coreRegistry)).toEqual({ x: '' });
+    expect(resolveInitialValues(form({ id: 'x', type: 'date-range' }), coreRegistry, { x: '' })).toEqual({ x: '' });
+  });
+
+  it('handles nested field IDs and keeps keys the definition does not mention', () => {
+    const def = form({ id: 'when.day', type: 'date' });
+    expect(resolveInitialValues(def, coreRegistry, { when: { day: '', note: 1 }, other: 2 })).toEqual({
+      when: { day: null, note: 1 },
+      other: 2,
+    });
+  });
+
+  it('keeps "" for types whose empty value is "" and for unknown types', () => {
+    const def = form({ id: 'a', type: 'text', defaultValue: '' }, { id: 'b', type: 'textarea' }, { id: 'c', type: 'nope', defaultValue: '' });
+    expect(resolveInitialValues(def, coreRegistry, { b: '' })).toEqual({ a: '', b: '', c: '' });
+  });
+
+  it('leaves other values alone, even invalid ones', () => {
+    const def = form({ id: 'a', type: 'date', defaultValue: 'banana' }, { id: 'b', type: 'date' }, { id: 'c', type: 'select', props: options });
+    expect(resolveInitialValues(def, coreRegistry, { b: '2026-12-04', c: ' ' })).toEqual({ a: 'banana', b: '2026-12-04', c: ' ' });
+  });
+
+  it('keeps a provided object as it is (the same reference), not a copy', () => {
+    const range = { start: '2026-12-04', end: '2026-12-05' };
+    const def = form({ id: 'x', type: 'date-range' });
+    expect(resolveInitialValues(def, coreRegistry, { x: range }).x).toBe(range);
+  });
+
+  describe('for a custom type', () => {
+    const custom = (extra: Partial<FieldTypeCore<string | null>>): FieldTypeCore<string | null> => ({
+      type: 'custom',
+      label: 'Custom',
+      emptyValue: null,
+      toText: (value) => String(value ?? ''),
+      ...extra,
+    });
+
+    it('starts "" as the empty value when the type counts "" as empty (the default)', () => {
+      const registry = coreRegistry.with(custom({}));
+      expect(resolveInitialValues(form({ id: 'x', type: 'custom', defaultValue: '' }), registry)).toEqual({ x: null });
+    });
+
+    it('gives each field its own copy of an object empty value', () => {
+      const registry = coreRegistry.with({ type: 'pair', label: 'Pair', emptyValue: { a: null }, toText: () => '' } as FieldTypeCore<{ a: null }>);
+      const values = resolveInitialValues(form({ id: 'p', type: 'pair', defaultValue: '' }, { id: 'q', type: 'pair', defaultValue: '' }), registry);
+      expect(values).toEqual({ p: { a: null }, q: { a: null } });
+      expect(values.p).not.toBe(values.q);
+    });
+
+    it('keeps "" when the type does not count it as empty', () => {
+      const registry = coreRegistry.with(custom({ isEmpty: (value) => value === null }));
+      expect(resolveInitialValues(form({ id: 'x', type: 'custom', defaultValue: '' }), registry)).toEqual({ x: '' });
+    });
+  });
+
+  describe('in a repeating group', () => {
+    const repeat: RepeatDef = {
+      kind: 'repeat',
+      id: 'legs',
+      fields: [
+        { id: 'day', type: 'date' },
+        { id: 'note', type: 'text' },
+      ],
+    };
+    const def: FormDef = { id: 'f', version: 1, fields: [repeat] };
+
+    it('replaces a "" in the group default items', () => {
+      const withDefault: FormDef = {
+        ...def,
+        fields: [{ ...repeat, defaultValue: [{ day: '', note: '' }, { day: '2026-12-04' }] }],
+      };
+      expect(resolveInitialValues(withDefault, coreRegistry)).toEqual({
+        legs: [
+          { day: null, note: '' },
+          { day: '2026-12-04', note: '' },
+        ],
+      });
+    });
+
+    it('replaces a "" in items loaded from initialValues', () => {
+      expect(resolveInitialValues(def, coreRegistry, { legs: [{ day: '', note: 'x' }] })).toEqual({
+        legs: [{ day: null, note: 'x' }],
+      });
+    });
+
+    it('replaces a "" in a new item through createRepeatItem', () => {
+      const withDefaults: RepeatDef = { ...repeat, fields: [{ id: 'day', type: 'date', defaultValue: '' }] };
+      expect(createRepeatItem(withDefaults, coreRegistry)).toEqual({ day: null });
+      expect(createRepeatItem(repeat, coreRegistry, { day: '' })).toEqual({ day: null, note: '' });
     });
   });
 });
