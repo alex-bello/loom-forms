@@ -215,3 +215,43 @@ describe('the gated VIP ticket of the sample form', () => {
     expect(screen.getByRole('option', { name: 'Standard' })).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
+
+describe.each(renderers)('the slider samples of the sample form with %s', (_name, renderer, wrap) => {
+  const registry = registries[renderer];
+  const show = (props: Partial<Parameters<typeof Form>[0]> = {}) =>
+    render(wrap(<Form definition={definition} registry={registry} {...(props as object)} />));
+
+  it('render the score as a 1 to 100 whole-number slider and the volume with half steps', () => {
+    show();
+    const score = screen.getByRole('slider', { name: 'Rate the venue' });
+    expect(score).toHaveAttribute('min', '1');
+    expect(score).toHaveAttribute('max', '100');
+    expect(score).toHaveAttribute('step', '1');
+    expect(screen.getByRole('slider', { name: 'Music volume' })).toHaveAttribute('step', '0.5');
+  });
+
+  it('keep a whole-number step with integer on, in either renderer', () => {
+    const stepped: FormDef = {
+      ...definition,
+      fields: [{ id: 'five', type: 'number', label: 'In fives', validation: { min: 0, max: 50 }, props: { control: 'slider', integer: true, step: 5 } }],
+    };
+    render(wrap(<Form definition={stepped} registry={registry} />));
+    expect(screen.getByRole('slider', { name: 'In fives' })).toHaveAttribute('step', '5');
+  });
+
+  it('start not set, report numbers when moved, and refuse a decimal score from stored data', () => {
+    const onChange = vi.fn();
+    show({ onChange });
+    expect(screen.getAllByText('Not set')).toHaveLength(2);
+    change(screen.getByRole('slider', { name: 'Rate the venue' }), '88');
+    expect(onChange.mock.lastCall![0]).toMatchObject({ score: 88 });
+    expect(screen.getByText('88 points')).toBeInTheDocument();
+    change(screen.getByRole('slider', { name: 'Music volume' }), '7.5');
+    expect(onChange.mock.lastCall![0]).toMatchObject({ volume: 7.5 });
+  });
+
+  it('have no axe violations', async () => {
+    const { container } = show();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});

@@ -17,6 +17,7 @@ This guide builds a postal address field step by step. The complete example is [
 | `label` | core | yes | The name in the builder palette. |
 | `emptyValue` | core | yes | The value when nothing has been entered. Use `null` rather than leaving it out. A plain object or array is copied for each field and each item of a repeating group, so none share it. |
 | `toText(value, field)` | core | yes | Plain text for text output, markdown and the read-only view's fallback. |
+| `checkField(field)` | core | no | Problems only this type can see in a field of a definition, as `{ path, message, severity }` with `path` relative to the field (`['validation', 'min']`). `checkDefinition` calls it for each field of the type, with any `props` that failed `propsSchema` left out (they are reported separately and their defaults apply), and prefixes the field's path. If it throws, one error is reported for the field. The built-in `number` uses it for sliders. |
 | `isEmpty(value)` | core | no | Whether `required` should fail. Defaults to the generic check (`null`, `''`, `[]`, and so on). |
 | `validate(value, field)` | core | no | The type's own rule, run after the generic ones pass. Returns a message or `undefined`. |
 | `defaultProps` | core | no | Settings used when a field doesn't set them. A plain object. |
@@ -282,7 +283,7 @@ Settings defaults such as `postcodeLabel: 'Postcode'` are the author's text, not
 Field type "address" is invalid: label must be a non-empty string; emptyValue is missing (use null for "no value")
 ```
 
-- **Core checks:** the members in the table above. `type` follows the naming rule, `label` is non-empty, `emptyValue` is present, `toText` is a function, and `isEmpty`, `validate`, `defaultProps` and `propsSchema` have the right shape when given.
+- **Core checks:** the members in the table above. `type` follows the naming rule, `label` is non-empty, `emptyValue` is present, `toText` is a function, and `isEmpty`, `validate`, `checkField`, `defaultProps` and `propsSchema` have the right shape when given.
 - **React checks:** `createFieldRegistry` and every registry derived from `defaultRegistry` also check that `Edit` (and `Display`) is a component (a function, a class, or `memo`, `forwardRef` or `lazy`) and that `labelPlacement` is valid. Passing `<MyInput />` instead of `MyInput` is reported as such.
 - **Duplicates:** the same `type` twice in one `createRegistry` or `with()` call is an error. Replacing a type registered earlier is allowed. That is how you swap a built-in's `Edit`: `defaultRegistry.with({ ...textField, Edit: MyTextInput })`.
 - **Built-in names:** `date`, `datetime` and `date-range` are the library's. `checkDefinition` goes by the type's name: it warns about `validation.min` and `max` on a field of one of these types, and checks the date operands of `showIf` conditions that read it. A type of yours that replaces one of them is checked the same way, so give a different kind of date its own name (`acme:when`). Starting a registry from `createFieldRegistry([...defaultFieldTypes, yourDate])` throws for the duplicate; use `defaultRegistry.with(yourDate)` to replace one on purpose.

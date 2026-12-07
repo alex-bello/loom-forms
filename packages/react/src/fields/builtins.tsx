@@ -11,7 +11,7 @@ import {
   textFieldType,
   type DateRangeValue,
 } from '@loom-forms/core';
-import { useState } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useFormMessages } from '../messages';
 import { createFieldRegistry } from '../registry';
 import { defineFieldType, type AnyFieldType, type FieldEditProps } from '../types';
@@ -70,14 +70,16 @@ function parseNumber(text: string): number | null {
  * survives, and only reports a number (or null) upward. The draft is reset
  * when the value changes from outside to something the draft doesn't mean.
  */
-function NumberEdit(p: FieldEditProps<number | null>) {
+function NumberInputEdit(p: FieldEditProps<number | null>) {
   const [draft, setDraft] = useState(() => (p.value == null ? '' : String(p.value)));
   const [lastValue, setLastValue] = useState(p.value);
   if (p.value !== lastValue) {
     setLastValue(p.value);
     if (parseNumber(draft) !== p.value) setDraft(p.value == null ? '' : String(p.value));
   }
-  const step = typeof p.props.step === 'number' ? p.props.step : undefined;
+  // Whole numbers only: the spinner steps by one, unless the author chose a whole-number step.
+  const authored = typeof p.props.step === 'number' ? p.props.step : undefined;
+  const step = p.props.integer === true && !Number.isInteger(authored) ? 1 : authored;
   return (
     <input
       {...controlAttributes(p)}
@@ -94,6 +96,72 @@ function NumberEdit(p: FieldEditProps<number | null>) {
       }}
     />
   );
+}
+
+const finiteOr = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+
+/**
+ * A native range between `validation.min` and `max` (a definition without them
+ * is reported by `checkDefinition`; 0 and 100 keep the control usable meanwhile).
+ * A range always has a position, so "not set" is shown separately: the thumb
+ * rests at the minimum and the value stays `null` until the user acts. A native
+ * range fires no change event when it is released or keyed without moving, so
+ * pointer-up and Home/End on an unset slider set the value themselves.
+ * "Clear" returns to `null` and puts focus back on the slider.
+ */
+function SliderEdit(p: FieldEditProps<number | null>) {
+  const messages = useFormMessages();
+  const input = useRef<HTMLInputElement>(null);
+  const min = finiteOr(p.field.validation?.min, 0);
+  const max = Math.max(min, finiteOr(p.field.validation?.max, 100));
+  // `integer` keeps a whole-number step (5 gives 1, 6, 11, …); a fractional or missing one becomes 1.
+  const step =
+    typeof p.props.step === 'number' && p.props.step > 0 && (p.props.integer !== true || Number.isInteger(p.props.step)) ? p.props.step : 1;
+  const unit = typeof p.props.unit === 'string' && p.props.unit !== '' ? p.props.unit : undefined;
+  const value = typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null;
+  const readout = value === null ? messages.notSet : unit ? `${value} ${unit}` : String(value);
+  const set = (text: string) => p.onChange(Number(text));
+  return (
+    <div className="lf-slider" data-unset={value === null ? '' : undefined}>
+      <input
+        {...controlAttributes(p)}
+        ref={input}
+        className="lf-slider-input"
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value ?? min}
+        aria-valuetext={readout}
+        onChange={(event) => set(event.target.value)}
+        onPointerUp={(event: PointerEvent<HTMLInputElement>) => value === null && set(event.currentTarget.value)}
+        onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+          if (value !== null) return;
+          if (event.key === 'Home') p.onChange(min);
+          else if (event.key === 'End') p.onChange(max);
+        }}
+      />
+      <output className="lf-slider-value" htmlFor={p.id} role="none">
+        {readout}
+      </output>
+      <button
+        type="button"
+        className="lf-slider-clear"
+        disabled={p.disabled || value === null}
+        onClick={() => {
+          p.onChange(null);
+          input.current?.focus();
+        }}
+      >
+        {messages.clear}
+      </button>
+    </div>
+  );
+}
+
+/** The slider when `props.control` asks for one, otherwise the number input. */
+function NumberEdit(p: FieldEditProps<number | null>) {
+  return p.props.control === 'slider' ? <SliderEdit {...p} /> : <NumberInputEdit {...p} />;
 }
 
 function CheckboxEdit(p: FieldEditProps<boolean>) {

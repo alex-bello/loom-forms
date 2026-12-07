@@ -8,7 +8,16 @@ describe('propsFormFromSchema', () => {
   it.each([
     ['text', [{ id: 'inputType', type: 'select', label: 'Input type', props: { options: ['text', 'email', 'tel', 'url'].map((value) => ({ value, label: value })) } }], []],
     ['textarea', [{ id: 'rows', type: 'number', label: 'Rows', validation: { min: 1 }, props: { step: 1 } }], []],
-    ['number', [{ id: 'step', type: 'number', label: 'Step' }], []],
+    [
+      'number',
+      [
+        { id: 'step', type: 'number', label: 'Step' },
+        { id: 'control', type: 'select', label: 'Control', props: { options: ['input', 'slider'].map((value) => ({ value, label: value })) } },
+        { id: 'integer', type: 'checkbox', label: 'Integer only' },
+        { id: 'unit', type: 'text', label: 'Unit' },
+      ],
+      [],
+    ],
     ['select', [], ['options']],
     // The date types take optional bounds, which are typed as text in their stored format.
     ['date', [{ id: 'min', type: 'text', label: 'Min' }, { id: 'max', type: 'text', label: 'Max' }], []],

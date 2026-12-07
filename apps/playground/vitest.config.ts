@@ -7,5 +7,6 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [react()],
   resolve: { conditions: ['source', ...defaultClientConditions] },
-  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'] },
+  // The renderer's stylesheet is read as text by a test of its slider rules (`?inline`); other CSS stays stubbed. Remove with that test once browser-based checks exist.
+  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], css: { include: [/react\/styles\.css/] } },
 });

@@ -27,6 +27,7 @@ const plainNames: PropsFormNames = { label: (_key, fallback) => fallback, option
 interface JsonSchemaProperty {
   type?: string | string[];
   enum?: unknown[];
+  title?: string;
   description?: string;
   minimum?: number;
   maximum?: number;
@@ -34,7 +35,7 @@ interface JsonSchemaProperty {
   exclusiveMaximum?: number;
 }
 
-/** `inputType` → "Input type". */
+/** `inputType` → "Input type". A schema's own `title` (Zod `.meta({ title })`) wins over this in the generated form. */
 export function humanize(key: string): string {
   const words = key
     .replace(/_/g, ' ')
@@ -59,7 +60,7 @@ function numberField(key: string, property: JsonSchemaProperty, integer: boolean
   return {
     id: key,
     type: 'number',
-    label: names.label(key, humanize(key)),
+    label: names.label(key, property.title ?? humanize(key)),
     ...(property.description ? { description: property.description } : {}),
     ...(Object.keys(validation).length > 0 ? { validation } : {}),
     ...(integer ? { props: { step: 1 } } : {}),
@@ -69,7 +70,7 @@ function numberField(key: string, property: JsonSchemaProperty, integer: boolean
 function fieldFor(key: string, property: JsonSchemaProperty, names: PropsFormNames): FieldDef | undefined {
   if (!PLAIN_KEY.test(key)) return undefined;
   const type = Array.isArray(property.type) ? undefined : property.type;
-  const common = { id: key, label: names.label(key, humanize(key)), ...(property.description ? { description: property.description } : {}) };
+  const common = { id: key, label: names.label(key, property.title ?? humanize(key)), ...(property.description ? { description: property.description } : {}) };
   if (type === 'string' && property.enum?.every((option) => typeof option === 'string')) {
     const options = (property.enum as string[]).map((value) => ({ value, label: names.option(key, value) }));
     return options.length > 0 ? { ...common, type: 'select', props: { options } } : undefined;

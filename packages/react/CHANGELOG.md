@@ -12,6 +12,7 @@ The first release.
 - `<LoomFormsProvider>` for the registry, layout components and messages of every form below it.
 - Unstyled built-in fields, and `defineFieldType` and `createFieldRegistry` for custom field types.
 - Built-in `date`, `datetime` and `date-range` fields (`dateField`, `datetimeField`, `dateRangeField`): native date and datetime-local controls, and a date range as a group of two date inputs whose end cannot be picked before the start. The range reports one error for the field from either control, and counts as left only when focus leaves the group. New messages `rangeStart` and `rangeEnd`, and `.lf-date-range` styles.
+- A slider for `number` fields with `props.control: "slider"`: a native range between `validation.min` and `max`, with a readout (and `props.unit`), "Not set" until moved, and a Clear button. New messages `notSet` and `clear`, and `.lf-slider` styles.
 - Replaceable layout components (`defaultComponents`).
 - Repeating groups in both modes: Add, Remove, Move up and Move down with the keyboard, focus moved after each action and announced in a status region, with errors, touched state and focus following their items. New replaceable components `Repeat`, `RepeatItem`, `DisplayRepeat` and `DisplayRepeatItem`, and `FieldWrapperProps.name`; `FieldEditProps.name` is now the value path (`children[0].name` inside a group).
 - Message catalog (`defaultFormMessages`), with overrides for translations.

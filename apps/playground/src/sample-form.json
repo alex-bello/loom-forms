@@ -211,6 +211,22 @@
       "props": { "max": 5 }
     },
     {
+      "id": "score",
+      "type": "number",
+      "label": "Rate the venue",
+      "description": "A whole number from 1 to 100. Drag the slider; Clear puts it back to not set.",
+      "validation": { "min": 1, "max": 100 },
+      "props": { "control": "slider", "integer": true, "unit": "points" }
+    },
+    {
+      "id": "volume",
+      "type": "number",
+      "label": "Music volume",
+      "description": "Steps of 0.5, from 0 to 10.",
+      "validation": { "min": 0, "max": 10 },
+      "props": { "control": "slider", "step": 0.5 }
+    },
+    {
       "id": "notes",
       "type": "textarea",
       "label": "Dietary requirements or notes",

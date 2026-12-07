@@ -42,6 +42,24 @@ export interface FieldTypeCore<V = unknown> {
    * from `context.messages` so they can be translated.
    */
   validate?(value: V, field: FieldDef, context?: FieldTypeContext): string | undefined;
+  /**
+   * Checks one field of a definition for mistakes only this type can see (for
+   * example a control that needs bounds the author left out). Called by
+   * `checkDefinition` for every field of this type; each item's `path` is
+   * relative to the field (`['validation', 'min']`). It receives the field as
+   * written, without `defaultProps` applied (see `resolveFieldProps`), and with
+   * any `props` that failed `propsSchema` left out (those are reported
+   * separately, and their defaults apply), so it can trust the shape of the
+   * rest. If it throws, `checkDefinition` reports one error for the field.
+   */
+  checkField?(field: FieldDef): readonly FieldCheckIssue[];
+}
+
+/** One problem `FieldTypeCore.checkField` found: where in the field (relative to it), and what is wrong. */
+export interface FieldCheckIssue {
+  path: ReadonlyArray<string | number>;
+  message: string;
+  severity: 'error' | 'warning';
 }
 
 /**
@@ -115,7 +133,7 @@ export function checkFieldType(fieldType: unknown): FieldTypeIssue[] {
   if (typeof candidate.label !== 'string' || candidate.label.trim().length === 0) add('label', 'label must be a non-empty string');
   if (candidate.emptyValue === undefined) add('emptyValue', 'emptyValue is missing (use null for "no value")');
   if (typeof candidate.toText !== 'function') add('toText', 'toText must be a function');
-  for (const member of ['isEmpty', 'validate'] as const) {
+  for (const member of ['isEmpty', 'validate', 'checkField'] as const) {
     if (candidate[member] !== undefined && typeof candidate[member] !== 'function') add(member, `${member} must be a function`);
   }
   if (candidate.defaultProps !== undefined && !isPlainRecord(candidate.defaultProps)) add('defaultProps', 'defaultProps must be a plain object');
@@ -197,7 +215,9 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
  * and `showIf` and migration problems are reported as described in
  * `checkConditions` and `checkMigrations` (that covers the conditions of
  * `validation.rules` too: unknown fields and settings, mismatched operands);
- * a rule with a blank message is an error. The date checks go by type name, so a
+ * a rule with a blank message is an error, and a type's own `checkField`
+ * findings are added as it reports them (it sees `props` without the ones
+ * that failed `propsSchema`). The date checks go by type name, so a
  * type that replaces `date`, `datetime` or `date-range` is checked like it.
  *
  * A `''` default is a warning when the field starts empty instead (see
@@ -247,13 +267,34 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
       }
     }
     if (isEmptyStringForType(fieldType, field.defaultValue)) issues.push(emptyDefault([...path, 'defaultValue'], field.type));
-    if (!fieldType.propsSchema) continue;
-    const result = fieldType.propsSchema.safeParse(resolveFieldProps(fieldType, field));
-    if (result.success) continue;
-    for (const issue of result.error.issues) {
+    const result = fieldType.propsSchema?.safeParse(resolveFieldProps(fieldType, field));
+    const badKeys = new Set<string>();
+    if (result && !result.success) {
+      for (const issue of result.error.issues) {
+        issues.push({
+          path: formatIssuePath([...path, 'props', ...issue.path]),
+          message: issue.message,
+          severity: 'error',
+        });
+        if (typeof issue.path[0] === 'string') badKeys.add(issue.path[0]);
+        // An unknown key in a strict object has no path of its own; the names are on the issue.
+        const unknown = (issue as { keys?: unknown }).keys;
+        if (Array.isArray(unknown)) for (const key of unknown) if (typeof key === 'string') badKeys.add(key);
+      }
+      // A type's own check reads `props`, so it sees them without the ones that failed (their defaults apply instead).
+      // `props` that are not an object cannot be read at all, so the check is skipped.
+      if (field.props !== undefined && !isPlainRecord(field.props)) continue;
+    }
+    const checked =
+      badKeys.size === 0 ? field : { ...field, props: Object.fromEntries(Object.entries(field.props ?? {}).filter(([key]) => !badKeys.has(key))) };
+    try {
+      for (const found of fieldType.checkField?.(checked) ?? []) {
+        issues.push({ path: formatIssuePath([...path, ...found.path]), message: found.message, severity: found.severity });
+      }
+    } catch (error) {
       issues.push({
-        path: formatIssuePath([...path, 'props', ...issue.path]),
-        message: issue.message,
+        path: formatIssuePath(path),
+        message: `The check for ${field.type} fields failed: ${error instanceof Error ? error.message : String(error)}`,
         severity: 'error',
       });
     }

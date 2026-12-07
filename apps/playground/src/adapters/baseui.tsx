@@ -37,7 +37,7 @@ import {
   type SectionProps,
   type SubmitButtonProps,
 } from '@loom-forms/react';
-import type { CSSProperties } from 'react';
+import { useRef, type CSSProperties } from 'react';
 import './baseui.css';
 
 /** Field types whose control is a button/group, so the label must not be a native <label>. */
@@ -239,7 +239,69 @@ function TextareaEdit(p: FieldEditProps<string>) {
   );
 }
 
+const finiteOr = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+
+/**
+ * Base UI has no slider for an optional value, so this is a native range in its
+ * `Input` (which links it to the field's label, description and error), with the
+ * renderer's behaviour: "Not set" until the user acts, pointer-up and Home/End
+ * count on an unset slider, and Clear returns to `null`.
+ *
+ * This repeats the logic of the built-in slider on purpose; see the open questions
+ * in docs/form-library-design.md for when to share it as a hook instead.
+ */
+function SliderEdit(p: FieldEditProps<number | null>) {
+  const messages = useFormMessages();
+  const input = useRef<HTMLInputElement>(null);
+  const min = finiteOr(p.field.validation?.min, 0);
+  const max = Math.max(min, finiteOr(p.field.validation?.max, 100));
+  // `integer` keeps a whole-number step (5 gives 1, 6, 11, …); a fractional or missing one becomes 1.
+  const step =
+    typeof p.props.step === 'number' && p.props.step > 0 && (p.props.integer !== true || Number.isInteger(p.props.step)) ? p.props.step : 1;
+  const unit = typeof p.props.unit === 'string' && p.props.unit !== '' ? p.props.unit : undefined;
+  const value = typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null;
+  const readout = value === null ? messages.notSet : unit ? `${value} ${unit}` : String(value);
+  return (
+    <div className="bui-slider" data-unset={value === null ? '' : undefined}>
+      <Input
+        ref={input}
+        id={p.id}
+        type="range"
+        className="bui-slider-input"
+        aria-required={p.required || undefined}
+        aria-valuetext={readout}
+        min={min}
+        max={max}
+        step={step}
+        value={value ?? min}
+        onValueChange={(text) => p.onChange(Number(text))}
+        onPointerUp={(event) => value === null && p.onChange(Number(event.currentTarget.value))}
+        onKeyDown={(event) => {
+          if (value !== null) return;
+          if (event.key === 'Home') p.onChange(min);
+          else if (event.key === 'End') p.onChange(max);
+        }}
+        onBlur={p.onBlur}
+      />
+      <output className="bui-slider-value" htmlFor={p.id} role="none">
+        {readout}
+      </output>
+      <Button
+        className="bui-button bui-slider-clear"
+        disabled={p.disabled || value === null}
+        onClick={() => {
+          p.onChange(null);
+          input.current?.focus();
+        }}
+      >
+        {messages.clear}
+      </Button>
+    </div>
+  );
+}
+
 function NumberEdit(p: FieldEditProps<number | null>) {
+  if (p.props.control === 'slider') return <SliderEdit {...p} />;
   return (
     <NumberField.Root
       id={p.id}
@@ -248,7 +310,8 @@ function NumberEdit(p: FieldEditProps<number | null>) {
       onValueChange={(value) => p.onChange(value)}
       min={p.field.validation?.min}
       max={p.field.validation?.max}
-      step={typeof p.props.step === 'number' ? p.props.step : undefined}
+      step={typeof p.props.step === 'number' ? p.props.step : p.props.integer === true ? 1 : undefined}
+      format={p.props.integer === true ? { maximumFractionDigits: 0 } : undefined}
     >
       <NumberField.Group className="bui-number-group">
         <NumberField.Decrement className="bui-number-button" aria-label="Decrease">

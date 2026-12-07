@@ -164,3 +164,11 @@
   .bui-section-body { grid-template-columns: minmax(0, 1fr); }
   .bui-section-body > * { grid-column: auto; }
 }
+
+/* A slider: a full-width native range with a 44px touch target, its readout and a Clear button. */
+.bui-slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; }
+.bui-slider-input { grid-column: 1 / -1; width: 100%; min-height: 44px; margin: 0; accent-color: var(--bui-accent, currentColor); touch-action: pan-y; }
+.bui-slider-value { font-variant-numeric: tabular-nums; }
+.bui-slider[data-unset] .bui-slider-value { opacity: 0.7; }
+.bui-slider-clear { justify-self: end; min-height: 44px; }
+@media (forced-colors: active) { .bui-slider-input { accent-color: Highlight; } }

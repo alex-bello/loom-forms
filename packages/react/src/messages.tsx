@@ -16,6 +16,10 @@ export interface FormMessages extends CoreMessages {
   emptyValue: string;
   /** The empty first option of a dropdown without its own `placeholder`. */
   selectPlaceholder: string;
+  /** A slider that has not been moved yet: its readout, and its spoken value. */
+  notSet: string;
+  /** The button that returns a slider to "not set". */
+  clear: string;
   /** The label of a date range's first control. */
   rangeStart: string;
   /** The label of a date range's second control. */
@@ -45,6 +49,8 @@ export const defaultFormMessages: FormMessages = {
   submitting: 'Submitting…',
   emptyValue: '—',
   selectPlaceholder: 'Select…',
+  notSet: 'Not set',
+  clear: 'Clear',
   rangeStart: 'Start date',
   rangeEnd: 'End date',
   unknownField: (type, id) => `Unknown field type “${type}” for field “${id}”`,

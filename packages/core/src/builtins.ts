@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isValidDate, isValidDateTime, readBounds } from './dates';
 import { defaultCoreMessages, type FieldFormContext } from './messages';
 import { isPlainRecord } from './plainObjects';
-import { createRegistry, type FieldTypeCore } from './registry';
+import { createRegistry, resolveFieldProps, type FieldCheckIssue, type FieldTypeCore } from './registry';
 import { conditionSchema, MAX_RULE_MESSAGE_LENGTH, type Condition, type FieldDef } from './schema';
 
 export interface SelectOption {
@@ -85,15 +85,50 @@ export const textareaFieldType: FieldTypeCore<string> = {
   toText: valueToText,
 };
 
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * A number, or `null` when none was given. `props.control: 'slider'` asks for a
+ * slider between `validation.min` and `max` (both required, see `checkField`);
+ * `props.integer` accepts whole numbers only. `props.unit` is shown after the value.
+ */
 export const numberFieldType: FieldTypeCore<number | null> = {
   type: 'number',
   label: 'Number',
   emptyValue: null,
-  propsSchema: z.strictObject({ step: z.number().positive().optional() }),
+  defaultProps: { control: 'input', integer: false },
+  propsSchema: z.strictObject({
+    step: z.number().positive().optional(),
+    control: z.enum(['input', 'slider']).optional(),
+    integer: z.boolean().meta({ title: 'Integer only' }).optional(),
+    unit: z.string().optional(),
+  }),
   // Locale-neutral on purpose; replace `toText` for locale formatting.
   toText: valueToText,
-  validate: (value, field, context) =>
-    typeof value === 'number' && Number.isFinite(value) ? undefined : (context?.messages ?? defaultCoreMessages).notANumber(field),
+  validate: (value, field, context) => {
+    const messages = context?.messages ?? defaultCoreMessages;
+    if (!isFiniteNumber(value)) return messages.notANumber(field);
+    return resolveFieldProps(numberFieldType, field).integer === true && !Number.isInteger(value) ? messages.notAnInteger(field) : undefined;
+  },
+  checkField: (field) => {
+    const props = resolveFieldProps(numberFieldType, field);
+    const issues: FieldCheckIssue[] = [];
+    if (props.control === 'slider') {
+      const { min, max } = field.validation ?? {};
+      for (const [name, bound] of [['min', min], ['max', max]] as const) {
+        if (!isFiniteNumber(bound)) {
+          issues.push({ path: ['validation', name], message: `A slider needs validation.${name}`, severity: 'error' });
+        }
+      }
+      if (isFiniteNumber(min) && isFiniteNumber(max) && min > max) {
+        issues.push({ path: ['validation', 'max'], message: 'validation.min must not be greater than validation.max', severity: 'error' });
+      }
+    }
+    if (props.integer === true && typeof props.step === 'number' && !Number.isInteger(props.step)) {
+      issues.push({ path: ['props', 'step'], message: 'step is not a whole number, but integer only allows whole numbers', severity: 'warning' });
+    }
+    return issues;
+  },
 };
 
 export const checkboxFieldType: FieldTypeCore<boolean> = {

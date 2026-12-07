@@ -125,6 +125,7 @@ Replacing a component means taking on what it did for accessibility.
 
 - **Screen readers:** checked with VoiceOver only (see the checklist below). NVDA and JAWS are untested.
 - **Date fields:** covered by axe and by keyboard tests (focus on a failed submit, an error shown only once focus leaves the date range, not while it moves between its two controls), but **not yet by the VoiceOver checklist**: step 27 is to be run. The native date and datetime-local controls look and are read differently between browsers and operating systems. In the Base UI adapter the range's two inputs are not bound to Base UI's `Field`, so they point at its description and error by id (tested).
+- **Slider (`number` with `props.control: "slider"`):** covered by axe and by keyboard tests (unset, set, Home and End, Clear and its focus), but **not yet by the VoiceOver checklist**: step 28 is to be run. Two choices rest on that run: the visible readout is an `<output>` with `role="none"`, so a drag does not announce through its implicit live region and the spoken value comes from `aria-valuetext` ("Not set", "42", "42 points"); and Clear stays in place, disabled while the slider is unset, and returns focus to the slider.
 - **Tab stops in the outline:** each row is two (its handle and its name), so long forms take many Tab presses. A tree with arrow-key navigation would shorten this.
 - **The status line while dragging** is sticky at the bottom of the viewport. Near the bottom edge, it can cover the row being dragged (WCAG 2.4.11). Scrolling a little shows it.
 - **Forced colors:** the CSS is in place, but the axe and keyboard runs were done without forced-colors emulation. Check with Chrome DevTools: Rendering → Emulate CSS media feature `forced-colors: active`.
@@ -196,5 +197,9 @@ Run with VoiceOver (⌘F5) in Safari and in Chrome on macOS, using `pnpm dev`, w
 **Dates** (edit form, sample form's Travel section, both renderers):
 
 27. Tab to "Hotel nights". *Expected:* the group is read as "Hotel nights", then "Start date" with the field's description ("First and last night, if we are booking your room."). Pick a start date only, Tab to "End date", and Tab on past it. *Expected:* no error is shown while focus is between the two controls, and "Enter both a start date and an end date" is shown once it has left the group. Press Submit. *Expected:* focus moves to "Start date", read as "invalid data" with that message; Tab to "End date": read as "invalid data" with the same message. Then pick an end date before the start. *Expected:* "The end date must not be before the start date" is read with either control.
+
+**Slider** (edit form, sample form's "Rate the venue" and "Music volume", both renderers):
+
+28. Tab to "Rate the venue". *Expected:* read as a slider named "Rate the venue" with its description, and "Not set" as its value. Press Right Arrow. *Expected:* the value is read as "2 points" and the readout shows it. Press Home, then End. *Expected:* "1 points" and "100 points". Tab to "Clear" and press Enter. *Expected:* focus returns to the slider and it is read as "Not set". Then, with it unset, press Home. *Expected:* "1 points" (an unset slider has no change event, so this is set by the key itself). Submit with the field required (add `"required": true` in the JSON editor) and unset. *Expected:* focus moves to the slider, read as "invalid data" with "This field is required".
 
 Record any finding with its step number. Fix it, or add it to the known limitations with the reason.

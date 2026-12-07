@@ -21,6 +21,8 @@ export interface ValidationMessages {
 export interface CoreMessages extends ValidationMessages {
   /** A number field holding something that isn't a number. */
   notANumber(field: FieldDef): string;
+  /** A number field with `props.integer` holding a number that has a fractional part. */
+  notAnInteger(field: FieldDef): string;
   /** A select holding a value that isn't one of its options. */
   invalidOption(field: FieldDef): string;
   /** A date field holding something that isn't a valid `YYYY-MM-DD` date. */
@@ -64,6 +66,7 @@ export const defaultValidationMessages: ValidationMessages = {
 export const defaultCoreMessages: CoreMessages = {
   ...defaultValidationMessages,
   notANumber: () => 'Must be a number',
+  notAnInteger: () => 'Must be a whole number',
   invalidOption: () => 'Choose one of the listed options',
   invalidDate: () => 'Enter a valid date',
   invalidDateTime: () => 'Enter a valid date and time',
