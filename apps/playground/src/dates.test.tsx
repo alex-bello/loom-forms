@@ -151,3 +151,21 @@ describe('the date fields of the sample form as text', () => {
     expect(renderMarkdown(definition, values, registries.default)).toContain('- **Hotel nights:** 2026-12-12/2026-12-14');
   });
 });
+
+describe.each(renderers)('the cross-field rule of the sample form with %s', (_name, renderer, wrap) => {
+  const registry = registries[renderer];
+
+  it('rejects a departure before the arrival, and accepts it on or after', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(wrap(<Form definition={definition} registry={registry} onSubmit={onSubmit} />));
+    change(travel().getByLabelText('Arrival date'), '2026-12-12');
+    change(travel().getByLabelText('Departure date'), '2026-12-11');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect((await screen.findAllByText('Your departure cannot be before your arrival')).length).toBeGreaterThan(0);
+    change(travel().getByLabelText('Departure date'), '2026-12-12');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(screen.queryByText('Your departure cannot be before your arrival')).toBeNull();
+  });
+});

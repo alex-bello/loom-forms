@@ -160,6 +160,15 @@ export interface BuilderMessages {
   visibility: string;
   showIf: string;
   showIfDescription: string;
+  /** The group and JSON box for a field's cross-field rules (`validation.rules`). */
+  fieldRules: string;
+  rules: string;
+  rulesDescription: string;
+  rulesMustBeArray: string;
+  /** The JSON box for the form's `settings`. */
+  settings: string;
+  settingsDescription: string;
+  settingsMustBeObject: string;
 
   // Output and JSON
   output: string;
@@ -344,6 +353,15 @@ export const defaultBuilderMessages: BuilderMessages = {
   visibility: 'Visibility',
   showIf: 'Show only when (showIf)',
   showIfDescription: 'A condition as JSON, e.g. {"field": "attending", "equals": true}. Leave empty to always show.',
+  fieldRules: 'Cross-field rules',
+  rules: 'Rules (JSON)',
+  rulesDescription:
+    'An array of rules that compare this answer with other fields, e.g. [{"require": {"field": "end", "gte": {"field": "start"}}, "message": "End must not be before start"}]. A rule can start with "if" so it applies only sometimes. Leave empty for none.',
+  rulesMustBeArray: 'Rules must be an array of rules',
+  settings: 'Settings (JSON)',
+  settingsDescription:
+    'Named values that conditions can compare with, e.g. {"passThreshold": 70}, used as {"setting": "passThreshold"}. Leave empty for none.',
+  settingsMustBeObject: 'Settings must be a JSON object of text, number or true/false values',
 
   output: 'Output',
   preview: 'Preview',

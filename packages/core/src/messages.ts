@@ -1,4 +1,4 @@
-import type { FieldDef, RepeatDef } from './schema';
+import type { Condition, FieldDef, FormValues, RepeatDef } from './schema';
 
 /**
  * Error messages for the generic validation rules. Part of `CoreMessages`;
@@ -93,6 +93,25 @@ export type MessageOverrides<T> = Partial<T> | (Partial<T> & { readonly [key: st
  */
 export interface FieldTypeContext {
   messages: CoreMessages;
+  /**
+   * The rest of the form, while a value is being validated by `validateField`
+   * with one (`validateForm` always supplies it). Absent when a type is called
+   * on its own, so a type that reads it must work without it.
+   */
+  form?: FieldFormContext;
+}
+
+/**
+ * What a field's validation can read about the form around it, scoped to the
+ * field: for a field in a repeating group, `evaluate` reads that item's values.
+ */
+export interface FieldFormContext {
+  /** Every value in the form, as the user entered them (hidden fields included; use `evaluate` to read like a condition does). */
+  values: FormValues;
+  /** Whether a condition holds, evaluated exactly as `showIf` is: hidden or empty fields read as missing. */
+  evaluate(condition: Condition): boolean;
+  /** The value of one of the form's `settings`, or `undefined` if there is none by that name. */
+  setting(name: string): string | number | boolean | undefined;
 }
 
 /**

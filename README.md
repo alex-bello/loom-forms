@@ -192,6 +192,38 @@ A field with `showIf` is shown only while its condition holds. Conditions are JS
 - `onChange` reports the full live values, including hidden ones. `onSubmit` receives `getSubmittedValues(def, values, registry)`: the same values without hidden fields. Parent objects are kept even if that empties them.
 - `checkDefinition` reports references to unknown fields, a field depending on itself and reference cycles as errors (fields in a cycle are always hidden), and a number operand of `gt` / `gte` / `lt` / `lte` on a built-in text, paragraph, checkbox, select, date, datetime or date range field, or a string operand on a text, paragraph, checkbox, select, number or date range field, as warnings. A string operand that is not a valid value of the `date` or `datetime` field it is compared with (`"soon"`, `"2023-02-29"`, a date for a datetime field) is an error. Other custom types are not checked; a type named `date`, `datetime` or `date-range` is checked by its name, even if it replaces the built-in.
 - **Inside a repeating group, conditions are scoped to the item.** A field that references another field of the same group reads that field *in the same item*, so ticking "Has allergies" in one child shows the details for that child only. A field outside the group cannot reference the group's fields (`checkDefinition` reports it as an error), but it can reference the group itself, which reads its array (`isEmpty` / `isNotEmpty` work; `gt` and the like on a group are a warning). A hidden group hides all its items, and `getSubmittedValues` leaves it out entirely.
+### Cross-field rules and form settings
+
+`gt` / `gte` / `lt` / `lte` also take `{ "field": "<id>" }` (another field's value) or `{ "setting": "<name>" }` (a value from the form's `settings`) as their operand. A `{ field }` operand is read exactly as `field` is: hidden or empty reads as missing, and inside a repeating group it reads the same item. An operand that cannot be resolved, or whose type differs from the tested value (a number against a string, a boolean setting), makes the comparison `false`, so guard a rule with `if` when the other field may be empty.
+
+```json
+{
+  "settings": { "passThreshold": 70 },
+  "fields": [
+    { "id": "scanStarted", "type": "date" },
+    {
+      "id": "scanEnded",
+      "type": "date",
+      "validation": {
+        "rules": [
+          {
+            "if": { "field": "scanStarted", "isNotEmpty": true },
+            "require": { "field": "scanEnded", "gte": { "field": "scanStarted" } },
+            "message": "The scan cannot end before it started"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+- `settings` holds at most 50 named strings, numbers or booleans; names are letters, digits and underscores, without dots.
+- `validation.rules` holds at most 10 rules per field; a message is 1-200 characters and each condition follows the same depth limit as `showIf`. After the field's own checks pass, and only for a non-empty value, every rule whose `if` holds (default: always) must have `require` hold, otherwise the field's error is the rule's `message`. A rule only reads values; it does not make a field visible or hidden, so it cannot create a reference cycle. A `showIf` that reads another field through an operand does depend on it.
+- `validateForm` evaluates rules (in the browser and on a server alike). `validateField` takes the form as an optional fifth argument and skips rules without it. A field type's `validate` receives the same thing as `context.form` (`values`, `evaluate(condition)`, `setting(name)`).
+- `checkDefinition` reports an unknown field or setting in a rule or operand as an error, and an operand that holds a different kind of value than the field it is compared with as a warning.
+- **Upgrading and rolling back:** a definition with `settings`, `validation.rules` or an object operand is not understood by a reader without this support: it fails to parse. Update every backend that mirrors the condition table first.
+
 - `evaluateCondition` and `getVisibleFieldIds` are exported for server-side checks. A backend that validates submissions (for example in .NET) must implement the table above exactly.
 
 ## Read-only and text output

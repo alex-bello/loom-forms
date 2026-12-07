@@ -143,7 +143,7 @@ export interface ItemLocation {
 export type FieldPatch = Partial<Omit<FieldDef, 'id'>>;
 export type SectionPatch = Partial<Omit<SectionDef, 'id' | 'kind' | 'fields'>>;
 export type RepeatPatch = Partial<Omit<RepeatDef, 'id' | 'kind' | 'fields'>>;
-export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description'>>;
+export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description' | 'settings'>>;
 
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -322,7 +322,8 @@ export function duplicateItem(def: FormDef, id: string): { definition: FormDef; 
   const remap = (item: FormItem): FormItem => {
     let showIf = item.showIf;
     if (showIf) for (const [from, to] of renames) showIf = renameInCondition(showIf, from, to);
-    const out = { ...item, ...(showIf ? { showIf } : {}) } as FormItem;
+    let out = { ...item, ...(showIf ? { showIf } : {}) } as FormItem;
+    if (!isSection(out) && !isRepeat(out)) for (const [from, to] of renames) out = renameInRules(out, from, to);
     return isContainer(out) ? { ...out, fields: out.fields.map(remap) } : out;
   };
   const duplicate = copy(location.item);
@@ -359,13 +360,37 @@ export function updateForm(def: FormDef, patch: FormPatch): FormDef {
   return next as FormDef;
 }
 
+/** `{ "field": id }` operands of `gt` / `gte` / `lt` / `lte` follow a rename too. */
+const ORDER_KEYS = ['gt', 'gte', 'lt', 'lte'] as const;
+
 function renameInCondition(condition: Condition, from: string, to: string): Condition {
   const out: Condition = { ...condition };
   if (out.field === from) out.field = to;
+  for (const key of ORDER_KEYS) {
+    const operand = out[key];
+    if (typeof operand === 'object' && 'field' in operand && operand.field === from) out[key] = { field: to };
+  }
   if (out.all) out.all = out.all.map((child) => renameInCondition(child, from, to));
   if (out.any) out.any = out.any.map((child) => renameInCondition(child, from, to));
   if (out.not) out.not = renameInCondition(out.not, from, to);
   return out;
+}
+
+/** A field's `validation.rules` with `from` renamed to `to` in their conditions; `field` itself if it has none. */
+function renameInRules(field: FieldDef, from: string, to: string): FieldDef {
+  const rules = field.validation?.rules;
+  if (!rules) return field;
+  return {
+    ...field,
+    validation: {
+      ...field.validation,
+      rules: rules.map((rule) => ({
+        ...rule,
+        ...(rule.if ? { if: renameInCondition(rule.if, from, to) } : {}),
+        require: renameInCondition(rule.require, from, to),
+      })),
+    },
+  };
 }
 
 /** Moves a key in every item of a repeating group's `defaultValue`. */
@@ -378,7 +403,7 @@ function renameInItems(items: RepeatDef['defaultValue'], from: string, to: strin
 
 /**
  * Changes an item's ID. Renaming a field or repeating group also updates every
- * `showIf` that refers to it, and renaming a field inside a repeating group
+ * `showIf` and field rule that refers to it (including as an operand), and renaming a field inside a repeating group
  * updates the keys of the group's `defaultValue` items. Values already stored
  * under the old ID are not touched: a stored form needs a `rename` migration
  * step for them (`valuePath` gives its paths).
@@ -397,8 +422,10 @@ export function renameItem(def: FormDef, id: string, newId: string): FormDef {
   childrenOf(next, renamed.parent)[renamed.index] = { ...renamed.item, id: newId } as FormItem;
   if (!isSection(location.item)) {
     for (const { item, parent, index } of listItems(next)) {
-      if (!item.showIf) continue;
-      childrenOf(next, parent)[index] = { ...item, showIf: renameInCondition(item.showIf, id, newId) } as FormItem;
+      let updated: FormItem = item;
+      if (updated.showIf) updated = { ...updated, showIf: renameInCondition(updated.showIf, id, newId) } as FormItem;
+      if (!isSection(updated) && !isRepeat(updated)) updated = renameInRules(updated, id, newId);
+      if (updated !== item) childrenOf(next, parent)[index] = updated;
     }
     if (location.repeat !== undefined) {
       const group = findItem(next, location.repeat)!;

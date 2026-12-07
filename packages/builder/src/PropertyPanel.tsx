@@ -1,6 +1,9 @@
 import {
   conditionSchema,
   FIELD_ID_PATTERN,
+  formDefSchema,
+  MAX_FIELD_RULES,
+  validationRuleSchema,
   formatIssuePath,
   getPath,
   isDateFieldType,
@@ -254,6 +257,34 @@ export interface PropertyPanelProps {
   movedValues?: readonly ValuePathChange[] | undefined;
 }
 
+/** Problems with a field's rules, or none: an array of at most `MAX_FIELD_RULES` that the schema accepts. */
+function ruleProblems(value: unknown, messages: BuilderMessages): string[] {
+  if (!Array.isArray(value)) return [messages.rulesMustBeArray];
+  const problems = value.length > MAX_FIELD_RULES ? [`A field may have at most ${MAX_FIELD_RULES} rules`] : [];
+  value.forEach((rule, index) => {
+    const result = validationRuleSchema.safeParse(rule);
+    if (!result.success) {
+      problems.push(...result.error.issues.map((issue) => `${formatIssuePath([index, ...issue.path])}: ${issue.message}`));
+    }
+  });
+  return problems;
+}
+
+/** Problems with the form's settings, or none: the schema's own check, so the limits stay in one place. */
+function settingsProblems(value: unknown, messages: BuilderMessages): string[] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return [messages.settingsMustBeObject];
+  const result = formDefSchema.shape.settings.safeParse(value);
+  return result.success ? [] : result.error.issues.map((issue) => `${formatIssuePath(issue.path) || '(settings)'}: ${issue.message}`);
+}
+
+/** `validation` with `rules` as given: the panel form knows the other rules, never these. */
+function withFieldRules(validation: unknown, rules: unknown): unknown {
+  const rest = typeof validation === 'object' && validation !== null ? { ...(validation as Record<string, unknown>) } : {};
+  delete rest.rules;
+  if (rules !== undefined) rest.rules = rules;
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
 function conditionProblems(value: unknown): string[] {
   const result = conditionSchema.safeParse(value);
   return result.success ? [] : result.error.issues.map((issue) => `${formatIssuePath(issue.path) || '(condition)'}: ${issue.message}`);
@@ -393,6 +424,13 @@ function FormProperties({ definition, panelRegistry, issues, commit }: PropertyP
         }}
       />
       {error && <p className="lf-builder-error" role="alert">{error}</p>}
+      <JsonBox
+        label={messages.settings}
+        description={messages.settingsDescription}
+        value={definition.settings}
+        validate={(value) => settingsProblems(value, messages)}
+        onChange={(settings) => commit(updateForm(definition, { settings: settings as FormDef['settings'] }), 'form:settings')}
+      />
       <p className="lf-builder-hint">
         {messages.versionHint(definition.version)}
         {definition.migrations && ` ${messages.migrationsHint(definition.migrations.length)}`}
@@ -494,6 +532,8 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
         registry={panelRegistry}
         onChanges={(changes) => {
           const { id, ...rest } = changes;
+          // The panel's copy of `validation` never saw the rules box's edits, so it must not overwrite them.
+          if ('validation' in rest) rest.validation = withFieldRules(rest.validation, field.validation?.rules);
           let next: FormDef | undefined = definition;
           let currentId = field.id;
           if ('id' in changes) {
@@ -508,6 +548,21 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
       />
       {error && <p className="lf-builder-error" role="alert">{error}</p>}
       <ValuePathNotes definition={definition} item={field} renamedFrom={renamedFrom} movedValues={props.movedValues} />
+      <Group title={messages.fieldRules}>
+        <JsonBox
+          label={messages.rules}
+          description={messages.rulesDescription}
+          value={field.validation?.rules}
+          rows={6}
+          validate={(value) => ruleProblems(value, messages)}
+          onChange={(rules) =>
+            commit(
+              updateItem(definition, field.id, { validation: withFieldRules(field.validation, rules) as FieldDef['validation'] }),
+              `${selectionToken}:rules`,
+            )
+          }
+        />
+      </Group>
       <Group title={messages.defaultValue}>
         <DefaultValueEditor {...props} />
       </Group>

@@ -24,9 +24,9 @@ describe('gt, gte, lt and lte with a string operand', () => {
     expect(parse({ field: 'day', lt: { on: '2026-12-03' } }).success).toBe(false);
   });
 
-  it('is in the JSON Schema export as a number or a string', () => {
+  it('is in the JSON Schema export as a number, a string or a reference', () => {
     const json = JSON.stringify(formDefJsonSchema());
-    for (const operator of ['gt', 'gte', 'lt', 'lte']) expect(json).toContain(`"${operator}":{"type":["number","string"]}`);
+    for (const operator of ['gt', 'gte', 'lt', 'lte']) expect(json).toContain(`"${operator}":{"anyOf":[{"type":"number"},{"type":"string"},{"type":"object"`);
   });
 
   it.each([

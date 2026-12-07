@@ -1,6 +1,6 @@
 import { getFormVisibility, isFieldEmpty } from './conditions';
 import { getPath } from './paths';
-import { fieldTypeContext, type CoreMessages, type MessageOverrides } from './messages';
+import { fieldTypeContext, type CoreMessages, type FieldFormContext, type MessageOverrides } from './messages';
 import type { FieldRegistry } from './registry';
 import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormItem, type FormValues, type RepeatDef } from './schema';
 import { isRepeat, isSection, itemFieldPath, repeatItems } from './tree';
@@ -31,18 +31,24 @@ export function validateRepeat(
 
 /**
  * Validates one value. Order: required, then generic rules (min/max for
- * numbers; length and pattern for strings), then the type's own `validate`.
- * Empty, non-required values skip the rules. Unknown types are not validated.
+ * numbers; length and pattern for strings), then the type's own `validate`,
+ * then the field's cross-field `validation.rules`. Empty, non-required values
+ * skip the rules. Unknown types are not validated.
+ *
+ * `form` is what the field can read of the rest of the form; `validateForm`
+ * supplies it. Without it, cross-field rules cannot be evaluated and are
+ * skipped, and the type's `validate` sees no `context.form`.
  */
 export function validateField(
   field: FieldDef,
   value: unknown,
   registry: FieldRegistry,
   messages?: MessageOverrides<CoreMessages>,
+  form?: FieldFormContext,
 ): string | undefined {
   const fieldType = registry.get(field.type);
   if (!fieldType) return undefined;
-  const context = fieldTypeContext(messages);
+  const context = form ? { ...fieldTypeContext(messages), form } : fieldTypeContext(messages);
 
   const empty = isFieldEmpty(fieldType, value);
   if (empty) return field.required ? context.messages.required(field) : undefined;
@@ -57,7 +63,12 @@ export function validateField(
     if (rules.maxLength !== undefined && value.length > rules.maxLength) return context.messages.maxLength(rules.maxLength, field);
     if (rules.pattern !== undefined && !new RegExp(rules.pattern).test(value)) return context.messages.pattern(field);
   }
-  return fieldType.validate?.(value, field, context);
+  const typeError = fieldType.validate?.(value, field, context);
+  if (typeError !== undefined || !form) return typeError;
+  for (const rule of rules.rules ?? []) {
+    if ((rule.if === undefined || form.evaluate(rule.if)) && !form.evaluate(rule.require)) return rule.message;
+  }
+  return undefined;
 }
 
 /**
@@ -90,7 +101,13 @@ export function validateForm(
         // Hidden fields are never validated, so a hidden `required` field cannot block submit.
         if (!visibility.field(entry.id, item?.index)) continue;
         const path = item ? itemFieldPath(item.repeat, item.index, entry.id) : entry.id;
-        const error = validateField(entry, getPath(values, path), registry, messages);
+        const scope = item;
+        const form: FieldFormContext = {
+          values,
+          evaluate: (condition) => visibility.evaluate(condition, scope),
+          setting: (name) => visibility.setting(name),
+        };
+        const error = validateField(entry, getPath(values, path), registry, messages, form);
         if (error !== undefined) errors[path] = error;
       }
     }

@@ -132,6 +132,23 @@
           "description": "First and last night, if we are booking your room.",
           "props": { "min": "2026-12-09", "max": "2026-12-15" },
           "span": 2
+        },
+        {
+          "id": "departureDate",
+          "type": "date",
+          "label": "Departure date",
+          "description": "Cannot be before your arrival date.",
+          "props": { "min": "2026-12-10", "max": "2026-12-16" },
+          "span": 2,
+          "validation": {
+            "rules": [
+              {
+                "if": { "field": "arrivalDate", "isNotEmpty": true },
+                "require": { "field": "departureDate", "gte": { "field": "arrivalDate" } },
+                "message": "Your departure cannot be before your arrival"
+              }
+            ]
+          }
         }
       ]
     },

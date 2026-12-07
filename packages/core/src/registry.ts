@@ -195,7 +195,9 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
  * `validation.min` and `max` on a date, datetime or date range field are
  * warnings (they only compare numbers; its bounds are `props.min` and `max`),
  * and `showIf` and migration problems are reported as described in
- * `checkConditions` and `checkMigrations`. The date checks go by type name, so a
+ * `checkConditions` and `checkMigrations` (that covers the conditions of
+ * `validation.rules` too: unknown fields and settings, mismatched operands);
+ * a rule with a blank message is an error. The date checks go by type name, so a
  * type that replaces `date`, `datetime` or `date-range` is checked like it.
  *
  * A `''` default is a warning when the field starts empty instead (see
@@ -215,6 +217,15 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
     severity: 'warning',
   });
   for (const { field, path } of locateFields(def)) {
+    // A blank message passes the schema (it has a character) but shows the user nothing.
+    field.validation?.rules?.forEach((rule, index) => {
+      if (rule.message.trim() !== '') return;
+      issues.push({
+        path: formatIssuePath([...path, 'validation', 'rules', index, 'message']),
+        message: 'Rule message is empty; say what the user should change',
+        severity: 'error',
+      });
+    });
     const fieldType = registry.get(field.type);
     if (!fieldType) {
       issues.push({

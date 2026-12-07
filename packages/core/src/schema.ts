@@ -37,6 +37,14 @@ export const validationRulesSchema = z.strictObject({
   pattern: z.string().refine(isValidRegExp, 'Invalid regular expression').optional(),
   /** Message shown when `pattern` does not match. */
   patternMessage: z.string().optional(),
+  /**
+   * Cross-field rules, checked after the type's own checks pass and only for a
+   * non-empty value: for every rule whose `if` holds (default: always),
+   * `require` must hold too, else the field's error is the rule's `message`.
+   */
+  get rules() {
+    return z.array(validationRuleSchema).max(MAX_FIELD_RULES, `A field may have at most ${MAX_FIELD_RULES} rules`).optional();
+  },
 });
 
 const fieldIdSchema = z
@@ -67,8 +75,35 @@ export const CONDITION_COMBINATORS = ['all', 'any', 'not'] as const;
 /** How deeply `all` / `any` / `not` may nest inside one `showIf`. */
 export const MAX_CONDITION_DEPTH = 8;
 
-/** What `gt` / `gte` / `lt` / `lte` compare a value with: a number, or a string (such as a date). */
-const orderOperand = z.union([z.number(), z.string()]);
+/** Names of form settings: field-ID style, without dots, and never a prototype key. */
+const settingNameSchema = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Setting names are letters, digits and underscores, and do not start with a digit')
+  .refine((name) => !FORBIDDEN_PATH_SEGMENTS.has(name), 'Setting name may not be "__proto__", "prototype" or "constructor"');
+
+/** The most settings a form may define. */
+export const MAX_FORM_SETTINGS = 50;
+
+/** The most cross-field rules one field may have. */
+export const MAX_FIELD_RULES = 10;
+
+/** Longest message of a cross-field rule. */
+export const MAX_RULE_MESSAGE_LENGTH = 200;
+
+/**
+ * What `gt` / `gte` / `lt` / `lte` compare a value with: a number, a string
+ * (such as a date), `{ "field": id }` for another field's value, or
+ * `{ "setting": name }` for one of the form's `settings`.
+ */
+const orderOperand = z.union([
+  z.number(),
+  z.string(),
+  z.strictObject({ field: fieldIdSchema }),
+  z.strictObject({ setting: settingNameSchema }),
+]);
+
+/** What an order operator compares with; see `conditionSchema`. */
+export type ConditionOperand = z.infer<typeof orderOperand>;
 
 /**
  * A visibility condition: data, never code. Either a leaf,
@@ -123,6 +158,18 @@ export const conditionSchema = z
   });
 
 export type Condition = z.infer<typeof conditionSchema>;
+
+/** One cross-field rule of a field's `validation.rules`. */
+export const validationRuleSchema = z.strictObject({
+  /** The rule applies only while this holds. Without it, the rule always applies. */
+  if: conditionSchema.optional(),
+  /** What must hold for the value to be accepted. */
+  require: conditionSchema,
+  /** The field's error when the rule applies and `require` does not hold. */
+  message: z.string().min(1, 'A rule needs a message').max(MAX_RULE_MESSAGE_LENGTH, `A rule message is at most ${MAX_RULE_MESSAGE_LENGTH} characters`),
+});
+
+export type ValidationRule = z.infer<typeof validationRuleSchema>;
 
 /** Nesting depth of a condition: a leaf is 1. */
 function conditionDepth(condition: Condition): number {
@@ -266,6 +313,14 @@ export const formDefSchema = z
      * for this version, applied in order. See `migrateValues`.
      */
     migrations: z.array(migrationStepSchema).optional(),
+    /**
+     * Named constants that conditions can compare with, as `{ "setting": name }`
+     * (e.g. `passThreshold: 70`). At most `MAX_FORM_SETTINGS`.
+     */
+    settings: z
+      .record(settingNameSchema, z.union([z.string(), z.number(), z.boolean()]))
+      .refine((settings) => Object.keys(settings).length <= MAX_FORM_SETTINGS, `A form may have at most ${MAX_FORM_SETTINGS} settings`)
+      .optional(),
   })
   .superRefine((def, ctx) => {
     const tooDeep = (showIf: Condition | undefined) => showIf !== undefined && conditionDepth(showIf) > MAX_CONDITION_DEPTH;
@@ -282,6 +337,11 @@ export const formDefSchema = z
     for (const { field, path } of fields) {
       claim(field.id, path);
       if (tooDeep(field.showIf)) ctx.addIssue({ code: 'custom', path: [...path, 'showIf'], message: depthMessage });
+      field.validation?.rules?.forEach((rule, index) => {
+        const at = [...path, 'validation', 'rules', index];
+        if (tooDeep(rule.if)) ctx.addIssue({ code: 'custom', path: [...at, 'if'], message: depthMessage });
+        if (tooDeep(rule.require)) ctx.addIssue({ code: 'custom', path: [...at, 'require'], message: depthMessage });
+      });
     }
     for (const { repeat, path, within } of repeats) {
       claim(repeat.id, path);

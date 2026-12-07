@@ -1,7 +1,7 @@
 import { isValidDate, isValidDateTime } from './dates';
 import { deletePath, getPath } from './paths';
 import type { AnyFieldTypeCore, FieldRegistry } from './registry';
-import { formatIssuePath, type Condition, type DefinitionIssue, type FieldDef, type FormDef, type FormValues, type RepeatDef } from './schema';
+import { formatIssuePath, type Condition, type ConditionOperand, type DefinitionIssue, type FieldDef, type FormDef, type FormValues, type RepeatDef } from './schema';
 import {
   formRepeats,
   formSections,
@@ -50,18 +50,19 @@ const ORDER_OPERATORS = ['gt', 'gte', 'lt', 'lte'] as const;
 type OrderOperator = (typeof ORDER_OPERATORS)[number];
 
 /**
- * `gt` / `gte` / `lt` / `lte`. A number operand compares with a value that is a
- * finite number. A string operand compares with a value that is a string, in
- * code-unit order (JavaScript's `<` on strings), which is time order for
- * canonical `date` and `datetime` values. Any other value never satisfies one.
+ * `gt` / `gte` / `lt` / `lte`. A finite number compares with a finite number.
+ * A string compares with a string, in code-unit order (JavaScript's `<` on
+ * strings), which is time order for canonical `date` and `datetime` values.
+ * Anything else, including an operand that could not be resolved
+ * (`undefined`), never satisfies one.
  */
-function compareOrder(operator: OrderOperator, value: unknown, operand: number | string): boolean {
+function compareOrder(operator: OrderOperator, value: unknown, operand: unknown): boolean {
   const order =
-    typeof operand === 'number'
+    isFiniteNumber(operand)
       ? isFiniteNumber(value)
         ? sign(value, operand)
         : undefined
-      : typeof value === 'string'
+      : typeof operand === 'string' && typeof value === 'string'
         ? sign(value, operand)
         : undefined;
   if (order === undefined) return false;
@@ -104,12 +105,14 @@ class Visibility {
   private readonly path: NodeKey[] = [];
   /** Nodes found on a reference cycle; always hidden. */
   private readonly cyclic = new Set<NodeKey>();
+  private readonly settings: FormDef['settings'];
 
   constructor(
     def: FormDef,
     private readonly values: FormValues,
     private readonly registry: FieldRegistry,
   ) {
+    this.settings = def.settings;
     for (const location of locateFields(def)) this.fields.set(location.field.id, location);
     for (const location of formSections(def)) this.sections.set(location.section.id, location);
     for (const location of formRepeats(def)) this.repeats.set(location.repeat.id, location);
@@ -183,6 +186,24 @@ class Visibility {
     return undefined;
   }
 
+  /** The value of a form setting, or `undefined` if the form has no such setting. */
+  setting(name: string): string | number | boolean | undefined {
+    return this.settings && Object.hasOwn(this.settings, name) ? this.settings[name] : undefined;
+  }
+
+  /**
+   * What an order operator compares with. A `{ field }` operand is read like
+   * `condition.field`, and an empty answer reads as missing; a `{ setting }`
+   * operand is the setting's value. `undefined` when it cannot be resolved.
+   */
+  private operand(operand: ConditionOperand, scope: Scope): unknown {
+    if (typeof operand !== 'object') return operand;
+    if ('setting' in operand) return this.setting(operand.setting);
+    const value = this.read(operand.field, scope);
+    const fieldType = this.registry.get(this.fields.get(operand.field)?.field.type ?? '');
+    return isFieldEmpty(fieldType, value) ? undefined : value;
+  }
+
   evaluate(condition: Condition, scope: Scope = undefined): boolean {
     if (condition.all) return condition.all.every((child) => this.evaluate(child, scope));
     if (condition.any) return condition.any.some((child) => this.evaluate(child, scope));
@@ -195,7 +216,7 @@ class Visibility {
     if (condition.in !== undefined) return condition.in.some((option) => jsonEqual(value, option));
     if (condition.notIn !== undefined) return !condition.notIn.some((option) => jsonEqual(value, option));
     const operator = ORDER_OPERATORS.find((candidate) => condition[candidate] !== undefined);
-    if (operator) return compareOrder(operator, value, condition[operator]!);
+    if (operator) return compareOrder(operator, value, this.operand(condition[operator]!, scope));
 
     const fieldType = this.registry.get(this.fields.get(condition.field)?.field.type ?? '');
     const empty = isFieldEmpty(fieldType, value);
@@ -216,6 +237,13 @@ export function evaluateCondition(condition: Condition, values: FormValues, def:
 
 /** What is visible for one set of values. Each answer is computed once and remembered. */
 export interface FormVisibility {
+  /**
+   * Whether a condition holds. For a condition on fields of a repeating group,
+   * give the item (the group and the item's index) whose values it reads.
+   */
+  evaluate(condition: Condition, item?: { repeat: RepeatDef; index: number }): boolean;
+  /** The value of a form setting, or `undefined` if the form has no such setting. */
+  setting(name: string): string | number | boolean | undefined;
   /** Whether a field is visible; for a field inside a repeating group, pass the item's index. */
   field(id: string, index?: number): boolean;
   /** Whether a section is visible; for a section inside a repeating group, pass the item's index. */
@@ -230,6 +258,8 @@ export interface FormVisibility {
 export function getFormVisibility(def: FormDef, values: FormValues, registry: FieldRegistry): FormVisibility {
   const visibility = new Visibility(def, values, registry);
   return {
+    evaluate: (condition, item) => visibility.evaluate(condition, item),
+    setting: (name) => visibility.setting(name),
     field: (id, index) => visibility.isVisible(id, index),
     section: (id, index) => visibility.isSectionVisible(id, index),
     repeat: (id) => visibility.isRepeatVisible(id),
@@ -300,10 +330,20 @@ const DATE_OPERANDS: ReadonlyMap<string, { isValid: (value: unknown) => boolean;
 
 interface ConditionReference {
   field: string;
-  /** Path of the leaf condition, e.g. `['fields', 2, 'showIf', 'all', 0]`. */
+  /**
+   * Path of the leaf condition, e.g. `['fields', 2, 'showIf', 'all', 0]`; of the
+   * operator for a field named by an operand, so `[...path, 'field']` is always
+   * where the ID is written.
+   */
   path: PropertyKey[];
   /** The order operator the condition uses (`gt`, `gte`, `lt` or `lte`), with its operand. */
-  comparison: { operator: OrderOperator; operand: number | string } | undefined;
+  comparison: { operator: OrderOperator; operand: ConditionOperand } | undefined;
+}
+
+/** A setting named by an operand: `[...path, 'setting']` is where the name is written. */
+interface SettingReference {
+  name: string;
+  path: PropertyKey[];
 }
 
 function comparisonOf(condition: Condition): ConditionReference['comparison'] {
@@ -311,17 +351,26 @@ function comparisonOf(condition: Condition): ConditionReference['comparison'] {
   return operator ? { operator, operand: condition[operator]! } : undefined;
 }
 
-function collectReferences(condition: Condition, path: PropertyKey[], out: ConditionReference[]): void {
-  condition.all?.forEach((child, index) => collectReferences(child, [...path, 'all', index], out));
-  condition.any?.forEach((child, index) => collectReferences(child, [...path, 'any', index], out));
-  if (condition.not) collectReferences(condition.not, [...path, 'not'], out);
+function collectReferences(condition: Condition, path: PropertyKey[], out: ConditionReference[], settings: SettingReference[]): void {
+  condition.all?.forEach((child, index) => collectReferences(child, [...path, 'all', index], out, settings));
+  condition.any?.forEach((child, index) => collectReferences(child, [...path, 'any', index], out, settings));
+  if (condition.not) collectReferences(condition.not, [...path, 'not'], out, settings);
   if (condition.field !== undefined) {
-    out.push({
-      field: condition.field,
-      path,
-      comparison: comparisonOf(condition),
-    });
+    const comparison = comparisonOf(condition);
+    out.push({ field: condition.field, path, comparison });
+    const operand = comparison?.operand;
+    if (typeof operand === 'object') {
+      const at = [...path, comparison!.operator];
+      if ('field' in operand) out.push({ field: operand.field, path: at, comparison: undefined });
+      else settings.push({ name: operand.setting, path: at });
+    }
   }
+}
+
+/** The kind of value a built-in type holds, as far as order comparisons care; `undefined` for a custom type. */
+function comparisonKind(type: string): 'number' | 'date' | 'datetime' | 'other' | undefined {
+  if (type === 'number' || type === 'date' || type === 'datetime') return type;
+  return NON_DATE_TYPES.has(type) || NON_NUMERIC_TYPES.has(type) ? 'other' : undefined;
 }
 
 /** A field or section as a node of the dependency graph. */
@@ -340,7 +389,7 @@ interface GraphNode {
  * `datetime` fields; other types are not flagged, since only their author knows.
  */
 function checkComparison(
-  { operator, operand }: NonNullable<ConditionReference['comparison']>,
+  { operator, operand }: { operator: OrderOperator; operand: number | string },
   target: FieldDef,
 ): Pick<DefinitionIssue, 'message' | 'severity'> | undefined {
   const dateOperand = DATE_OPERANDS.get(target.type);
@@ -367,13 +416,109 @@ function checkComparison(
  * checkbox, select or date range fields, or on a repeating group, and date
  * comparisons on fields that are not dates (warnings); and a date operand that
  * is not a valid value of the `date` or `datetime` field it is compared with (error).
+ *
+ * Operands count too: `{ "field": id }` is a reference like `field` (an
+ * `showIf` that reads it depends on it, so cycles through operands are
+ * found), `{ "setting": name }` must name one of the form's `settings` (error),
+ * and comparing fields or settings that hold different kinds of value is a
+ * warning. The conditions of `validation.rules` are checked the same way
+ * except that they add no dependencies, since a rule decides no visibility.
  */
 export function checkConditions(def: FormDef, registry: FieldRegistry): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
   const fieldsById = new Map(locateFields(def).map((location) => [location.field.id, location] as const));
   const repeatsById = new Map(formRepeats(def).map((location) => [location.repeat.id, location] as const));
+  const settings = def.settings;
   const nodes = new Map<NodeKey, GraphNode>();
   const containerKey = (container: ContainerDef): NodeKey => (isRepeat(container) ? repeatKey(container.id) : sectionKey(container.id));
+
+  /**
+   * Checks the references in one condition. `edges` collects what a `showIf`
+   * depends on; a rule's conditions pass none, because a rule reads values but
+   * never decides what is visible, so it cannot take part in a cycle.
+   */
+  const checkReferences = (
+    condition: Condition,
+    path: PropertyKey[],
+    ownRepeat: RepeatDef | undefined,
+    selfId: string | undefined,
+    edges: Set<NodeKey> | undefined,
+  ) => {
+    const references: ConditionReference[] = [];
+    const settingReferences: SettingReference[] = [];
+    collectReferences(condition, path, references, settingReferences);
+    for (const reference of references) {
+      const at = formatIssuePath([...reference.path, 'field']);
+      if (reference.field === selfId) {
+        issues.push({ path: at, message: `Field "${reference.field}" cannot depend on itself`, severity: 'error' });
+        continue;
+      }
+      const repeat = repeatsById.get(reference.field)?.repeat;
+      if (repeat) {
+        edges?.add(repeatKey(repeat.id));
+        if (reference.comparison) {
+          const { operator, operand } = reference.comparison;
+          issues.push({
+            path: formatIssuePath([...reference.path, operator]),
+            message: `"${operator}" compares ${typeof operand === 'number' ? 'numbers' : typeof operand === 'string' ? 'dates' : 'values'}, but "${repeat.id}" is a repeating group`,
+            severity: 'warning',
+          });
+        }
+        continue;
+      }
+      const location = fieldsById.get(reference.field);
+      if (!location) {
+        issues.push({ path: at, message: `Condition references unknown field "${reference.field}"`, severity: 'error' });
+        continue;
+      }
+      const target = location.field;
+      if (location.repeat && location.repeat !== ownRepeat) {
+        issues.push({
+          path: at,
+          message: `Condition references "${target.id}" in repeating group "${location.repeat.id}"; only fields of the same group can refer to it`,
+          severity: 'error',
+        });
+        continue;
+      }
+      edges?.add(fieldKey(target.id));
+      if (reference.comparison && registry.has(target.type)) {
+        const issue = checkOperand(reference.comparison, target);
+        if (issue) issues.push({ path: formatIssuePath([...reference.path, reference.comparison.operator]), ...issue });
+      }
+    }
+    for (const reference of settingReferences) {
+      if (!settings || !Object.hasOwn(settings, reference.name)) {
+        issues.push({
+          path: formatIssuePath([...reference.path, 'setting']),
+          message: `Condition references unknown setting "${reference.name}"`,
+          severity: 'error',
+        });
+      }
+    }
+  };
+
+  /** What is wrong with comparing `target` with this operand, if anything. Unknown fields and settings are reported elsewhere. */
+  const checkOperand = (
+    { operator, operand }: NonNullable<ConditionReference['comparison']>,
+    target: FieldDef,
+  ): Pick<DefinitionIssue, 'message' | 'severity'> | undefined => {
+    if (typeof operand !== 'object') return checkComparison({ operator, operand }, target);
+    if ('setting' in operand) {
+      const value = settings && Object.hasOwn(settings, operand.setting) ? settings[operand.setting] : undefined;
+      if (value === undefined) return undefined;
+      return typeof value === 'boolean'
+        ? { message: `"${operator}" cannot compare "${target.id}" with the boolean setting "${operand.setting}"`, severity: 'warning' }
+        : checkComparison({ operator, operand: value }, target);
+    }
+    const other = fieldsById.get(operand.field)?.field;
+    if (!other || !registry.has(other.type)) return undefined;
+    const kinds = [comparisonKind(target.type), comparisonKind(other.type)];
+    if (kinds[0] === undefined || kinds[1] === undefined || (kinds[0] === kinds[1] && kinds[0] !== 'other')) return undefined;
+    return {
+      message: `"${operator}" compares "${target.id}" (${target.type}) with "${other.id}" (${other.type}), which do not hold comparable values`,
+      severity: 'warning',
+    };
+  };
 
   const addNode = (
     key: NodeKey,
@@ -387,49 +532,7 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
     selfId: string | undefined,
   ) => {
     const dependsOn = new Set<NodeKey>(parent ? [containerKey(parent)] : []);
-    if (showIf) {
-      const references: ConditionReference[] = [];
-      collectReferences(showIf, [...path, 'showIf'], references);
-      for (const reference of references) {
-        const at = formatIssuePath([...reference.path, 'field']);
-        if (reference.field === selfId) {
-          issues.push({ path: at, message: `Field "${reference.field}" cannot depend on itself`, severity: 'error' });
-          continue;
-        }
-        const repeat = repeatsById.get(reference.field)?.repeat;
-        if (repeat) {
-          dependsOn.add(repeatKey(repeat.id));
-          if (reference.comparison) {
-            const { operator, operand } = reference.comparison;
-            issues.push({
-              path: formatIssuePath([...reference.path, operator]),
-              message: `"${operator}" compares ${typeof operand === 'number' ? 'numbers' : 'dates'}, but "${repeat.id}" is a repeating group`,
-              severity: 'warning',
-            });
-          }
-          continue;
-        }
-        const location = fieldsById.get(reference.field);
-        if (!location) {
-          issues.push({ path: at, message: `Condition references unknown field "${reference.field}"`, severity: 'error' });
-          continue;
-        }
-        const target = location.field;
-        if (location.repeat && location.repeat !== ownRepeat) {
-          issues.push({
-            path: at,
-            message: `Condition references "${target.id}" in repeating group "${location.repeat.id}"; only fields of the same group can refer to it`,
-            severity: 'error',
-          });
-          continue;
-        }
-        dependsOn.add(fieldKey(target.id));
-        if (reference.comparison && registry.has(target.type)) {
-          const issue = checkComparison(reference.comparison, target);
-          if (issue) issues.push({ path: formatIssuePath([...reference.path, reference.comparison.operator]), ...issue });
-        }
-      }
-    }
+    if (showIf) checkReferences(showIf, [...path, 'showIf'], ownRepeat, selfId, dependsOn);
     nodes.set(key, { key, label, reportPath: showIf ? [...path, 'showIf'] : path, dependsOn });
   };
 
@@ -441,6 +544,11 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
   }
   for (const { field, path, parent, repeat } of fieldsById.values()) {
     addNode(fieldKey(field.id), field.id, path, field.showIf, parent, repeat, field.id);
+    field.validation?.rules?.forEach((rule, index) => {
+      const at = [...path, 'validation', 'rules', index];
+      if (rule.if) checkReferences(rule.if, [...at, 'if'], repeat, undefined, undefined);
+      checkReferences(rule.require, [...at, 'require'], repeat, undefined, undefined);
+    });
   }
 
   // Depth-first search for cycles; each node on a cycle is reported once.
