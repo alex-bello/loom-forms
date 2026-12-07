@@ -1,7 +1,8 @@
 import { isValidDate, isValidDateTime } from './dates';
 import { deletePath, getPath } from './paths';
 import type { AnyFieldTypeCore, FieldRegistry } from './registry';
-import { formatIssuePath, type Condition, type ConditionOperand, type DefinitionIssue, type FieldDef, type FormDef, type FormValues, type RepeatDef } from './schema';
+import { isPlainRecord } from './plainObjects';
+import { conditionSchema, formatIssuePath, type Condition, type ConditionOperand, type DefinitionIssue, type FieldDef, type FormDef, type FormValues, type RepeatDef } from './schema';
 import {
   formRepeats,
   formSections,
@@ -544,6 +545,13 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
   }
   for (const { field, path, parent, repeat } of fieldsById.values()) {
     addNode(fieldKey(field.id), field.id, path, field.showIf, parent, repeat, field.id);
+    // An option's `enabledIf` reads values like a rule does and decides no visibility.
+    if (Array.isArray(field.props?.options)) {
+      field.props.options.forEach((option: unknown, index) => {
+        const parsed = isPlainRecord(option) && option.enabledIf !== undefined ? conditionSchema.safeParse(option.enabledIf) : undefined;
+        if (parsed?.success) checkReferences(parsed.data, [...path, 'props', 'options', index, 'enabledIf'], repeat, undefined, undefined);
+      });
+    }
     field.validation?.rules?.forEach((rule, index) => {
       const at = [...path, 'validation', 'rules', index];
       if (rule.if) checkReferences(rule.if, [...at, 'if'], repeat, undefined, undefined);

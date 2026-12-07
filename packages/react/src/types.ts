@@ -1,4 +1,4 @@
-import type { FieldDef, FieldRegistry, FieldTypeCore, FormDef, RepeatDef, SectionDef } from '@loom-forms/core';
+import type { FieldDef, FieldFormContext, FieldRegistry, FieldTypeCore, FormDef, RepeatDef, SectionDef } from '@loom-forms/core';
 import type { ComponentType, FormEvent, ReactNode } from 'react';
 
 /**
@@ -30,6 +30,13 @@ export interface FieldEditProps<V = unknown> {
   disabled: boolean;
   /** The visible error message, if any. */
   error: string | undefined;
+  /**
+   * What this field can read of the form around it: every value, `evaluate` for a
+   * condition (scoped to the item for a field in a repeating group, exactly as
+   * `showIf` reads) and `setting`. Always set inside `<Form>`; absent if you
+   * render an `Edit` yourself, so a control that reads it must work without it.
+   */
+  form?: FieldFormContext;
 }
 
 export interface FieldDisplayProps<V = unknown> {

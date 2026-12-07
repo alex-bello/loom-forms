@@ -1,22 +1,44 @@
 import { z } from 'zod';
 import { isValidDate, isValidDateTime, readBounds } from './dates';
-import { defaultCoreMessages } from './messages';
+import { defaultCoreMessages, type FieldFormContext } from './messages';
 import { isPlainRecord } from './plainObjects';
 import { createRegistry, type FieldTypeCore } from './registry';
-import type { FieldDef } from './schema';
+import { conditionSchema, MAX_RULE_MESSAGE_LENGTH, type Condition, type FieldDef } from './schema';
 
 export interface SelectOption {
   value: string;
   label: string;
+  /**
+   * The option can be chosen only while this condition holds, read like a
+   * `showIf` against the rest of the form. A condition that cannot be resolved
+   * (an unknown or empty field, no form to read) does not hold: the option is disabled.
+   */
+  enabledIf?: Condition;
+  /** Why the option is disabled; shown with it and used as the error if it is chosen anyway. */
+  disabledMessage?: string;
 }
 
-const selectOptionSchema = z.strictObject({ value: z.string(), label: z.string() });
+const selectOptionSchema = z.strictObject({
+  value: z.string(),
+  label: z.string(),
+  enabledIf: conditionSchema.optional(),
+  disabledMessage: z.string().min(1, 'A disabled message cannot be blank').max(MAX_RULE_MESSAGE_LENGTH).optional(),
+});
 
 /** Reads `props.options` from a select field, ignoring malformed entries. */
 export function getSelectOptions(props: Record<string, unknown> | undefined): SelectOption[] {
   const options = props?.options;
   if (!Array.isArray(options)) return [];
   return options.filter((option): option is SelectOption => selectOptionSchema.safeParse(option).success);
+}
+
+/**
+ * Whether a select option can be chosen: always, without an `enabledIf`;
+ * otherwise only when the condition holds against `form`. With no form to read
+ * (a type called on its own) a gated option is disabled, so a rule is never skipped.
+ */
+export function isSelectOptionEnabled(option: SelectOption, form: Pick<FieldFormContext, 'evaluate'> | undefined): boolean {
+  return option.enabledIf === undefined || (form !== undefined && form.evaluate(option.enabledIf));
 }
 
 /**
@@ -98,10 +120,12 @@ export const selectFieldType: FieldTypeCore<string | null> = {
   // The option's label; a value no longer in the options shows as-is.
   toText: (value, field: FieldDef) =>
     getSelectOptions(field.props).find((option) => option.value === value)?.label ?? valueToText(value),
-  validate: (value, field, context) =>
-    getSelectOptions(field.props).some((option) => option.value === value)
-      ? undefined
-      : (context?.messages ?? defaultCoreMessages).invalidOption(field),
+  validate: (value, field, context) => {
+    const invalid = () => (context?.messages ?? defaultCoreMessages).invalidOption(field);
+    const option = getSelectOptions(field.props).find((candidate) => candidate.value === value);
+    if (!option) return invalid();
+    return isSelectOptionEnabled(option, context?.form) ? undefined : (option.disabledMessage ?? invalid());
+  },
 };
 
 /**

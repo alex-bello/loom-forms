@@ -376,21 +376,45 @@ function renameInCondition(condition: Condition, from: string, to: string): Cond
   return out;
 }
 
-/** A field's `validation.rules` with `from` renamed to `to` in their conditions; `field` itself if it has none. */
+const isPlainRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * A field's `validation.rules`, and the `enabledIf` of its select options, with
+ * `from` renamed to `to` in their conditions; `field` itself if it has neither.
+ */
 function renameInRules(field: FieldDef, from: string, to: string): FieldDef {
   const rules = field.validation?.rules;
-  if (!rules) return field;
-  return {
-    ...field,
-    validation: {
-      ...field.validation,
-      rules: rules.map((rule) => ({
-        ...rule,
-        ...(rule.if ? { if: renameInCondition(rule.if, from, to) } : {}),
-        require: renameInCondition(rule.require, from, to),
-      })),
-    },
-  };
+  const options = field.props?.options;
+  const gated = Array.isArray(options) && options.some((option) => isPlainRecord(option) && isPlainRecord(option.enabledIf));
+  if (!rules && !gated) return field;
+  let out = field;
+  if (rules) {
+    out = {
+      ...out,
+      validation: {
+        ...out.validation,
+        rules: rules.map((rule) => ({
+          ...rule,
+          ...(rule.if ? { if: renameInCondition(rule.if, from, to) } : {}),
+          require: renameInCondition(rule.require, from, to),
+        })),
+      },
+    };
+  }
+  if (gated) {
+    out = {
+      ...out,
+      props: {
+        ...out.props,
+        options: (options as unknown[]).map((option) =>
+          isPlainRecord(option) && isPlainRecord(option.enabledIf)
+            ? { ...option, enabledIf: renameInCondition(option.enabledIf as Condition, from, to) }
+            : option,
+        ),
+      },
+    };
+  }
+  return out;
 }
 
 /** Moves a key in every item of a repeating group's `defaultValue`. */

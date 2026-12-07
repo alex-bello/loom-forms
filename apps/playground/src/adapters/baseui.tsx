@@ -22,6 +22,7 @@ import {
   defaultRegistry,
   defineFieldType,
   getSelectOptions,
+  isSelectOptionEnabled,
   numberField,
   selectField,
   textareaField,
@@ -299,14 +300,17 @@ function SelectEdit(p: FieldEditProps<string | null>) {
         <Select.Positioner className="bui-select-positioner" sideOffset={4} alignItemWithTrigger={false}>
           <Select.Popup className="bui-select-popup">
             <Select.List>
-              {options.map((option) => (
-                <Select.Item key={option.value} value={option.value} className="bui-select-item">
-                  <Select.ItemIndicator className="bui-select-item-indicator">
-                    <CheckIcon />
-                  </Select.ItemIndicator>
-                  <Select.ItemText>{option.label}</Select.ItemText>
-                </Select.Item>
-              ))}
+              {options.map((option) => {
+                const enabled = isSelectOptionEnabled(option, p.form);
+                return (
+                  <Select.Item key={option.value} value={option.value} className="bui-select-item" disabled={!enabled}>
+                    <Select.ItemIndicator className="bui-select-item-indicator">
+                      <CheckIcon />
+                    </Select.ItemIndicator>
+                    <Select.ItemText>{enabled || !option.disabledMessage ? option.label : `${option.label} (${option.disabledMessage})`}</Select.ItemText>
+                  </Select.Item>
+                );
+              })}
             </Select.List>
           </Select.Popup>
         </Select.Positioner>

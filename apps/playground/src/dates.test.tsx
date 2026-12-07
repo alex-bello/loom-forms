@@ -169,3 +169,49 @@ describe.each(renderers)('the cross-field rule of the sample form with %s', (_na
     expect(screen.queryByText('Your departure cannot be before your arrival')).toBeNull();
   });
 });
+
+describe('the gated VIP ticket of the sample form', () => {
+  const vip = 'VIP covers you and up to 2 guests';
+  const guests = () => screen.getByLabelText('Additional guests');
+
+  describe('with the unstyled defaults', () => {
+    const option = () => within(screen.getByLabelText(/Ticket type/)).getByRole('option', { name: /^VIP/ }) as HTMLOptionElement;
+
+    it('is disabled with its reason while there are more than 2 guests, and enabled again at 2', () => {
+      render(<Form definition={definition} registry={registries.default} />);
+      expect(option().disabled).toBe(false);
+      change(guests(), '3');
+      expect(option().disabled).toBe(true);
+      expect(option()).toHaveTextContent(`VIP (${vip})`);
+      change(guests(), '2');
+      expect(option().disabled).toBe(false);
+      expect(option()).toHaveTextContent(/^VIP$/);
+    });
+
+    it('keeps VIP selected when the guests go over, and blocks submit with the reason', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Form definition={definition} registry={registries.default} onSubmit={onSubmit} />);
+      change(screen.getByLabelText(/Ticket type/), 'vip');
+      change(guests(), '4');
+      expect(screen.getByLabelText(/Ticket type/)).toHaveValue('vip');
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect((await screen.findAllByText(vip)).length).toBeGreaterThan(0);
+    });
+  });
+
+  it('is a disabled item in the Base UI adapter, with its reason', async () => {
+    const user = userEvent.setup();
+    render(
+      <LoomFormsProvider components={baseUiComponents}>
+        <Form definition={definition} registry={registries.baseui} />
+      </LoomFormsProvider>,
+    );
+    change(guests(), '3');
+    await user.click(screen.getByRole('combobox', { name: /Ticket type/ }));
+    const item = await screen.findByRole('option', { name: `VIP (${vip})` });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: 'Standard' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});

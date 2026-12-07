@@ -3,6 +3,7 @@
   "version": 1,
   "title": "Event registration",
   "description": "Tell us who is coming and how to reach you.",
+  "settings": { "maxVipGuests": 2 },
   "fields": [
     {
       "id": "name",
@@ -55,7 +56,12 @@
         "options": [
           { "value": "standard", "label": "Standard" },
           { "value": "student", "label": "Student" },
-          { "value": "vip", "label": "VIP" }
+          {
+            "value": "vip",
+            "label": "VIP",
+            "enabledIf": { "field": "guests", "lte": { "setting": "maxVipGuests" } },
+            "disabledMessage": "VIP covers you and up to 2 guests"
+          }
         ]
       }
     },

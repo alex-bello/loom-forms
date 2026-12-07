@@ -2,6 +2,7 @@ import {
   formFields,
   formRepeats,
   getFormVisibility,
+  type FormVisibility,
   getPath,
   getSubmittedValues,
   getTextEntries,
@@ -435,6 +436,8 @@ function EditForm({
           registry={registry}
           components={components}
           state={state}
+          visibility={visibility}
+          scope={scope}
           controlId={controlId(item, scope)}
           formDisabled={disabled}
           span={Math.min(Math.max(item.span ?? 1, 1), columns)}
@@ -468,13 +471,17 @@ interface FieldSlotProps {
   registry: ReactFieldRegistry;
   components: FormComponents;
   state: FormState;
+  /** What is visible now; also how a field's `form.evaluate` reads conditions. */
+  visibility: FormVisibility;
+  /** The repeating-group item the field is in, if any. */
+  scope: ItemScope | undefined;
   controlId: string;
   formDisabled: boolean;
   span: number;
 }
 
 /** Looks up the field's type and renders its `Edit` inside the wrapper. */
-function FieldSlot({ field, path, registry, components, state, controlId, formDisabled, span }: FieldSlotProps) {
+function FieldSlot({ field, path, registry, components, state, visibility, scope, controlId, formDisabled, span }: FieldSlotProps) {
   const fieldType = registry.get(field.type);
   if (!fieldType) return <components.UnknownField field={field} span={span} />;
 
@@ -519,6 +526,11 @@ function FieldSlot({ field, path, registry, components, state, controlId, formDi
         required={required}
         disabled={disabled}
         error={error}
+        form={{
+          values: state.values,
+          evaluate: (condition) => visibility.evaluate(condition, scope && { repeat: scope.repeat, index: scope.index }),
+          setting: (name) => visibility.setting(name),
+        }}
       />
     </components.FieldWrapper>
   );

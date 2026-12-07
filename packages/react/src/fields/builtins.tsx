@@ -4,6 +4,7 @@ import {
   datetimeFieldType,
   dateRangeFieldType,
   getSelectOptions,
+  isSelectOptionEnabled,
   numberFieldType,
   selectFieldType,
   textareaFieldType,
@@ -118,11 +119,17 @@ function SelectEdit(p: FieldEditProps<string | null>) {
       onChange={(event) => p.onChange(event.target.value === '' ? null : event.target.value)}
     >
       <option value="">{p.field.placeholder ?? messages.selectPlaceholder}</option>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
+      {options.map((option) => {
+        const enabled = isSelectOptionEnabled(option, p.form);
+        // A native option cannot carry a description, so the reason goes in its text.
+        // A chosen option that has become disabled stays selected, so the answer is
+        // not silently changed; the error on submit says why it cannot stand.
+        return (
+          <option key={option.value} value={option.value} disabled={!enabled}>
+            {enabled || !option.disabledMessage ? option.label : `${option.label} (${option.disabledMessage})`}
+          </option>
+        );
+      })}
     </select>
   );
 }

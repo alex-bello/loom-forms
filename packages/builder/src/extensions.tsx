@@ -29,15 +29,18 @@ export interface BuilderExtension {
 
 export type BuilderExtensions = Readonly<Record<string, BuilderExtension>>;
 
+/** An option as the editor shows it; keys it has no control for (`enabledIf`, `disabledMessage`) are carried along untouched. */
 interface Option {
   value: string;
   label: string;
+  [other: string]: unknown;
 }
 
 function readOptions(props: Record<string, unknown>): Option[] {
   const options = props.options;
   if (!Array.isArray(options)) return [];
   return options.map((option) => ({
+    ...(typeof option === 'object' && option !== null && !Array.isArray(option) ? option : {}),
     value: typeof option?.value === 'string' ? option.value : String(option?.value ?? ''),
     label: typeof option?.label === 'string' ? option.label : String(option?.label ?? ''),
   }));
