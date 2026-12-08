@@ -37,7 +37,9 @@ Show stored values read-only with the same definition:
 
 - **`<Form>`:** edit mode (validation, conditional fields, sections and columns, repeating groups with keyboard add, remove and reorder; on a failed submit, focus moves to the first invalid field) and display mode.
 - **`<LoomFormsProvider>`:** sets the field registry, layout components and message overrides for every form below it.
-- **Field types:** `defineFieldType` and `createFieldRegistry` for your own, and the built-ins in `defaultRegistry`.
+- **Field types:** `defineFieldType` and `createFieldRegistry` for your own, and the built-ins in `defaultRegistry`, including a `number` with `props.control: "slider"` (a native range that starts "Not set" and has a Clear button) and `file`, which calls the `upload(file, { signal, onProgress })` function you pass to `<Form upload>` or `<LoomFormsProvider upload>` and shows progress, Cancel, Retry and the result.
+- **`useAsyncSearch(search, { delayMs })`:** the debounced (300 ms by default), abortable search hook for remote-backed controls; it returns `{ query, setQuery, results, status, error, retry }` and ignores out-of-order replies.
+- **Cross-field rules:** `<Form>` evaluates a definition's `validation.rules` and select options' `enabledIf` (a disabled option shows its `disabledMessage`), and a custom `Edit` receives the form as `FieldEditProps.form`.
 - **Layout components:** `defaultComponents`, each replaceable through the `components` prop or the provider.
 - **`styles.css`** (optional): light and dark themes, forced colours, reduced motion and right-to-left layouts, all through `--lf-*` custom properties.
 
@@ -45,7 +47,8 @@ Show stored values read-only with the same definition:
 
 The repository's [README](../../README.md) is the guide. These pages cover the rest:
 
-- [Custom field types](../../docs/custom-field-types.md)
+- [Custom field types](../../docs/custom-field-types.md), with recipes for remote search (`useAsyncSearch`) and for the `file` uploader
+- [Cross-field rules and form settings](../../README.md#cross-field-rules-and-form-settings)
 - [Translations](../../docs/i18n.md)
 - [Theming](../../docs/theming.md)
 - [Accessibility](../../docs/accessibility.md): what your own components must keep when they replace the defaults

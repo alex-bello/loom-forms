@@ -10,7 +10,7 @@ A small support desk that uses loom-forms the way an ordinary app would. The [pl
 
 It is a React client (Vite, React Router) and a Node server (Hono, SQLite), in one package.
 
-> **Status:** complete (step 4 of 4). #37 added the requester flow; #38 a custom field type (severity) and the staff screens; #39 the admin form editor; #40 versions and migrations: Refund request has a second version, and staff can see a ticket as filed or migrated to the latest version.
+> **Status:** complete (step 4 of 4). #37 added the requester flow; #38 a custom field type (severity) and the staff screens; #39 the admin form editor; #40 versions and migrations: Refund request has a second version, and staff can see a ticket as filed or migrated to the latest version. Since then, the Application security scan request (#65) shows the newer library features: cross-field rules, a slider, two custom components, remote search and file uploads. See [Try the scan flow](#try-the-scan-flow).
 
 ## Running it
 
@@ -76,7 +76,8 @@ It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` o
 | Application security scan request: a URL checked with a `pattern` rule and two selects, filed by a requester | New request → Application security scan request | [src/shared/seed/scan-request.json](src/shared/seed/scan-request.json) |
 | Its review form: a cross-field rule guarded by `if` (a scan cannot end before it started), a `slider` `number` with `integer: true` and `min`/`max`, and a `Pass` option gated on `score >= settings.passThreshold` with a `disabledMessage`. The server re-runs all three in `cleanAndValidate`, so a hand-built request gets the same message | Ticket detail for a scan request, as staff | [src/shared/seed/scan-request-review.json](src/shared/seed/scan-request-review.json), [src/server/app.test.ts](src/server/app.test.ts) |
 | Authoring forms visually: `<FormBuilder definition onChange registry>`, with the app's own field types (severity) in the palette and their settings generated from `propsSchema` | Admin → Forms → a form, or New form | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx), [registry.ts](src/client/registry.ts) |
-| A remote-search custom type, `user-picker`: `useAsyncSearch` (about 300 ms debounce, stale replies ignored, the chosen user kept when a search fails) over `GET /api/users?q=` (staff and admins only, `LIKE` wildcards escaped, 10 results, `{ id, name }` only). Only the id is stored; the name is looked up to show it (`Unknown user (id)` if gone). The server checks the id exists after `validateForm` (`checkReferences`). Review form version 3 adds `approvedBy`, shown and required only when the outcome is Pass (a hidden value is not stored) | Ticket detail for a scan request, Outcome Pass, as staff | [src/client/fields/userPicker.tsx](src/client/fields/userPicker.tsx), [src/shared/userPicker.ts](src/shared/userPicker.ts), [src/server/users.ts](src/server/users.ts), [src/server/values.ts](src/server/values.ts) |
+| A custom type with a searchable dropdown, `searchable-select`: a text box filters a fixed list of `props.options` (`{ value, label }`), after the ARIA 1.2 combobox pattern with a list popup (arrow keys, Home and End, Enter to choose, Escape to close, an announced result count). Typing never stores text: only an option's `value` is stored, and an emptied box clears the choice. The same core rules run on the server (`validate` refuses a value that is not an option). Review form version 2 adds `scanModel` | Ticket detail for a scan request, as staff: **Scan model** | [src/client/Combobox.tsx](src/client/Combobox.tsx), [src/client/fields/searchableSelect.tsx](src/client/fields/searchableSelect.tsx), [src/shared/searchableSelect.ts](src/shared/searchableSelect.ts) |
+| A remote-search custom type, `user-picker`: `useAsyncSearch` (about 300 ms debounce, stale replies ignored, the chosen user kept when a search fails) over `GET /api/users?q=` (staff and admins only, `LIKE` wildcards escaped, 10 results, `{ id, name }` only). Only the id is stored; the name is looked up to show it with `GET /api/users/:id` (staff and admins; `Unknown user (id)` if gone). The `users` table is a seeded demo directory of 12 names. The server checks the id exists after `validateForm` (`checkReferences`). Review form version 3 adds `approvedBy`, shown and required only when the outcome is Pass (a hidden value is not stored) | Ticket detail for a scan request, Outcome Pass, as staff | [src/client/fields/userPicker.tsx](src/client/fields/userPicker.tsx), [src/shared/userPicker.ts](src/shared/userPicker.ts), [src/server/users.ts](src/server/users.ts), [src/server/values.ts](src/server/values.ts) |
 | File uploads: `<LoomFormsProvider upload>` with an `XMLHttpRequest` uploader (progress, and abort through the signal), so every `file` field uploads on its own as soon as a file is chosen. `POST /api/files` (any role) has its own size limit (5 MiB, or `SUPPORT_DESK_MAX_FILE_BYTES`) apart from the 1 MiB limit of the rest of the API, and refuses any type not on its allow list (images, PDF, plain text, CSV). It stores a sanitised name (no path, no control characters, at most 120 characters) and answers with `{ id, name, size, type }` | Admin → Forms → add **File upload** to a form; fill that form as a requester | [src/client/upload.ts](src/client/upload.ts), [src/server/files.ts](src/server/files.ts), [src/server/app.ts](src/server/app.ts) |
 | Checking a file reference on the server: `file` is in `VALUE_SHAPES`, and after `validateForm` every reference must point at a stored file, and the client's `name`, `size` and `type` are replaced by the stored ones (then the field's own `accept` and size rules run again on those) | `POST /api/tickets` with a file answer | [src/server/values.ts](src/server/values.ts), [src/server/files.test.ts](src/server/files.test.ts) |
 | Serving a file safely: `GET /api/files/:id` (staff and admins) sends `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `application/octet-stream` unless the type is on the allow list. The ticket detail lists attachments as download links (the click fetches with the role header, then saves the file under its stored name) | Ticket detail, **Attachments** | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx), [src/client/files.test.tsx](src/client/files.test.tsx) |
@@ -85,6 +86,21 @@ It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` o
 | Checking a definition before saving: `parseFormDef` and `checkDefinition(def, registry)`; errors block **Save**, warnings are only shown. The server's `invalid` (422) issues are listed too | Definition problems in the editor | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx) |
 | Listing stored forms: `store.list()` | Admin → Forms | [src/client/pages/FormList.tsx](src/client/pages/FormList.tsx) |
 | Role checks on the client and the server | Role menu; `/tickets` as a requester | [src/client/role.tsx](src/client/role.tsx), [src/server/roles.ts](src/server/roles.ts) |
+
+## Try the scan flow
+
+The Application security scan request, from filing to review, in the browser (start from a fresh database: `pnpm --filter support-desk reset`, which erases all demo tickets and uploads, then `pnpm --filter support-desk dev` and open http://localhost:5174; or point `SUPPORT_DESK_DB` at a scratch file instead of resetting). Switch roles with the role switcher in the header:
+
+1. As **Requester**, open **New request → Application security scan request**, fill in the name, a full `http://` or `https://` URL and a scan type, and submit. A URL such as `ftp://x` is refused with "Use a full http:// or https:// address".
+2. Switch to **Staff** and open the ticket from **Tickets**. The **review** form below the answers is the per-form review (`scan-request-review`, version 3).
+3. Set **Status**, **Assignee**, **Scan started** and **Scan ended** (an end before the start is refused: "The scan cannot end before it started"), type in **Scan model** to filter the list and choose a model, and move the **Score** slider.
+4. **Pass** is disabled with its reason while the score is below 70 (`settings.passThreshold`). If the browser lets it through, the server refuses it with the same message, "Pass needs a score of at least 70", as the Outcome field error (422 `fieldErrors` on `PUT /api/tickets/:id/triage`).
+5. At 70 or more, choose **Pass**: **Approved by** appears and is required. Type part of a name; one request to `GET /api/users?q=` follows when you pause. Choose a user and **Save review**. After a reload the box shows the user's name; the stored value is the id.
+6. Choose **Failed** or **Exempted** instead: **Approved by** disappears, and saving does not store it, even if a hand-built request sends one.
+7. As **Requester**, `PUT /api/tickets/:id/triage` and `GET /api/users` answer 403 (`This needs the staff role`).
+8. As **Admin**, open **Admin → Forms → Application security scan request**, add **File upload**, and **Save** (version 2). As Requester, fill in the form: the file uploads as soon as it is chosen, and the ticket shows its name and size. Staff see it under **Attachments**.
+
+`reset` deletes only `data/`; a `SUPPORT_DESK_DB` file elsewhere is yours to delete.
 
 ## Read the code in this order
 
@@ -120,10 +136,11 @@ Errors come back as `422 { error, message, fieldErrors }`, keyed by value path s
 ## Layout
 
 ```
-src/shared/   roles, ticket types, severity.ts (the custom type's core rules), triage form, seed form definitions (JSON)
-src/server/   db.ts, sqliteStore.ts, values.ts, tickets.ts, files.ts, roles.ts, seed.ts,
+src/shared/   roles, ticket types, severity.ts, searchableSelect.ts, userPicker.ts (the custom types' core rules), triage form, seed form definitions (JSON)
+src/server/   db.ts, sqliteStore.ts, values.ts, tickets.ts, files.ts, users.ts, roles.ts, seed.ts,
               app.ts (the Hono app), devServer.ts (Vite plugin), main.ts (production)
-src/client/   main.tsx, App.tsx, api.ts, upload.ts, registry.ts, role.tsx, ErrorSummary.tsx, fields/severity.tsx,
+src/client/   main.tsx, App.tsx, api.ts, upload.ts, registry.ts, role.tsx, ErrorSummary.tsx, Combobox.tsx,
+              fields/ (severity.tsx, searchableSelect.tsx, userPicker.tsx),
               pages/ (requester, staff and admin screens: FormList.tsx, FormEditor.tsx)
 src/test/     test helpers; client tests run the real server app in-process as `fetch`
 ```

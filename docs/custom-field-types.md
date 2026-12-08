@@ -329,6 +329,8 @@ const personField = createPersonField(async (query, { signal }) => {
 });
 ```
 
+The support desk's `user-picker` ([userPicker.tsx](../apps/support-desk/src/client/fields/userPicker.tsx)) is the same recipe over a real endpoint (`GET /api/users?q=`), storing only the user's id and checking it on the server; its sibling `searchable-select` ([Combobox.tsx](../apps/support-desk/src/client/Combobox.tsx)) filters a fixed list with no request.
+
 The value is a small reference (`{ id, name }`), not a user record, so it stays JSON-serializable. The server must still check that the `id` exists and that the submitter may choose it, and look the `name` up from the `id` rather than trusting the submitted one, which a client can forge. The control picks nothing while a newer search is loading, so Enter never chooses an option for text the user has since changed.
 
 ## Uploads in a custom type, and the `file` recipe
@@ -371,7 +373,7 @@ const upload: UploadFunction = (file, { signal, onProgress }) =>
 <LoomFormsProvider upload={upload}>…</LoomFormsProvider>;
 ```
 
-The server stores the bytes, decides the `id`, and checks size and type itself: the reference's `size` and `type` are only what the client claims. See the README for the field's states and messages.
+The server stores the bytes, decides the `id`, and checks size and type itself: the reference's `size` and `type` are only what the client claims. See the README for the field's states and messages. The [support desk](../apps/support-desk/README.md) has a complete server side for this (`POST /api/files`, a size limit, an allow list of types, a sanitised stored name, and `GET /api/files/:id` for staff with `nosniff`), in [files.ts](../apps/support-desk/src/server/files.ts), and its [client uploader](../apps/support-desk/src/client/upload.ts).
 
 ## Translating a type's text
 

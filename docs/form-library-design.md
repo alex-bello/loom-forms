@@ -51,7 +51,7 @@ Each stage is independently useful and ends with something runnable.
 ### Stage 1: Definition schema + registry (no UI)
 - Define TypeScript types and a JSON Schema / Zod schema for `FormDef`, `FieldDef`.
 - Implement the `FieldType` registry (register, lookup, list).
-- Built-in types: text, textarea, number, checkbox, select. (`date`, `datetime`, `date-range` and `file` were added afterwards; see the README.) A `file` value is a reference `{ id, name, size, type }`: the library never holds bytes, and the app supplies the uploader.
+- Built-in types: text, textarea, number, checkbox, select. (`date`, `datetime`, `date-range` and `file` were added afterwards; see the README.) A `file` value is a reference `{ id, name, size, type }`: the library never holds bytes, and the app supplies the uploader (see [File props](../README.md#usage)). `number` also has a `slider` control (`props.control`), with `props.step`, `props.integer` and `props.unit`.
 - Unit tests: definition round-trips through JSON; unknown type handled gracefully.
 - Done when: a hand-written JSON definition validates.
 
@@ -76,6 +76,7 @@ Each stage is independently useful and ends with something runnable.
 - Visibility conditions (`showIf` on field values), sections/groups, columns.
 - Text outputs respect visibility.
 - Decide on repeating groups here if needed.
+- Added afterwards: conditions and validation rules that read other fields (`{ "field" }` and `{ "setting" }` operands, a form's `settings`, a select option's `enabledIf` and `disabledMessage`). See [Cross-field rules and form settings](../README.md#cross-field-rules-and-form-settings).
 
 ### Stage 6: Builder v1
 - Palette generated from registry; canvas with drag-and-drop (dnd-kit); reorder, delete, duplicate.
@@ -92,6 +93,7 @@ Each stage is independently useful and ends with something runnable.
 - Documented recipe and a worked example (e.g. rating or address field).
 - Validate registration (id uniqueness, required members).
 - Done when: a custom component registered in app code appears in the builder palette and in all output modes.
+- Added afterwards: a values-aware `validate` (`context.form`), `useAsyncSearch` for remote-backed controls, and an uploader recipe for the built-in `file` type; see [Custom field types](custom-field-types.md#validating-against-other-values), [Remote-backed controls](custom-field-types.md#remote-backed-controls-useasyncsearch) and [Uploads](custom-field-types.md#uploads-in-a-custom-type-and-the-file-recipe). The [support desk](../apps/support-desk/README.md) uses all of them in its application security scan request and review forms.
 
 ### Stage 9: Packaging and polish
 - Package split (core / react renderer / builder), build, typings, docs site or README.

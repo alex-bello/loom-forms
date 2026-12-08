@@ -34,7 +34,7 @@ The builder is controlled: `onChange` receives a new definition after every edit
 
 ## What is in it
 
-- **`<FormBuilder>`** and its text catalog, `defaultBuilderMessages`.
+- **`<FormBuilder>`** and its text catalog, `defaultBuilderMessages`. The palette lists every registered type (including `file`), and a `number`'s settings are generated with a "Control" dropdown (input or slider) and an "Integer only" checkbox. A field's **Cross-field rules** (`validation.rules`) and the form's **Settings (JSON)** are edited as JSON and checked against the schema; renaming a field's ID updates the rules and option `enabledIf` that read it.
 - **Editing functions** with no React dependency: `insertItem`, `moveItem`, `removeItem`, `duplicateItem`, `updateItem`, `renameItem`, `createField`, `createSection`, `createRepeat` and `resolveDrop`. They refuse impossible edits with a `BuilderError`. `valuePath` and `valuePathChanges` give the value paths that migration steps use.
 - **`styles.css`** (optional): the builder's layout, using the same `--lf-*` custom properties as `@loom-forms/react/styles.css`.
 
@@ -42,6 +42,7 @@ The builder is controlled: `onChange` receives a new definition after every edit
 
 The repository's [README](../../README.md) is the guide (see "Building forms visually"). These pages cover the rest:
 
+- [Cross-field rules and form settings](../../README.md#cross-field-rules-and-form-settings)
 - [Custom field types](../../docs/custom-field-types.md), including how they appear in the builder
 - [Translations](../../docs/i18n.md)
 - [Accessibility](../../docs/accessibility.md), including the keyboard reference
