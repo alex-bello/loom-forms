@@ -55,6 +55,8 @@ export const VALUE_SHAPES: Readonly<Record<string, (value: unknown) => boolean>>
   // The app's own type (shared/severity.ts): a level, or null when not set. Its `validate` then checks
   // the level is one of the four, but never sees "" (the library counts it as empty), so "" is refused here.
   severity: (value) => value === null || (typeof value === 'string' && value !== ''),
+  // The app's searchable select: one of the option values, or null. Never "", for the same reason as severity.
+  'searchable-select': isNonEmptyStringOrNull,
 };
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {

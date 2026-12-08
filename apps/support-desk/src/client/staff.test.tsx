@@ -186,8 +186,44 @@ describe('the scan request review', () => {
     await user.click(screen.getByRole('button', { name: 'Save review' }));
     expect(await screen.findByText('Review saved.')).toBeInTheDocument();
     expect(await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()).toMatchObject({
-      reviewForm: { id: 'scan-request-review', version: 1 },
+      reviewForm: { id: 'scan-request-review', version: 2 },
       triage: { score: 70, outcome: 'pass' },
+    });
+  });
+});
+
+describe('the scan model on the scan request review', () => {
+  it('filters the model list as you type, and saves the chosen model’s value', async () => {
+    const { user } = renderApp(desk, '/tickets/6', { role: 'staff' });
+    const box = await screen.findByRole('combobox', { name: 'Scan model' });
+    expect(box).toHaveAttribute('aria-expanded', 'false');
+
+    const models = () => within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent);
+    await user.type(box, 'dynamic');
+    expect(models()).toEqual(['Dynamic analysis (baseline)', 'Dynamic analysis (authenticated)']);
+    await user.type(box, ' analysis (auth');
+    expect(models()).toEqual(['Dynamic analysis (authenticated)']);
+    await user.keyboard('{ArrowDown}{Enter}'); // keyboard only: the list is already open on the first match
+    expect(box).toHaveValue('Dynamic analysis (authenticated)');
+    expect(await axeViolations()).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findByText('Review saved.')).toBeInTheDocument();
+    expect(await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()).toMatchObject({
+      reviewForm: { id: 'scan-request-review', version: 2 },
+      triage: { scanModel: 'dast-authenticated' },
+    });
+  });
+
+  it('leaves a v1 review as saved: no model, and the page says the review form is now version 2', async () => {
+    renderApp(desk, '/tickets/5', { role: 'staff' });
+    await screen.findByRole('slider', { name: /Score/ });
+    expect(screen.getByText(/Saved on Application security scan request review version 1\. The review form is now version 2; saving uses it\./)).toBeInTheDocument();
+    // The ticket's own review has no scanModel, but the form it is edited on (the latest) asks for one.
+    expect(screen.getByRole('combobox', { name: 'Scan model' })).toHaveValue('');
+    expect(await (await send(desk, 'GET', '/api/tickets/5', undefined, 'staff')).json()).toMatchObject({
+      reviewForm: { id: 'scan-request-review', version: 1 },
+      triage: { score: 82, outcome: 'pass' },
     });
   });
 });

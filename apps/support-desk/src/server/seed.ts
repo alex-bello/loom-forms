@@ -6,6 +6,7 @@ import refundRequest from '../shared/seed/refund-request.json';
 import refundRequestV2 from '../shared/seed/refund-request.v2.json';
 import scanRequest from '../shared/seed/scan-request.json';
 import scanRequestReview from '../shared/seed/scan-request-review.json';
+import scanRequestReviewV2 from '../shared/seed/scan-request-review.v2.json';
 import type { Database } from './db';
 import { reviewFormIdFor, TRIAGE_DEFINITION } from '../shared/triage';
 import { insertTicket, saveTriage } from './tickets';
@@ -23,17 +24,20 @@ function definitionFrom(json: unknown): FormDef {
  * two: version 2 renames a field and a reason value, and its `migrations` say
  * how to carry version 1 answers forward. Access request also has a review
  * form, `access-request-review`, which replaces the fixed triage form for its tickets.
- * Scan request and its review form carry the cross-field rules, the slider and the gated option.
+ * Scan request and its review form carry the cross-field rules, the slider and the gated option;
+ * the review form's version 2 adds the searchable scan model (the sample ticket stays reviewed on version 1).
  */
-export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview, scanRequest, scanRequestReview].map(definitionFrom);
+export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview, scanRequest, scanRequestReview, scanRequestReviewV2].map(definitionFrom);
 
 /**
  * Sample tickets, oldest first. Some are already triaged, so the list shows each status.
  * `version` is the form version the values were collected with (1 if left out); the
  * values use that version's keys, so the Refund request on version 1 uses `orderNumber`
  * and the reason `damaged`, which version 2 calls `order.number` and `damaged-in-transit`.
+ * `reviewVersion` is the review form version the triage was saved on (the latest if left out), so
+ * a ticket can be left on an older review form, as one reviewed before an admin changed it would be.
  */
-export const SEED_TICKETS: ReadonlyArray<{ formId: string; version?: number; values: FormValues; triage?: FormValues }> = [
+export const SEED_TICKETS: ReadonlyArray<{ formId: string; version?: number; values: FormValues; triage?: FormValues; reviewVersion?: number }> = [
   {
     formId: 'bug-report',
     values: {
@@ -76,6 +80,7 @@ export const SEED_TICKETS: ReadonlyArray<{ formId: string; version?: number; val
       score: 82,
       outcome: 'pass',
     },
+    reviewVersion: 1,
   },
   {
     formId: 'scan-request',
@@ -97,11 +102,13 @@ export async function seedIfEmpty(db: Database, store: StorageAdapter, registry:
     if (!result.ok) throw new Error(`Invalid seed values for ${definition.id}: ${JSON.stringify(result.fieldErrors)}`);
     return result.values;
   };
-  const tickets = SEED_TICKETS.map(({ formId, version = 1, values, triage }) => {
+  const tickets = SEED_TICKETS.map(({ formId, version = 1, values, triage, reviewVersion }) => {
     const definition = SEED_FORMS.find((form) => form.id === formId && form.version === version);
     if (!definition) throw new Error(`Seed ticket for unknown form ${formId} version ${version}`);
     // Triage is checked against the form's review form if it has one, as the API does.
-    const review = SEED_FORMS.filter((form) => form.id === reviewFormIdFor(formId)).at(-1);
+    const reviews = SEED_FORMS.filter((form) => form.id === reviewFormIdFor(formId));
+    const review = reviewVersion === undefined ? reviews.at(-1) : reviews.find((form) => form.version === reviewVersion);
+    if (triage && reviewVersion !== undefined && !review) throw new Error(`Seed ticket for ${formId} names review form version ${reviewVersion}, which is not seeded`);
     return { definition, values: checked(definition, values), review, triage: triage && checked(review ?? TRIAGE_DEFINITION, triage) };
   });
   // Versions are appended through the store like an admin's saves: the first

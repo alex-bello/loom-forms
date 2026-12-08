@@ -67,7 +67,7 @@ describe('Forms list', () => {
     const rows = within(reviewForms).getAllByRole('row').slice(1);
     expect(rows.map((row) => within(row).getAllByRole('cell').slice(0, 2).map((cell) => cell.textContent))).toEqual([
       ['access-request-review', 'v1'],
-      ['scan-request-review', 'v1'],
+      ['scan-request-review', 'v2'],
     ]);
     expect(within(rows[0]!).getByRole('link', { name: 'Access request review' })).toHaveAttribute('href', '/admin/forms/access-request-review');
     expect(await axeViolations()).toEqual([]);

@@ -57,6 +57,20 @@ describe('checkValueShapes', () => {
     }
   });
 
+  it('accepts a searchable select’s value or null, and refuses "" and non-strings', () => {
+    const model: FormDef = { id: 'm', version: 1, fields: [{ id: 'model', type: 'searchable-select', label: 'Model', props: { options: [{ value: 'a', label: 'A' }] } }] };
+    expect(checkValueShapes(model, { model: 'a' })).toEqual({});
+    expect(checkValueShapes(model, { model: null })).toEqual({});
+    for (const bad of ['', 1, true, ['a'], { value: 'a' }]) expect(checkValueShapes(model, { model: bad })).toEqual({ model: expect.any(String) });
+  });
+
+  it('checks a searchable select’s value against its options, with the library’s message', () => {
+    const model: FormDef = { id: 'm', version: 1, fields: [{ id: 'model', type: 'searchable-select', label: 'Model', required: true, props: { options: [{ value: 'a', label: 'A' }] } }] };
+    expect(cleanAndValidate(model, { model: 'a' }, serverRegistry)).toEqual({ ok: true, values: { model: 'a' } });
+    expect(cleanAndValidate(model, { model: 'A' }, serverRegistry)).toEqual({ ok: false, fieldErrors: { model: 'Choose one of the listed options' } });
+    expect(cleanAndValidate(model, { model: null }, serverRegistry)).toMatchObject({ ok: false, fieldErrors: { model: expect.any(String) } });
+  });
+
   it('refuses a field type with no shape, with or without a value, instead of letting it through', () => {
     const odd: FormDef = { id: 'odd', version: 1, fields: [{ id: 'm', type: 'mystery', label: 'M', required: true }] };
     expect(checkValueShapes(odd, { m: { nested: [1] } })).toEqual({ m: expect.any(String) });

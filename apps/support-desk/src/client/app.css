@@ -382,3 +382,52 @@ a {
   font-family: ui-monospace, monospace;
   box-sizing: border-box;
 }
+
+/* Combobox: a text box with a list under it. */
+.combobox {
+  position: relative;
+}
+
+.combobox .lf-input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.combobox-list {
+  position: absolute;
+  z-index: 10;
+  inset-inline: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  margin: 0.125rem 0 0;
+  padding: 0.25rem 0;
+  list-style: none;
+  background: var(--app-bg);
+  border: 1px solid var(--app-border);
+  border-radius: 0.375rem;
+  box-shadow: 0 4px 12px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
+}
+
+.combobox-list[hidden] {
+  display: none;
+}
+
+.combobox-option {
+  padding: 0.375rem 0.75rem;
+  cursor: pointer;
+}
+
+/* The highlight is a background and an edge bar, so it never depends on colour alone. */
+.combobox-option[data-active] {
+  background: var(--app-surface);
+  box-shadow: inset 3px 0 0 var(--app-focus);
+}
+
+.combobox-option[aria-selected='true'] {
+  font-weight: 600;
+}
+
+.combobox-empty {
+  margin: 0.25rem 0 0;
+  color: var(--app-muted);
+}

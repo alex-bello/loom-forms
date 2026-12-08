@@ -33,7 +33,7 @@ const bugReport = (values: Record<string, unknown> = {}) => ({
 });
 
 describe('seeding', () => {
-  it('stores the four request forms, Refund request at version 2, the Access and Scan request review forms, and some valid tickets', async () => {
+  it('stores the four request forms, Refund request at version 2, the Access and Scan request review forms (the latter at version 2), and some valid tickets', async () => {
     const forms = await desk.store.list();
     expect(forms.map(({ id, latestVersion }) => [id, latestVersion])).toEqual([
       ['access-request', 1],
@@ -41,7 +41,7 @@ describe('seeding', () => {
       ['bug-report', 1],
       ['refund-request', 2],
       ['scan-request', 1],
-      ['scan-request-review', 1],
+      ['scan-request-review', 2],
     ]);
     expect(ticketCount()).toBeGreaterThanOrEqual(6);
   });
@@ -624,7 +624,7 @@ describe('scan request and its review form', () => {
     expect(saved).toMatchObject({
       id: filed.id,
       status: 'in-progress',
-      reviewForm: { id: 'scan-request-review', version: 1 },
+      reviewForm: { id: 'scan-request-review', version: 2 },
       triage: review(),
     });
   });
@@ -658,6 +658,26 @@ describe('scan request and its review form', () => {
     expect((await triage(6, review({ score: 12, outcome: 'failed' }))).status).toBe(200);
     expect((await triage(6, review({ score: 12, outcome: 'exempted' }))).status).toBe(200);
     expect(await fieldErrors(await triage(6, review({ score: null })))).toEqual({ outcome: 'Pass needs a score of at least 70' });
+  });
+
+  it('stores the scan model by its value, and refuses an unknown model, "" and a wrong type', async () => {
+    expect((await triage(6, review({ scanModel: 'sast-deep' }))).status).toBe(200);
+    expect((await ticketAs(6)).triage).toMatchObject({ scanModel: 'sast-deep' });
+    expect(await fieldErrors(await triage(6, review({ scanModel: 'Static analysis (deep)' })))).toEqual({ scanModel: 'Choose one of the listed options' });
+    expect(await fieldErrors(await triage(6, review({ scanModel: 'gpt-9' })))).toEqual({ scanModel: 'Choose one of the listed options' });
+    expect(await fieldErrors(await triage(6, review({ scanModel: '' })))).toEqual({ scanModel: 'This answer has the wrong type of value' });
+    expect(await fieldErrors(await triage(6, review({ scanModel: 7 })))).toEqual({ scanModel: 'This answer has the wrong type of value' });
+    expect((await ticketAs(6)).triage).toMatchObject({ scanModel: 'sast-deep' }); // the refusals stored nothing
+    // The model is optional: left out, or null, is fine.
+    expect((await triage(6, review({ scanModel: null }))).status).toBe(200);
+    expect((await triage(6, review())).status).toBe(200);
+  });
+
+  it('leaves the sample ticket on review version 1 while a new review uses version 2', async () => {
+    expect((await ticketAs(5)).reviewForm).toEqual({ id: 'scan-request-review', version: 1 });
+    await triage(6, review({ scanModel: 'dependency-audit' }));
+    expect((await ticketAs(6)).reviewForm).toEqual({ id: 'scan-request-review', version: 2 });
+    expect((await desk.store.listVersions('scan-request-review')).map((version) => version.version)).toEqual([1, 2]);
   });
 
   it('revalidates the cross-field rule: a scan cannot end before it started', async () => {

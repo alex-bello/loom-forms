@@ -1,0 +1,152 @@
+{
+  "id": "scan-request-review",
+  "version": 2,
+  "title": "Application security scan request review",
+  "description": "Only staff see this. Saving it replaces the previous review. Version 2 records which scan model was used.",
+  "settings": {
+    "passThreshold": 70
+  },
+  "fields": [
+    {
+      "id": "status",
+      "type": "select",
+      "label": "Status",
+      "required": true,
+      "defaultValue": "open",
+      "props": {
+        "options": [
+          {
+            "value": "open",
+            "label": "Open"
+          },
+          {
+            "value": "in-progress",
+            "label": "In progress"
+          },
+          {
+            "value": "closed",
+            "label": "Closed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "assignee",
+      "type": "text",
+      "label": "Assignee",
+      "validation": {
+        "maxLength": 80
+      }
+    },
+    {
+      "id": "scanStarted",
+      "type": "datetime",
+      "label": "Scan started"
+    },
+    {
+      "id": "scanEnded",
+      "type": "datetime",
+      "label": "Scan ended",
+      "validation": {
+        "rules": [
+          {
+            "if": {
+              "field": "scanStarted",
+              "isNotEmpty": true
+            },
+            "require": {
+              "field": "scanEnded",
+              "gte": {
+                "field": "scanStarted"
+              }
+            },
+            "message": "The scan cannot end before it started"
+          }
+        ]
+      }
+    },
+    {
+      "id": "scanModel",
+      "type": "searchable-select",
+      "label": "Scan model",
+      "description": "Type to filter the list.",
+      "props": {
+        "options": [
+          {
+            "value": "sast-standard",
+            "label": "Static analysis (standard)"
+          },
+          {
+            "value": "sast-deep",
+            "label": "Static analysis (deep)"
+          },
+          {
+            "value": "dast-baseline",
+            "label": "Dynamic analysis (baseline)"
+          },
+          {
+            "value": "dast-authenticated",
+            "label": "Dynamic analysis (authenticated)"
+          },
+          {
+            "value": "dependency-audit",
+            "label": "Dependency audit"
+          },
+          {
+            "value": "container-image",
+            "label": "Container image scan"
+          },
+          {
+            "value": "secrets-detection",
+            "label": "Secrets detection"
+          },
+          {
+            "value": "infrastructure-as-code",
+            "label": "Infrastructure as code scan"
+          }
+        ]
+      }
+    },
+    {
+      "id": "score",
+      "type": "number",
+      "label": "Score",
+      "props": {
+        "control": "slider",
+        "integer": true
+      },
+      "validation": {
+        "min": 1,
+        "max": 100
+      }
+    },
+    {
+      "id": "outcome",
+      "type": "select",
+      "label": "Outcome",
+      "props": {
+        "options": [
+          {
+            "value": "pass",
+            "label": "Pass",
+            "enabledIf": {
+              "field": "score",
+              "gte": {
+                "setting": "passThreshold"
+              }
+            },
+            "disabledMessage": "Pass needs a score of at least 70"
+          },
+          {
+            "value": "failed",
+            "label": "Failed"
+          },
+          {
+            "value": "exempted",
+            "label": "Exempted"
+          }
+        ]
+      }
+    }
+  ]
+}
