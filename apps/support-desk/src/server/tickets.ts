@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import type { Ticket, TicketSummary } from '../shared/tickets';
 import { isReviewFormId, isTicketStatus, reviewFormIdFor, reviewFormIssues, TICKET_STATUSES, TRIAGE_DEFINITION } from '../shared/triage';
 import type { Database } from './db';
+import { findFileMeta } from './files';
 import { requireRole } from './roles';
 import { userExists } from './users';
 import { cleanAndValidate, isPlainObject } from './values';
@@ -113,6 +114,9 @@ export function listTickets(db: Database, status?: string): TicketSummary[] {
   }));
 }
 
+/** What answers may point at: the users and files in the database. */
+export const references = (db: Database) => ({ userExists: (id: number) => userExists(db, id), file: (id: string) => findFileMeta(db, id) });
+
 const isPositiveInteger = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0;
 
 /** The `:id` route parameter as a ticket ID, or `undefined` if it can't be one. */
@@ -162,7 +166,7 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
     if (!definition) {
       return c.json({ error: 'not-found', message: `Form "${body.formId}" has no version ${body.definitionVersion}` }, 404);
     }
-    const result = cleanAndValidate(definition, body.values, registry, { userExists: (id) => userExists(db, id) });
+    const result = cleanAndValidate(definition, body.values, registry, references(db));
     if (!result.ok) {
       return c.json({ error: 'invalid', message: 'Some answers need fixing', fieldErrors: result.fieldErrors }, 422);
     }
@@ -206,7 +210,7 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
     if (review && reviewFormIssues(review).length > 0) {
       return c.json({ error: 'review-form-invalid', message: `The review form "${review.id}" has no valid Status select, so triage is paused for this form. An admin must save a fixed version in the form editor` }, 409);
     }
-    const result = cleanAndValidate(review ?? TRIAGE_DEFINITION, body.values, registry, { userExists: (id) => userExists(db, id) });
+    const result = cleanAndValidate(review ?? TRIAGE_DEFINITION, body.values, registry, references(db));
     if (!result.ok) {
       return c.json({ error: 'invalid', message: 'Some answers need fixing', fieldErrors: result.fieldErrors }, 422);
     }

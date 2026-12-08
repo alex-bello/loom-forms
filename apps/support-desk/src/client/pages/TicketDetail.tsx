@@ -1,5 +1,18 @@
-import { Form, loadSubmissionDefinition, migrateSubmission, renderMarkdown, type FieldErrors, type FormDef, type FormValues } from '@loom-forms/react';
-import { useEffect, useRef, useState } from 'react';
+import {
+  Form,
+  formatFileSize,
+  getPath,
+  isFileRef,
+  loadSubmissionDefinition,
+  locateValues,
+  migrateSubmission,
+  renderMarkdown,
+  type FieldErrors,
+  type FileRef,
+  type FormDef,
+  type FormValues,
+} from '@loom-forms/react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import type { Ticket } from '../../shared/tickets';
 import { reviewFormIdFor, TRIAGE_DEFINITION } from '../../shared/triage';
@@ -114,6 +127,7 @@ function TicketView({ initial, definition, review }: { initial: Ticket; definiti
             <Form mode="display" definition={shown.definition} values={shown.values} emptyText="Not answered" />
             {/* Keyed by the view, so “Copied” from one view isn’t claimed for the other. */}
             <CopyMarkdown key={view ? 'migrated' : 'original'} definition={shown.definition} values={shown.values} />
+            <Attachments definition={shown.definition} values={shown.values} />
           </>
         ) : (
           <p className="notice">
@@ -170,6 +184,64 @@ function useMigratedView(ticket: Ticket) {
   }
 
   return { view: showing ? migrated : undefined, toggle, migrating, failure };
+}
+
+/** The file references among a ticket's answers, in form order, including inside repeating groups. */
+function attachedFiles(definition: FormDef, values: FormValues): FileRef[] {
+  const files: FileRef[] = [];
+  for (const { field, path } of locateValues(definition, values)) {
+    const value = field.type === 'file' ? getPath(values, path) : undefined;
+    if (isFileRef(value)) files.push(value);
+  }
+  return files;
+}
+
+/**
+ * Download links for the attached files. The server wants the role header, which a plain link can't send, so
+ * a click fetches the file with it and saves the result under the stored name.
+ */
+function Attachments({ definition, values }: { definition: FormDef; values: FormValues }) {
+  const { downloadFile } = useApi();
+  const [failure, setFailure] = useState<string>();
+  const files = attachedFiles(definition, values);
+  if (files.length === 0) return null;
+
+  async function download(event: MouseEvent<HTMLAnchorElement>, file: FileRef) {
+    event.preventDefault();
+    setFailure(undefined);
+    try {
+      const url = URL.createObjectURL(await downloadFile(file.id));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      link.click();
+      // The click starts the save synchronously; give it a moment before letting the data go.
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (error) {
+      setFailure(`Couldn’t download ${file.name}. ${asSentence(error instanceof Error ? error.message : String(error))}`);
+    }
+  }
+
+  return (
+    <div className="attachments">
+      <h3>Attachments</h3>
+      <ul>
+        {files.map((file) => (
+          <li key={file.id}>
+            <a href={`/api/files/${encodeURIComponent(file.id)}`} download={file.name} onClick={(event) => void download(event, file)}>
+              {file.name}
+            </a>{' '}
+            <span className="muted">({formatFileSize(file.size)})</span>
+          </li>
+        ))}
+      </ul>
+      {failure && (
+        <p role="alert" className="notice notice-error">
+          {failure}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** Puts the answers on the clipboard as markdown, ready to paste into an issue or a chat. */

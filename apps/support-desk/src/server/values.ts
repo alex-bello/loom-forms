@@ -10,6 +10,7 @@ import {
   validateForm,
   type FieldErrors,
   type FieldRegistry,
+  type FileRef,
   type FormDef,
   type FormValues,
 } from '@loom-forms/core';
@@ -19,10 +20,12 @@ import { isUserId } from '../shared/userPicker';
 export interface References {
   /** Whether a user with this id exists. */
   userExists(id: number): boolean;
+  /** The stored file with this id (its real name, size and type), or `undefined` if there is none. */
+  file(id: string): FileRef | undefined;
 }
 
-/** Fails closed: with no directory to ask, no user exists. */
-const NO_REFERENCES: References = { userExists: () => false };
+/** Fails closed: with no directory to ask, no user and no file exists. */
+const NO_REFERENCES: References = { userExists: () => false, file: () => undefined };
 
 export type CleanResult = { ok: true; values: FormValues } | { ok: false; fieldErrors: FieldErrors };
 
@@ -60,7 +63,7 @@ export const VALUE_SHAPES: Readonly<Record<string, (value: unknown) => boolean>>
   date: isNonEmptyStringOrNull,
   datetime: isNonEmptyStringOrNull,
   'date-range': isDateRange,
-  // A reference to a stored file, or null. Only the shape: the endpoint that checks the file really exists is a later work item.
+  // A reference to a stored file, or null. Only the shape: `checkFileReferences` then checks the file exists and corrects what the client said about it.
   file: (value) => value === null || isFileRef(value),
   // The app's own type (shared/severity.ts): a level, or null when not set. Its `validate` then checks
   // the level is one of the four, but never sees "" (the library counts it as empty), so "" is refused here.
@@ -146,13 +149,36 @@ export function checkReferences(definition: FormDef, values: FormValues, referen
 }
 
 /**
+ * Looks up every file reference in the stored files. A reference to a file that doesn't exist is an
+ * error; any other is replaced with what the server stored, because the client's `name`, `size` and
+ * `type` are only what it claims (and `type` and `size` decide how the file is served and shown).
+ * Returns the corrected values, or the errors keyed by value path.
+ */
+export function checkFileReferences(definition: FormDef, values: FormValues, references: References): { values: FormValues; errors: FieldErrors } {
+  const errors: FieldErrors = {};
+  let checked = values;
+  for (const { field, path } of locateValues(definition, values)) {
+    if (field.type !== 'file') continue;
+    const value = getPath(checked, path);
+    if (!isFileRef(value)) continue;
+    const stored = references.file(value.id);
+    if (!stored) errors[path] = 'This file is no longer available. Attach it again';
+    else checked = setPath(checked, path, { id: stored.id, name: stored.name, size: stored.size, type: stored.type });
+  }
+  return { values: checked, errors };
+}
+
+/**
  * What the server does with every submission before storing it:
  * 1. drop hidden fields and groups (`getSubmittedValues`), as the browser does;
  * 2. reject repeating groups with more items than the library reads;
  * 3. drop keys that are not fields of this definition;
  * 4. reject values of the wrong JavaScript type, or of a field type it doesn't know;
  * 5. apply the definition's own rules (`validateForm`), exactly as the browser did;
- * 6. check that every id a value points at still exists (`checkReferences`).
+ * 6. check that every id a value points at still exists (`checkReferences`);
+ * 7. check every file reference against the stored file and replace what the client sent
+ *    with the stored name, size and type (`checkFileReferences`), then apply the rules again,
+ *    since a field's `accept` and `maxSizeBytes` are about the stored file, not the claim.
  */
 export function cleanAndValidate(definition: FormDef, input: unknown, registry: FieldRegistry, references: References = NO_REFERENCES): CleanResult {
   if (!isPlainObject(input)) return { ok: false, fieldErrors: { '': 'Values must be an object' } };
@@ -165,5 +191,9 @@ export function cleanAndValidate(definition: FormDef, input: unknown, registry: 
   const fieldErrors = validateForm(definition, values, registry);
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
   const referenceErrors = checkReferences(definition, values, references);
-  return Object.keys(referenceErrors).length > 0 ? { ok: false, fieldErrors: referenceErrors } : { ok: true, values };
+  const files = checkFileReferences(definition, values, references);
+  const missing = { ...referenceErrors, ...files.errors };
+  if (Object.keys(missing).length > 0) return { ok: false, fieldErrors: missing };
+  const recheck = validateForm(definition, files.values, registry);
+  return Object.keys(recheck).length > 0 ? { ok: false, fieldErrors: recheck } : { ok: true, values: files.values };
 }

@@ -1,7 +1,8 @@
-import { createHttpStore, type FieldErrors, type FormValues, type StorageAdapter } from '@loom-forms/react';
+import { createHttpStore, type FieldErrors, type FormValues, type StorageAdapter, type UploadFunction } from '@loom-forms/react';
 import { ROLE_HEADER, type Role } from '../shared/roles';
 import type { User } from '../shared/userPicker';
 import type { ErrorBody, NewTicket, Ticket, TicketSummary } from '../shared/tickets';
+import { createUpload } from './upload';
 
 /** A failed API call. `fieldErrors` is set when the server rejected the answers (422). */
 export class ApiError extends Error {
@@ -30,6 +31,10 @@ export interface Api {
   getUser(id: number, signal?: AbortSignal): Promise<User | undefined>;
   /** Staff only: replaces the ticket's triage. */
   saveTriage(id: number, values: FormValues): Promise<Ticket>;
+  /** The uploader of `file` fields, for `<LoomFormsProvider upload>`: `POST /api/files`, with progress and abort. */
+  upload: UploadFunction;
+  /** Staff only: the bytes of a stored file. Rejects with an `ApiError` (403, 404) if it can't be read. */
+  downloadFile(id: string): Promise<Blob>;
 }
 
 export interface ApiOptions {
@@ -37,9 +42,11 @@ export interface ApiOptions {
   fetch?: typeof globalThis.fetch;
   /** The current demo role, read for every request and sent in a header. */
   role?: () => Role;
+  /** A new `XMLHttpRequest` for each upload; tests pass a stand-in that talks to the server app. */
+  createRequest?: () => XMLHttpRequest;
 }
 
-export function createApi({ fetch: fetchImpl = (input, init) => globalThis.fetch(input, init), role = () => 'requester' }: ApiOptions = {}): Api {
+export function createApi({ fetch: fetchImpl = (input, init) => globalThis.fetch(input, init), role = () => 'requester', createRequest }: ApiOptions = {}): Api {
   const headers = () => ({ [ROLE_HEADER]: role() });
 
   async function request<T>(method: string, path: string, { body, signal }: { body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
@@ -88,5 +95,19 @@ export function createApi({ fetch: fetchImpl = (input, init) => globalThis.fetch
       }
     },
     saveTriage: (id, values) => request<Ticket>('PUT', `/tickets/${id}/triage`, { body: { values } }),
+    upload: createUpload({ role, createRequest }),
+    downloadFile: async (id) => {
+      let response: Response;
+      try {
+        response = await fetchImpl(`/api/files/${encodeURIComponent(id)}`, { headers: headers() });
+      } catch {
+        throw new ApiError(undefined, 'network', 'Could not reach the server. Check your connection and try again.');
+      }
+      if (!response.ok) {
+        const error = ((await response.json().catch(() => undefined)) ?? {}) as Partial<ErrorBody>;
+        throw new ApiError(response.status, error.error ?? 'unknown', error.message ?? `The server answered ${response.status}`);
+      }
+      return response.blob();
+    },
   };
 }

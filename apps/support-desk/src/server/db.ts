@@ -42,6 +42,16 @@ const SCHEMA = `
     id   INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT    NOT NULL
   );
+
+  -- Uploaded files, kept whole in the database. Never updated or deleted; nothing cleans up files no ticket points at.
+  CREATE TABLE IF NOT EXISTS files (
+    id         TEXT    PRIMARY KEY,
+    name       TEXT    NOT NULL,
+    size       INTEGER NOT NULL,
+    type       TEXT    NOT NULL,
+    content    BLOB    NOT NULL,
+    created_at TEXT    NOT NULL
+  );
 `;
 
 /**

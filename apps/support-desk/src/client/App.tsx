@@ -14,7 +14,7 @@ import { NotFound } from './Status';
 
 /**
  * The app shell. `<LoomFormsProvider>` sets the field types (the built-ins
- * and severity) once for every `<Form>` below it; the router comes from
+ * and severity) and the uploader once for every `<Form>` below it; the router comes from
  * main.tsx (or a test). `roles` is the same store `api` reads its header from.
  *
  * Heading structure: each page has the `<h1>`, and a `<Form>` prints its
@@ -25,7 +25,7 @@ export function App({ api, roles }: { api: Api; roles: RoleStore }) {
   return (
     <ApiProvider api={api}>
       <RoleProvider store={roles}>
-        <LoomFormsProvider registry={clientRegistry}>
+        <LoomFormsProvider registry={clientRegistry} upload={api.upload}>
           <a className="skip-link" href="#main">
             Skip to content
           </a>

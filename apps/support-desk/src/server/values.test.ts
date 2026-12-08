@@ -80,7 +80,7 @@ describe('checkValueShapes', () => {
 
   it('checks a user picker’s id exists, after the form’s own rules, and fails closed with no directory', () => {
     const picker: FormDef = { id: 'p', version: 1, fields: [{ id: 'who', type: 'user-picker', label: 'Who', required: true }] };
-    const known = { userExists: (id: number) => id === 3 };
+    const known = { userExists: (id: number) => id === 3, file: () => undefined };
     expect(cleanAndValidate(picker, { who: 3 }, serverRegistry, known)).toEqual({ ok: true, values: { who: 3 } });
     expect(cleanAndValidate(picker, { who: 4 }, serverRegistry, known)).toEqual({ ok: false, fieldErrors: { who: 'This user no longer exists. Choose another' } });
     // `required` is reported first; the reference check never runs on a form that already fails.

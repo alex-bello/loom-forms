@@ -10,8 +10,8 @@ import scanRequestReviewV2 from '../shared/seed/scan-request-review.v2.json';
 import scanRequestReviewV3 from '../shared/seed/scan-request-review.v3.json';
 import type { Database } from './db';
 import { reviewFormIdFor, TRIAGE_DEFINITION } from '../shared/triage';
-import { insertTicket, saveTriage } from './tickets';
-import { seedUsers, userExists } from './users';
+import { insertTicket, references, saveTriage } from './tickets';
+import { seedUsers } from './users';
 import { cleanAndValidate } from './values';
 
 /** JSON files are data like any other: parse them rather than cast them. */
@@ -103,7 +103,7 @@ export async function seedIfEmpty(db: Database, store: StorageAdapter, registry:
   // Check every ticket before saving anything: once a form is saved, later
   // starts skip seeding, so a bad seed ticket must not leave half a seed behind.
   const checked = (definition: FormDef, values: FormValues) => {
-    const result = cleanAndValidate(definition, values, registry, { userExists: (id) => userExists(db, id) });
+    const result = cleanAndValidate(definition, values, registry, references(db));
     if (!result.ok) throw new Error(`Invalid seed values for ${definition.id}: ${JSON.stringify(result.fieldErrors)}`);
     return result.values;
   };

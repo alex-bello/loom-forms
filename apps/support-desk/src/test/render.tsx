@@ -7,6 +7,7 @@ import { createRoleStore } from '../client/role';
 import type { SupportDesk } from '../server/app';
 import type { Role } from '../shared/roles';
 import { fetchFor } from './desk';
+import { FakeUploadRequest } from './xhr';
 
 export interface RenderOptions {
   /** Defaults to the real server app; pass `fetchWith(…)` to fake some responses. */
@@ -17,11 +18,12 @@ export interface RenderOptions {
 /** Renders the whole app at `path`, talking to `desk` as `role`. */
 export function renderApp(desk: SupportDesk, path: string, { fetch = fetchFor(desk), role = 'requester' }: RenderOptions = {}) {
   const user = userEvent.setup();
+  FakeUploadRequest.desk = desk;
   const roles = createRoleStore();
   roles.set(role);
   const result = render(
     <MemoryRouter initialEntries={[path]}>
-      <App api={createApi({ fetch, role: roles.get })} roles={roles} />
+      <App api={createApi({ fetch, role: roles.get, createRequest: () => new FakeUploadRequest() as unknown as XMLHttpRequest })} roles={roles} />
     </MemoryRouter>,
   );
   return { user, roles, ...result };
