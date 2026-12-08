@@ -39,6 +39,12 @@ export interface CoreMessages extends ValidationMessages {
   incompleteRange(field: FieldDef): string;
   /** A date range whose end is before its start. */
   endBeforeStart(field: FieldDef): string;
+  /** A file field holding something that isn't a file reference `{ id, name, size, type }`. */
+  invalidFile(field: FieldDef): string;
+  /** A file larger than `props.maxSizeBytes`; `maxSize` is written for people, such as `5 MB`. */
+  fileTooLarge(maxSize: string, field: FieldDef): string;
+  /** A file whose type or extension is not in `props.accept`; `accept` is that list. */
+  fileTypeNotAccepted(accept: readonly string[], field: FieldDef): string;
   /** How a checked checkbox reads in text output. */
   yes: string;
   /** How an unchecked checkbox reads in text output. */
@@ -75,6 +81,9 @@ export const defaultCoreMessages: CoreMessages = {
   invalidRange: () => 'Enter a valid date range',
   incompleteRange: () => 'Enter both a start date and an end date',
   endBeforeStart: () => 'The end date must not be before the start date',
+  invalidFile: () => 'Upload a valid file',
+  fileTooLarge: (maxSize) => `The file must be ${maxSize} or smaller`,
+  fileTypeNotAccepted: (accept) => `Upload a file of an accepted type: ${accept.join(', ')}`,
   yes: 'Yes',
   no: 'No',
   minItems: (n) => `Add at least ${n} item${n === 1 ? '' : 's'}`,

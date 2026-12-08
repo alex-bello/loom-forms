@@ -2,6 +2,7 @@ import {
   formRepeats,
   getPath,
   getSubmittedValues,
+  isFileRef,
   locateValues,
   MAX_REPEAT_ITEMS,
   repeatItems,
@@ -49,6 +50,8 @@ export const VALUE_SHAPES: Readonly<Record<string, (value: unknown) => boolean>>
   date: isNonEmptyStringOrNull,
   datetime: isNonEmptyStringOrNull,
   'date-range': isDateRange,
+  // A reference to a stored file, or null. Only the shape: the endpoint that checks the file really exists is a later work item.
+  file: (value) => value === null || isFileRef(value),
   // The app's own type (shared/severity.ts): a level, or null when not set. Its `validate` then checks
   // the level is one of the four, but never sees "" (the library counts it as empty), so "" is refused here.
   severity: (value) => value === null || (typeof value === 'string' && value !== ''),

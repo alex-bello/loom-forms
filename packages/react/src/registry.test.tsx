@@ -43,6 +43,7 @@ describe('createFieldRegistry', () => {
       'date',
       'datetime',
       'date-range',
+      'file',
     ]);
     expect(defaultRegistry.with(stars).get('stars')).toBe(stars);
   });

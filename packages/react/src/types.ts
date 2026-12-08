@@ -1,4 +1,4 @@
-import type { FieldDef, FieldFormContext, FieldRegistry, FieldTypeCore, FormDef, RepeatDef, SectionDef } from '@loom-forms/core';
+import type { FieldDef, FieldFormContext, FileRef, FieldRegistry, FieldTypeCore, FormDef, RepeatDef, SectionDef } from '@loom-forms/core';
 import type { ComponentType, FormEvent, ReactNode } from 'react';
 
 /**
@@ -303,3 +303,21 @@ export interface FormComponents {
   /** Display mode: one item of a repeating group with its heading. */
   DisplayRepeatItem: ComponentType<DisplayRepeatItemProps>;
 }
+
+/**
+ * What a `file` field calls to store a file: send the bytes wherever the app
+ * keeps them and resolve with a reference to the stored file. The library never
+ * holds the bytes. Reject to report a failure (the user sees a fixed message; the
+ * error goes to `onUploadError`, so log it there); stop work when `signal` aborts (the user pressed Cancel, or the field went away).
+ * `onProgress` takes a fraction from 0 to 1.
+ */
+export type UploadFunction = (file: File, options: { signal: AbortSignal; onProgress?: (fraction: number) => void }) => Promise<FileRef>;
+
+/**
+ * Told when an upload fails: the error the uploader rejected or threw with (or a
+ * `TypeError` when it resolved with a malformed reference) and the file. It is for
+ * logging and metrics: the user is never shown the error's text, and neither should
+ * you forward it to the browser or a UI. Not called when the user cancels. Anything
+ * it throws, and the rejection of a promise it returns, is ignored.
+ */
+export type UploadErrorHandler = (error: unknown, file: File) => void;

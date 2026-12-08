@@ -11,6 +11,7 @@ import {
   textFieldType,
   type DateRangeValue,
 } from '@loom-forms/core';
+import { fileField } from './file';
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useFormMessages } from '../messages';
 import { createFieldRegistry } from '../registry';
@@ -325,6 +326,7 @@ export const checkboxField = defineFieldType({ ...checkboxFieldType, Edit: Check
 export const selectField = defineFieldType({ ...selectFieldType, Edit: SelectEdit });
 export const dateField = defineFieldType({ ...dateFieldType, Edit: DateEdit });
 export const datetimeField = defineFieldType({ ...datetimeFieldType, Edit: DatetimeEdit });
+export { fileField };
 export const dateRangeField = defineFieldType({ ...dateRangeFieldType, Edit: DateRangeEdit });
 
 /** The built-in field types with unstyled native controls. */
@@ -337,6 +339,7 @@ export const defaultFieldTypes: readonly AnyFieldType[] = [
   dateField,
   datetimeField,
   dateRangeField,
+  fileField,
 ];
 
 /** Registry used by `<Form>` when neither a prop nor a provider supplies one. */

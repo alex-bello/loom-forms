@@ -42,7 +42,7 @@ describe.each(renderers)('the sample form’s repeating group with %s', (_name, 
     within(group).getByRole('button', { name: 'Add Child' }).focus();
     await user.keyboard('{Enter}');
     expect(within(group).getByRole('textbox', { name: /Child's name/ })).toHaveFocus();
-    expect(screen.getByRole('status')).toHaveTextContent('Child 1 added');
+    expect(document.querySelector('.lf-announcer')).toHaveTextContent('Child 1 added');
     await user.keyboard('Byron');
 
     await user.click(within(group).getByRole('button', { name: 'Add Child' }));
@@ -60,7 +60,7 @@ describe.each(renderers)('the sample form’s repeating group with %s', (_name, 
 
     // Move Annabella up. Her Move up button is now disabled, so focus goes to her heading.
     await user.click(within(second).getByRole('button', { name: 'Move Child 2 up' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Child 2 is now Child 1');
+    expect(document.querySelector('.lf-announcer')).toHaveTextContent('Child 2 is now Child 1');
     expect(within(group).getByRole('heading', { name: 'Child 1' })).toHaveFocus();
     expect(within(within(group).getByRole('group', { name: 'Child 1' })).getByLabelText(/Child's name/)).toHaveValue('Annabella');
     // …and back down, keeping focus on the same button while it can still be used.
@@ -69,7 +69,7 @@ describe.each(renderers)('the sample form’s repeating group with %s', (_name, 
     // Add a third child and remove it again: focus goes to the previous item's heading.
     await user.click(within(group).getByRole('button', { name: 'Add Child' }));
     await user.click(within(group).getByRole('button', { name: 'Remove Child 3' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Child 3 removed');
+    expect(document.querySelector('.lf-announcer')).toHaveTextContent('Child 3 removed');
     expect(within(group).getByRole('heading', { name: 'Child 2' })).toHaveFocus();
     expect(await axeViolations(container)).toEqual([]);
 

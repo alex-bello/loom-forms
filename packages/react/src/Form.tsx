@@ -27,7 +27,8 @@ import { useLoomFormsContext } from './context';
 import { defaultRegistry } from './fields/builtins';
 import type { MessageOverrides } from '@loom-forms/core';
 import { FormMessagesProvider, useResolvedMessages, type FormMessages } from './messages';
-import type { FormComponents, ReactFieldRegistry } from './types';
+import type { FormComponents, ReactFieldRegistry, UploadErrorHandler, UploadFunction } from './types';
+import { UploadProvider, type UploadTracker } from './upload';
 import { useFormState, type FormState } from './useFormState';
 
 interface CommonFormProps {
@@ -64,6 +65,14 @@ export interface EditFormProps extends CommonFormProps {
   submitLabel?: string;
   /** Disables every field and the submit button. */
   disabled?: boolean;
+  /**
+   * How `file` fields store a file (see `UploadFunction`); wins over the provider's.
+   * A submit while an upload is running is refused: the field says to wait or
+   * cancel, and focus moves to its Cancel button.
+   */
+  upload?: UploadFunction;
+  /** Told when an upload fails, for logging; the user sees a fixed message (see `UploadErrorHandler`). Wins over the provider's. */
+  onUploadError?: UploadErrorHandler;
   values?: never;
   emptyText?: never;
 }
@@ -80,6 +89,8 @@ export interface DisplayFormProps extends CommonFormProps {
   onSubmit?: never;
   submitLabel?: never;
   disabled?: never;
+  upload?: never;
+  onUploadError?: never;
 }
 
 /**
@@ -231,10 +242,13 @@ function EditForm({
   onSubmit,
   submitLabel,
   disabled = false,
+  upload,
+  onUploadError,
   messages: ownMessages,
 }: EditFormProps) {
   const { registry, components } = useFormConfig(registryProp, componentsProp);
   const messages = useResolvedMessages(ownMessages);
+  const [uploads] = useState<UploadTracker>(() => new Map());
   const state = useFormState(definition, registry, initialValues, onChange, messages);
   // Hidden fields and sections are not rendered; field values stay in state (D15).
   const visibility = useMemo(() => getFormVisibility(definition, state.values, registry), [definition, state.values, registry]);
@@ -296,6 +310,15 @@ function EditForm({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state.isSubmitting) return;
+    // A file still uploading is not part of the values yet, so submitting now would silently drop it.
+    if (uploads.size > 0) {
+      for (const refuse of [...uploads.values()]) refuse();
+      // Focus the topmost of the uploading fields, not the one whose upload started first.
+      const controls = [...uploads.keys()].map((id) => document.getElementById(id)).filter((element) => element !== null);
+      controls.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      controls[0]?.focus();
+      return;
+    }
     const { values, errors } = state.attemptSubmit();
     // Errors come in page order (see `validateForm`).
     const firstInvalid = Object.keys(errors)[0];
@@ -449,6 +472,7 @@ function EditForm({
   const hasRepeats = formRepeats(definition).length > 0;
   return (
     <FormMessagesProvider messages={messages}>
+      <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
       <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
         {renderItems(definition.fields, 1, 1, undefined)}
         {hasRepeats && (
@@ -460,6 +484,7 @@ function EditForm({
           {submitLabel ?? messages.submit}
         </SubmitButton>
       </Root>
+      </UploadProvider>
     </FormMessagesProvider>
   );
 }

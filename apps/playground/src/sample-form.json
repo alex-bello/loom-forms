@@ -227,6 +227,13 @@
       "props": { "control": "slider", "step": 0.5 }
     },
     {
+      "id": "badge",
+      "type": "file",
+      "label": "Badge photo",
+      "description": "An image up to 2 MB. Nothing is really sent: a stand-in uploader takes a moment and shows progress.",
+      "props": { "accept": ["image/*", ".heic"], "maxSizeBytes": 2097152 }
+    },
+    {
       "id": "notes",
       "type": "textarea",
       "label": "Dietary requirements or notes",

@@ -24,6 +24,34 @@ export interface FormMessages extends CoreMessages {
   rangeStart: string;
   /** The label of a date range's second control. */
   rangeEnd: string;
+  /** A file field's button that opens the file picker. */
+  chooseFile: string;
+  /** The button that picks a different file for a field that has one. */
+  replaceFile: string;
+  /** The button that drops a file field's file. */
+  removeFile: string;
+  /** The button that stops an upload. */
+  cancelUpload: string;
+  /** The button that tries a failed upload again. */
+  retryUpload: string;
+  /** Shown when the chosen file's name has characters a file reference cannot hold (control, invisible or text-direction characters, odd spaces, a leading or trailing space, or nothing visible). */
+  fileNameNotAllowed: string;
+  /** Shown when the chosen file's name is longer than a file reference can hold; `max` is the limit in characters. */
+  fileNameTooLong(max: number): string;
+  /** Shown instead of a file control when no `upload` function was given. */
+  uploadsUnavailable: string;
+  /** Progress of an upload, announced as it changes; `fraction` is 0 to 1, or `undefined` when unknown. */
+  uploading(name: string, fraction: number | undefined): string;
+  /** Announced when an upload finished; `size` is written for people, such as `12.3 KB`. */
+  uploaded(name: string, size: string): string;
+  /** Announced and shown when an upload failed. The uploader's own error is never shown: it may name servers, paths or tokens. */
+  uploadFailed(name: string): string;
+  /** Shown and announced when the form is submitted while `name` is still uploading. */
+  uploadInProgress(name: string): string;
+  /** Announced when the user stopped an upload. */
+  uploadCancelled(name: string): string;
+  /** Announced when a file was removed from the field. */
+  fileRemoved(name: string): string;
   /** The placeholder for a field whose type isn't registered. */
   unknownField(type: string, id: string): string;
   /** The button that adds an item to a repeating group. */
@@ -53,6 +81,20 @@ export const defaultFormMessages: FormMessages = {
   clear: 'Clear',
   rangeStart: 'Start date',
   rangeEnd: 'End date',
+  chooseFile: 'Choose file',
+  replaceFile: 'Replace',
+  removeFile: 'Remove',
+  cancelUpload: 'Cancel',
+  retryUpload: 'Retry',
+  fileNameNotAllowed: 'Rename the file and try again: its name has characters that cannot be used.',
+  fileNameTooLong: (max) => `Rename the file and try again: its name is longer than ${max} characters.`,
+  uploadsUnavailable: 'File uploads are not available.',
+  uploading: (name, fraction) => (fraction === undefined ? `Uploading ${name}…` : `Uploading ${name}… ${Math.round(fraction * 100)}%`),
+  uploaded: (name, size) => `Uploaded ${name} (${size})`,
+  uploadFailed: (name) => `Could not upload ${name}`,
+  uploadInProgress: (name) => `Wait for ${name} to finish uploading, or cancel it, before submitting`,
+  uploadCancelled: (name) => `Upload of ${name} cancelled`,
+  fileRemoved: (name) => `Removed ${name}`,
   unknownField: (type, id) => `Unknown field type “${type}” for field “${id}”`,
   addItem: (repeat) => `Add ${repeat.itemLabel ?? 'item'}`,
   removeItem: (item) => `Remove ${item}`,

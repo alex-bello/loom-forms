@@ -1,0 +1,267 @@
+import { describe, expect, it } from 'vitest';
+import { coreRegistry, fileFieldType, fileNameProblem, fileRefProblem, formatFileSize, isFileAccepted, isFileRef, isSafeFileName, type FileRef } from './builtins';
+import { renderMarkdown } from './markdown';
+import { checkDefinition } from './registry';
+import { parseFormDef, type FieldDef } from './schema';
+import { renderText } from './text';
+import { validateField, validateForm } from './validation';
+
+const file = (props?: Record<string, unknown>, extra: Partial<FieldDef> = {}): FieldDef => ({
+  id: 'scan',
+  type: 'file',
+  label: 'Scan',
+  ...(props ? { props } : {}),
+  ...extra,
+});
+const ref = (over: Partial<FileRef> = {}): FileRef => ({ id: 'f_1', name: 'report.pdf', size: 12595, type: 'application/pdf', ...over });
+const parse = (input: unknown) => {
+  const result = parseFormDef(input);
+  if (!result.success) throw new Error(JSON.stringify(result.issues));
+  return result.data;
+};
+const run = (field: FieldDef, value: unknown) => validateField(field, value, coreRegistry);
+
+describe('the file type', () => {
+  it('is a built-in whose empty value is null', () => {
+    expect(coreRegistry.get('file')).toBe(fileFieldType);
+    expect(fileFieldType.emptyValue).toBeNull();
+  });
+
+  it('counts only null and undefined as empty', () => {
+    expect(fileFieldType.isEmpty!(null)).toBe(true);
+    expect(fileFieldType.isEmpty!(undefined as never)).toBe(true);
+    expect(fileFieldType.isEmpty!('' as never)).toBe(false);
+    expect(fileFieldType.isEmpty!(ref())).toBe(false);
+  });
+
+  describe('value shape', () => {
+    it('accepts a reference', () => expect(run(file(), ref())).toBeUndefined());
+
+    it.each([
+      ['a string', 'report.pdf'],
+      ['an empty string', ''],
+      ['an array', []],
+      ['an empty object', {}],
+      ['a missing key', { id: 'a', name: 'b', size: 1 }],
+      ['an extra key', { ...ref(), url: 'x' }],
+      ['an empty id', ref({ id: '' })],
+      ['an empty name', ref({ name: '' })],
+      ['a numeric id', { ...ref(), id: 1 }],
+      ['a string size', { ...ref(), size: '12' }],
+      ['a negative size', ref({ size: -1 })],
+      ['a fractional size', ref({ size: 1.5 })],
+      ['a NaN size', ref({ size: NaN })],
+      ['a non-string type', { ...ref(), type: null }],
+      ['an id over the length limit', ref({ id: 'x'.repeat(257) })],
+      ['a name over the length limit', ref({ name: 'x'.repeat(256) })],
+      ['a type over the length limit', ref({ type: 'x'.repeat(256) })],
+      ['a name with a newline', ref({ name: 'a.pdf\nb.pdf' })],
+      ['a name with a NUL', ref({ name: 'a\u0000.pdf' })],
+      ['a name with a C1 control', ref({ name: 'a\u0085.pdf' })],
+      ['a name with a line separator', ref({ name: 'a\u2028.pdf' })],
+      ['a name with a right-to-left override', ref({ name: 'evil\u202Egpj.exe' })],
+      ['a name with a directional isolate', ref({ name: 'a\u2067.pdf' })],
+      ['a name with a zero-width space', ref({ name: 'invoice\u200B.exe' })],
+      ['a name with a word joiner', ref({ name: 'a\u2060.pdf' })],
+      ['a name with a byte order mark', ref({ name: 'a\uFEFF.pdf' })],
+      ['a name with a soft hyphen', ref({ name: 'a\u00AD.pdf' })],
+      ['a name with a tag character', ref({ name: 'a.pdf\u{E0041}' })],
+      ['an id with a zero-width space', ref({ id: 'up\u200Bload' })],
+      ['a name of only a Braille blank', ref({ name: '\u2800' })],
+      ['a name of only Hangul fillers', ref({ name: '\u3164\u115F' })],
+      ['a name of only spaces and a no-break space', ref({ name: ' \u00A0\u3000' })],
+      ['a name of only a joiner', ref({ name: '\u200D' })],
+      ['a joiner next to the extension dot', ref({ name: 'report\u200D.pdf' })],
+      ['a joiner at the start', ref({ name: '\u200Dreport.pdf' })],
+      ['a name with a hidden payload in tag characters', ref({ name: 'a\u{1F3F4}\u{E0068}\u{E0069}\u{E007F}.pdf' })],
+      ['a name with a lone high surrogate', ref({ name: 'a\uD800.pdf' })],
+      ['a name with a lone low surrogate', ref({ name: 'a\uDC00.pdf' })],
+      ['an id with a joiner', ref({ id: 'up\u200Dload' })],
+      ['a type with a non-joiner', ref({ type: 'application/\u200Cpdf' })],
+      ['a name with a variation selector run', ref({ name: 'a\u{E0100}\u{E0101}\u{E0102}\u{E0103}\u{E0104}\u{E0105}\u{E0106}\u{E0107}\u{E0108}.pdf' })],
+      ['a name with a variation selector and no base', ref({ name: '\uFE0F.pdf' })],
+      ['a name with a combining grapheme joiner and no base', ref({ name: '\u034Fa.pdf' })],
+      ['a name with a Hangul filler beside visible text', ref({ name: 'a\u3164.pdf' })],
+      ['a name with a Braille blank beside visible text', ref({ name: '\u2800\u2800.' })],
+      ['a name with a Latin letter before a joiner', ref({ name: 'a\u200Db.pdf' })],
+      ['a name with two variation selectors on one base', ref({ name: 'a\uFE0F\uFE0F.pdf' })],
+      ['a name with a variation selector after a Latin letter', ref({ name: 'a\uFE0F.pdf' })],
+      ['a name with a supplementary selector after a Latin letter', ref({ name: 'a\u{E0100}.pdf' })],
+      ['a name with a Mongolian free variation selector', ref({ name: '\u1820\u180B.pdf' })],
+      ['a name with a Khmer inherent vowel', ref({ name: '\u1780\u17B4.pdf' })],
+      ['an id with a combining mark', ref({ id: 'a\u0301b' })],
+      ['a type with a variation selector', ref({ type: 'application/pdf\uFE0F' })],
+      ['a name with a leading space', ref({ name: ' a.pdf' })],
+      ['a name with a trailing space', ref({ name: 'a.pdf ' })],
+      ['an id with a space', ref({ id: 'a\u00A0b' })],
+      ['a type with an ideographic space', ref({ type: 'text/plain\u3000' })],
+      ['an id with a number sign', ref({ id: 'a\u0600b' })],
+      ['a name with a joiner between a letter and a digit', ref({ name: '1\u200D2.pdf' })],
+      ['an id with a control character', ref({ id: 'up\tload' })],
+      ['a type with a control character', ref({ type: 'application/pdf\r\nX: y' })],
+    ])('rejects %s', (_name, value) => {
+      expect(run(file(), value)).toBe('Upload a valid file');
+    });
+
+    it('accepts names in scripts that need the zero-width non-joiner and joiner', () => {
+      expect(isFileRef(ref({ name: 'می\u200Cخواهم.pdf' }))).toBe(true);
+      expect(isFileRef(ref({ name: 'क्\u200Dष.pdf' }))).toBe(true);
+    });
+
+    it('accepts the format characters real names need', () => {
+      for (const name of [
+        'هذا\u0600٣.pdf', // Arabic number sign
+        'ܐ\u070Fܒ.pdf', // Syriac abbreviation mark
+        '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} England.pdf',
+        '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}.pdf',
+        '\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}.pdf',
+        '\u{1F600} (1).png', // astral characters in a valid pair
+        '\u{1F469}\u200D\u{1F4BB}.png', // woman technologist
+        '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}.jpg', // family
+        '\u{1F3F3}\uFE0F\u200D\u{1F308}.png', // rainbow flag: variation selector, then joiner
+        '1\uFE0F\u20E3.png', // keycap
+        'e\u0301.pdf', // a combining accent
+        'plain name (1).pdf', // plain spaces inside
+        '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}.png', // woman technologist, medium skin tone
+        '\u{1F3C3}\u{1F3FB}\u200D\u2640\uFE0F.png', // woman running, light skin tone
+        '\u2764\uFE0F.png', // heart with an emoji selector
+        '\u6F22\u{E0100}.pdf', // a Han character with an ideographic variation selector
+        'Screenshot 2024-01-01 at 10.00.00\u202FAM.png', // macOS 13 and later
+        'pasted\u00A0from Word.docx', // a no-break space
+        '\u6771\u4EAC\u3000\u99C5.pdf', // an ideographic space between words
+        '.pdf', // dotfiles and bare extensions have visible characters
+      ]) {
+        expect(isFileRef(ref({ name })), name).toBe(true);
+      }
+    });
+
+    it('says why a value is not a file reference, and why a name is not allowed', () => {
+      expect(fileRefProblem(ref())).toBeUndefined();
+      expect(fileRefProblem('x')).toMatch(/not an object/);
+      expect(fileRefProblem({ id: 'x' })).toMatch(/exactly the keys/);
+      expect(fileRefProblem(ref({ id: '' }))).toMatch(/id is empty/);
+      expect(fileRefProblem(ref({ name: 'x'.repeat(256) }))).toMatch(/longer than 255/);
+      expect(fileRefProblem(ref({ name: 'a\u200B' }))).toMatch(/name contains a control, invisible/);
+      expect(fileRefProblem(ref({ name: '\uE000' }))).toMatch(/no visible character/);
+      expect(fileRefProblem(ref({ name: 'a\u3164' }))).toMatch(/invisible/);
+      expect(fileRefProblem(ref({ id: 'a\u3000b' }))).toMatch(/space other than a plain space/);
+      expect(fileRefProblem(ref({ name: 'a\u0301'.slice(1) + '.pdf' }))).toMatch(/nothing to attach to/);
+      expect(fileRefProblem(ref({ name: ' a ' }))).toMatch(/starts or ends with a space/);
+      expect(fileRefProblem(ref({ name: 'a\uD800' }))).toMatch(/broken character/);
+      expect(fileRefProblem(ref({ size: -1 }))).toMatch(/size/);
+      expect(fileNameProblem('report.pdf')).toBeUndefined();
+      expect(isSafeFileName('report.pdf')).toBe(true);
+      expect(isSafeFileName('re\u00ADport.pdf')).toBe(false);
+    });
+
+    it('accepts values exactly at the length limits', () => {
+      expect(isFileRef(ref({ id: 'x'.repeat(256), name: 'x'.repeat(255), type: 'x'.repeat(255) }))).toBe(true);
+    });
+
+    it('accepts an empty MIME type (the browser could not tell)', () => {
+      expect(isFileRef(ref({ type: '' }))).toBe(true);
+    });
+  });
+
+  describe('size', () => {
+    it('allows a file at the limit and refuses one over it', () => {
+      const field = file({ maxSizeBytes: 5 * 1024 * 1024 });
+      expect(run(field, ref({ size: 5 * 1024 * 1024 }))).toBeUndefined();
+      expect(run(field, ref({ size: 5 * 1024 * 1024 + 1 }))).toBe('The file must be 5 MB or smaller');
+    });
+  });
+
+  describe('type', () => {
+    const accept = ['image/*', 'application/pdf', '.CSV'];
+    const field = file({ accept });
+    it.each([
+      ['an exact MIME type', ref()],
+      ['a MIME wildcard', ref({ name: 'a.png', type: 'image/png' })],
+      ['an extension, ignoring case and the reported type', ref({ name: 'data.csv', type: '' })],
+      ['an extension in upper case', ref({ name: 'DATA.Csv', type: 'text/plain' })],
+    ])('accepts %s', (_name, value) => expect(run(field, value)).toBeUndefined());
+
+    it('refuses anything else, naming the accepted list', () => {
+      expect(run(field, ref({ name: 'a.exe', type: 'application/x-msdownload' }))).toBe(
+        'Upload a file of an accepted type: image/*, application/pdf, .CSV',
+      );
+    });
+
+    it('does not let an extension rule match a bare suffix of another word', () => {
+      expect(isFileAccepted({ name: 'pdf', type: '' }, ['.pdf'])).toBe(false);
+      expect(isFileAccepted({ name: 'x.pdf', type: '' }, ['.pdf'])).toBe(true);
+      expect(isFileAccepted({ name: 'x', type: 'imagex/png' }, ['image/*'])).toBe(false);
+    });
+
+    it('accepts anything with no list or an empty one', () => {
+      expect(isFileAccepted({ name: 'a', type: 'b/c' }, undefined)).toBe(true);
+      expect(run(file({ accept: [] }), ref({ name: 'a.bin', type: '' }))).toBeUndefined();
+    });
+  });
+
+  it('is required: only a reference satisfies it', () => {
+    const field = file(undefined, { required: true });
+    expect(run(field, null)).toBe('This field is required');
+    expect(run(field, ref())).toBeUndefined();
+    expect(run(file(), null)).toBeUndefined();
+  });
+
+  it('uses the messages given', () => {
+    const context = { messages: { invalidFile: () => 'Datei ungültig' } };
+    expect(fileFieldType.validate!('x' as never, file(), context as never)).toBe('Datei ungültig');
+  });
+
+  describe('text and markdown', () => {
+    const def = parse({ version: 1, id: 'f', title: 'F', fields: [file(), { id: 'n', type: 'text', label: 'N' }] });
+    const values = { scan: ref({ name: 'a_b*.pdf' }) };
+
+    it('formats a size for people', () => {
+      expect(formatFileSize(0)).toBe('0 B');
+      expect(formatFileSize(1023)).toBe('1023 B');
+      expect(formatFileSize(1024)).toBe('1 KB');
+      expect(formatFileSize(12595)).toBe('12.3 KB');
+      expect(formatFileSize(5 * 1024 * 1024)).toBe('5 MB');
+      expect(formatFileSize(1024 ** 3 * 2.5)).toBe('2.5 GB');
+    });
+
+    it('writes name and size as text', () => {
+      expect(fileFieldType.toText(ref(), file())).toBe('report.pdf (12.3 KB)');
+      expect(renderText(def, values, coreRegistry)).toContain('Scan: a_b*.pdf (12.3 KB)');
+    });
+
+    it('writes escaped markdown through toText and leaves an empty field out', () => {
+      expect(renderMarkdown(def, values, coreRegistry)).toBe('- **Scan:** a\\_b\\*.pdf (12.3 KB)');
+      expect(renderMarkdown(def, { scan: null }, coreRegistry)).toBe('');
+    });
+
+    it('shows a malformed stored value as JSON rather than dropping it', () => {
+      expect(fileFieldType.toText('oops' as never, file())).toBe('oops');
+    });
+  });
+
+  describe('checkDefinition', () => {
+    const check = (props: Record<string, unknown> | undefined) =>
+      checkDefinition({ version: 1, id: 'f', title: 'F', fields: [{ id: 'scan', type: 'file', label: 'Scan', ...(props ? { props } : {}) }] }, coreRegistry);
+
+    it('accepts good props', () => {
+      expect(check({ accept: ['image/*', '.pdf'], maxSizeBytes: 1000 })).toEqual([]);
+      expect(check(undefined)).toEqual([]);
+    });
+
+    it.each([
+      ['a bad accept entry', { accept: ['pdf'] }],
+      ['a non-array accept', { accept: '.pdf' }],
+      ['a zero size', { maxSizeBytes: 0 }],
+      ['a fractional size', { maxSizeBytes: 1.5 }],
+      ['an unknown prop', { multiple: true }],
+    ])('reports %s', (_name, props) => {
+      expect(check(props).some((issue) => issue.severity === 'error')).toBe(true);
+    });
+  });
+
+  it('validates a whole form', () => {
+    const def = parse({ version: 1, id: 'f', title: 'F', fields: [file({ maxSizeBytes: 10 })] });
+    expect(validateForm(def, { scan: ref({ size: 11 }) }, coreRegistry)).toHaveProperty('scan');
+    expect(validateForm(def, { scan: ref({ size: 10 }) }, coreRegistry)).toEqual({});
+  });
+});

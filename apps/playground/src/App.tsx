@@ -19,6 +19,7 @@ import {
 import { defaultBuilderMessages, FormBuilder } from '@loom-forms/builder';
 import { useEffect, useMemo, useState } from 'react';
 import { baseUiComponents } from './adapters/baseui';
+import { createFakeUpload } from './fakeUpload';
 import { defaultAddressMessages } from './fields/address';
 import { pseudo } from './pseudoLocale';
 import { registries } from './registries';
@@ -46,6 +47,7 @@ type Renderer = 'default' | 'baseui';
 type Theme = 'system' | 'light' | 'dark';
 type Direction = 'ltr' | 'rtl';
 type Locale = 'en' | 'pseudo';
+type Uploads = 'ok' | 'fail';
 
 /** Every catalog in the pseudo-locale, including the address field's own keys. */
 const pseudoFormMessages = pseudo({ ...defaultFormMessages, ...defaultAddressMessages });
@@ -106,6 +108,8 @@ export function App() {
   const [theme, setTheme] = useState<Theme>('system');
   const [direction, setDirection] = useState<Direction>('ltr');
   const [locale, setLocale] = useState<Locale>('en');
+  const [uploads, setUploads] = useState<Uploads>('ok');
+  const upload = useMemo(() => createFakeUpload({ mode: uploads }), [uploads]);
   const store = stores[backend] ?? stores.local!;
   const formMessages = locale === 'pseudo' ? pseudoFormMessages : undefined;
 
@@ -220,6 +224,15 @@ export function App() {
             value={locale}
             onChange={setLocale}
           />
+          <Segmented<Uploads>
+            label="Fake uploader"
+            options={[
+              ['ok', 'Succeeds'],
+              ['fail', 'Fails'],
+            ]}
+            value={uploads}
+            onChange={setUploads}
+          />
         </div>
       </header>
 
@@ -299,11 +312,13 @@ export function App() {
             />
             <div className={`form-surface renderer-${renderer}`}>
               {renderer === 'baseui' ? (
-                <LoomFormsProvider registry={registry} components={baseUiComponents}>
+                <LoomFormsProvider registry={registry} components={baseUiComponents} upload={upload}>
                   {output}
                 </LoomFormsProvider>
               ) : (
-                <LoomFormsProvider registry={registry}>{output}</LoomFormsProvider>
+                <LoomFormsProvider registry={registry} upload={upload}>
+                  {output}
+                </LoomFormsProvider>
               )}
             </div>
             <div className="output-grid">

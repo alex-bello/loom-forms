@@ -72,6 +72,26 @@
 }
 .lf-slider-clear:disabled { color: var(--lf-muted); }
 .lf-field[data-invalid] .lf-slider-input { outline: 2px solid var(--lf-danger); outline-offset: 1px; }
+/* A file: its name and size, the buttons (44px targets) and a status line that is also announced. */
+.lf-file { display: grid; gap: 0.5rem; justify-items: start; }
+.lf-file-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.lf-file-button {
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  font: inherit;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+  color: inherit;
+}
+.lf-file-button:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 1px; }
+.lf-file-button:disabled { color: var(--lf-muted); }
+.lf-file-size, .lf-file-unavailable { color: var(--lf-muted); }
+.lf-file-unavailable { margin: 0; }
+.lf-file-status:empty { display: none; }
+.lf-file-status[data-error] { color: var(--lf-danger); }
+.lf-file-progress { width: 100%; accent-color: var(--lf-accent); }
+.lf-field[data-invalid] .lf-file-button:first-child { border-color: var(--lf-danger); }
 /* A date range: its two controls side by side, wrapping under each other when narrow. */
 .lf-date-range { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .lf-date-range-part { display: grid; flex: 1 1 9rem; gap: 0.25rem; min-width: 0; }
@@ -202,6 +222,8 @@
   .lf-slider-clear { border-color: ButtonText; color: ButtonText; }
   .lf-slider-clear:disabled { color: GrayText; border-color: GrayText; }
   .lf-field[data-invalid] .lf-slider-input { outline-style: dashed; outline-width: 3px; }
+  .lf-file-button { border-color: ButtonText; color: ButtonText; }
+  .lf-file-button:disabled { color: GrayText; border-color: GrayText; }
   .lf-repeat-item { border-color: CanvasText; }
   .lf-repeat-button, .lf-repeat-add { border-color: ButtonText; color: ButtonText; }
   .lf-repeat-button:disabled, .lf-repeat-add:disabled { color: GrayText; border-color: GrayText; }

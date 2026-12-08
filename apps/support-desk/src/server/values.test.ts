@@ -47,6 +47,16 @@ describe('checkValueShapes', () => {
     });
   });
 
+  it('accepts a file as a reference or null, and refuses a malformed or oversized one', () => {
+    const files: FormDef = { id: 'files', version: 1, fields: [{ id: 'scan', type: 'file', label: 'Scan' }] };
+    const ref = { id: 'f_1', name: 'report.pdf', size: 10, type: 'application/pdf' };
+    expect(checkValueShapes(files, { scan: ref })).toEqual({});
+    expect(checkValueShapes(files, { scan: null })).toEqual({});
+    for (const bad of ['report.pdf', { ...ref, extra: 1 }, { ...ref, name: 'x'.repeat(5_000_000) }, { ...ref, id: 'x'.repeat(5_000_000) }, { ...ref, type: 'x'.repeat(300) }]) {
+      expect(checkValueShapes(files, { scan: bad })).toEqual({ scan: expect.any(String) });
+    }
+  });
+
   it('refuses a field type with no shape, with or without a value, instead of letting it through', () => {
     const odd: FormDef = { id: 'odd', version: 1, fields: [{ id: 'm', type: 'mystery', label: 'M', required: true }] };
     expect(checkValueShapes(odd, { m: { nested: [1] } })).toEqual({ m: expect.any(String) });

@@ -320,9 +320,9 @@ export function getSubmittedValues(def: FormDef, values: FormValues, registry: F
 }
 
 /** Built-in types whose values are never numbers, so `gt` / `gte` / `lt` / `lte` with a number on them is a mistake. */
-const NON_NUMERIC_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'checkbox', 'select', 'date-range']);
+const NON_NUMERIC_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'checkbox', 'select', 'date-range', 'file']);
 /** Built-in types that are not dates, so `gt` / `gte` / `lt` / `lte` with a string on them is a mistake. */
-const NON_DATE_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'checkbox', 'select', 'number', 'date-range']);
+const NON_DATE_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'checkbox', 'select', 'number', 'date-range', 'file']);
 /** The types compared with dates as strings, and what an operand for each looks like. */
 const DATE_OPERANDS: ReadonlyMap<string, { isValid: (value: unknown) => boolean; shape: string }> = new Map([
   ['date', { isValid: isValidDate, shape: 'a date as YYYY-MM-DD' }],

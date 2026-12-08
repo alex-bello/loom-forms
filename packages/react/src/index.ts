@@ -13,6 +13,7 @@ export {
   dateRangeField,
   defaultFieldTypes,
   defaultRegistry,
+  fileField,
   numberField,
   selectField,
   textareaField,
@@ -39,4 +40,6 @@ export {
   type SectionProps,
   type SubmitButtonProps,
   type UnknownFieldProps,
+  type UploadErrorHandler,
+  type UploadFunction,
 } from './types';

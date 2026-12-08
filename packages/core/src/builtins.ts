@@ -290,6 +290,213 @@ export const dateRangeFieldType: FieldTypeCore<DateRangeValue> = {
   },
 };
 
+/**
+ * The answer of a `file` field: a reference to a file the app's uploader stored.
+ * The library never holds the bytes; `id` is whatever the uploader returned.
+ */
+export interface FileRef {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+}
+
+const FILE_KEYS = ['id', 'name', 'size', 'type'];
+
+/**
+ * Characters that have no place in an id, name or type: control characters (C0, DEL, C1),
+ * invisible format characters (zero-width and word joiners, the byte order mark, soft hyphen,
+ * direction marks and overrides, tag characters), and line and paragraph separators. A name
+ * with them can split a line of text output, hide text, or make `evil<RLO>gpj.exe` read as
+ * `evilexe.jpg`.
+ */
+const FILE_UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** A surrogate half with no partner: it is not text, and encoders turn it into U+FFFD or reject it. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * What a `name` may contain although it is invisible or a format character, because ordinary
+ * names need it: the zero-width non-joiner and joiner after a non-Latin letter, a mark or an
+ * emoji (Persian, Indic and other scripts spell words with them, and so do emoji such as a family
+ * or a profession, with or without a skin tone), the Arabic, Syriac and Kaithi number signs, and the
+ * three emoji flags written with tag characters (England, Scotland, Wales). Nothing else made of
+ * tag characters is allowed, so they cannot carry hidden text, and no Latin text needs a joiner.
+ */
+const FILE_NAME_ALLOWED = new RegExp(
+  [
+    '(?<=[\\p{L}\\p{M}\\p{Extended_Pictographic}\\p{Emoji_Modifier}])(?<!\\p{Script=Latin})[\\u200C\\u200D](?=[\\p{L}\\p{M}\\p{Extended_Pictographic}])',
+    '[\\u0600-\\u0605\\u06DD\\u070F\\u08E2\\u{110BD}\\u{110CD}]',
+    '\\u{1F3F4}\\u{E0067}\\u{E0062}(?:\\u{E0065}\\u{E006E}\\u{E0067}|\\u{E0073}\\u{E0063}\\u{E0074}|\\u{E0077}\\u{E006C}\\u{E0073})\\u{E007F}',
+  ].join('|'),
+  'gu',
+);
+
+/**
+ * Characters that render as blank or change nothing although they are letters, symbols or marks:
+ * Hangul and Braille fillers, the combining grapheme joiner, Khmer inherent vowels and Mongolian
+ * free variation selectors. None belongs in a name, id or type.
+ */
+const FILE_BLANK = /[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180D\u2800\u3164\uFFA0]/;
+
+/** A space other than the plain one (no-break, ideographic, thin ...). Fine inside a name (macOS puts U+202F before AM and PM), not in an id or type. */
+const FILE_ODD_SPACE = /(?! )\p{Zs}/u;
+
+/** A combining mark with nothing to attach to, and more than eight in a row. */
+const FILE_STRAY_MARK = /(?<![\p{L}\p{N}\p{P}\p{S}\p{M}])\p{M}|\p{M}{9,}/u;
+
+/**
+ * A variation selector that does not follow what it varies, or follows another: at most one
+ * per base, and only after an emoji, a digit or `#` or `*` (keycaps) for U+FE00-FE0F, or after a
+ * Han character for the supplementary ones. Several in a row can carry hidden data.
+ */
+const FILE_STRAY_SELECTOR = /(?<![\p{Extended_Pictographic}\d#*\p{Script=Han}])[\uFE00-\uFE0F]|(?<!\p{Script=Han})[\u{E0100}-\u{E01EF}]/u;
+
+/** The longest `id`, `name` and `type` of a file reference (255 is also the longest MIME type and file name most systems allow). */
+export const MAX_FILE_ID_LENGTH = 256;
+export const MAX_FILE_NAME_LENGTH = 255;
+export const MAX_FILE_TYPE_LENGTH = 255;
+
+function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' | 'name' | 'type'): string | undefined {
+  if (typeof text !== 'string') return `${label} is not text`;
+  if (text === '' && kind !== 'type') return `${label} is empty`;
+  if (text.length > max) return `${label} is longer than ${max} characters`;
+  if (LONE_SURROGATE.test(text)) return `${label} has a broken character`;
+  // Only a name may hold the few format characters real names need.
+  const checked = kind === 'name' ? text.replace(FILE_NAME_ALLOWED, '') : text;
+  if (FILE_UNSAFE_CHARACTER.test(checked) || FILE_BLANK.test(text)) return `${label} contains a control, invisible or text-direction character`;
+  // A MIME type and an id never need a combining mark; a name needs each one to have a base.
+  if (kind !== 'name' ? /\p{M}/u.test(text) : FILE_STRAY_MARK.test(checked) || FILE_STRAY_SELECTOR.test(checked)) {
+    return `${label} has a combining mark or variation selector with nothing to attach to, or too many`;
+  }
+  if (kind !== 'name' && FILE_ODD_SPACE.test(text)) return `${label} contains a space other than a plain space`;
+  if (kind === 'name') {
+    if (text !== text.trim()) return `${label} starts or ends with a space`;
+    if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(text)) return `${label} has no visible character`;
+  }
+  return undefined;
+}
+
+/**
+ * Why a file name cannot be used in a reference, or `undefined` when it can: empty, too long,
+ * made of invisible characters, holding control, format, text-direction or blank-filler characters,
+ * a combining mark or variation selector with nothing to attach to, or a leading or trailing space.
+ * Spaces of any kind inside a name are fine.
+ * Use it to ask the user to rename a file before uploading it.
+ */
+export function fileNameProblem(name: string): string | undefined {
+  return fileTextProblem('The name', name, MAX_FILE_NAME_LENGTH, 'name');
+}
+
+/** Whether `name` can be the name in a file reference (see `fileNameProblem`). */
+export function isSafeFileName(name: string): boolean {
+  return fileNameProblem(name) === undefined;
+}
+
+/**
+ * Why a value is not a file reference, in words for a developer's log, or `undefined` when
+ * it is one. See `isFileRef` for the rules.
+ */
+export function fileRefProblem(value: unknown): string | undefined {
+  if (!isPlainRecord(value)) return 'The value is not an object';
+  if (Object.keys(value).length !== FILE_KEYS.length || !FILE_KEYS.every((key) => Object.hasOwn(value, key))) {
+    return `The value must have exactly the keys ${FILE_KEYS.join(', ')}`;
+  }
+  return (
+    fileTextProblem('The id', value.id, MAX_FILE_ID_LENGTH, 'id') ??
+    fileTextProblem('The name', value.name, MAX_FILE_NAME_LENGTH, 'name') ??
+    fileTextProblem('The type', value.type, MAX_FILE_TYPE_LENGTH, 'type') ??
+    (typeof value.size === 'number' && Number.isSafeInteger(value.size) && value.size >= 0 ? undefined : 'The size is not a whole number of bytes')
+  );
+}
+
+/**
+ * A strict `{ id, name, size, type }`: exactly those own keys, a non-empty `id` and
+ * `name` within the length limits above, a `type` within its limit, and a size that is
+ * a whole number of bytes. No text may hold a control, invisible format or text-direction
+ * character or a broken surrogate; a `name` may hold the zero-width non-joiner and joiner
+ * between letters, some number signs and three emoji flags (see `FILE_NAME_ALLOWED`), and
+ * must have a visible character. The limits keep a hand-built answer from flooding storage or output.
+ *
+ * This checks the shape only. `id` and `name` are still untrusted text: never use `name` as a
+ * file system path or `id` as a URL without validating it, and check `size` and `type` against
+ * the stored file. `fileRefProblem` says which rule a value breaks.
+ */
+export function isFileRef(value: unknown): value is FileRef {
+  return fileRefProblem(value) === undefined;
+}
+
+/** A byte count for people, in units of 1024: `512 B`, `12.3 KB`, `5 MB`. */
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  let size = bytes;
+  let unit = 'B';
+  for (const next of ['KB', 'MB', 'GB', 'TB']) {
+    if (size < 1024) break;
+    size /= 1024;
+    unit = next;
+  }
+  return `${Number(size.toFixed(1))} ${unit}`;
+}
+
+/**
+ * Whether a file with this name and MIME type matches one `accept` entry: a
+ * `.ext` matches the end of the name, `type/sub` the type exactly and `type/*`
+ * any subtype, all ignoring case. An empty `accept` list accepts everything.
+ */
+export function isFileAccepted(file: { name: string; type: string }, accept: readonly string[] | undefined): boolean {
+  if (accept === undefined || accept.length === 0) return true;
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return accept.some((entry) => {
+    const rule = entry.toLowerCase();
+    if (rule.startsWith('.')) return name.endsWith(rule);
+    if (rule.endsWith('/*')) return type.startsWith(rule.slice(0, -1));
+    return type === rule;
+  });
+}
+
+/** Reads `props.accept` and `props.maxSizeBytes` of a file field, ignoring anything malformed. */
+export function getFileConstraints(props: Record<string, unknown> | undefined): { accept: string[]; maxSizeBytes: number | undefined } {
+  const accept = Array.isArray(props?.accept) ? props.accept.filter((entry): entry is string => typeof entry === 'string' && fileAcceptPattern.test(entry)) : [];
+  const max = props?.maxSizeBytes;
+  return { accept, maxSizeBytes: typeof max === 'number' && Number.isFinite(max) && max > 0 ? max : undefined };
+}
+
+/** `.ext`, `type/subtype` or `type/*`. */
+const fileAcceptPattern = /^(?:\.[A-Za-z0-9][A-Za-z0-9._+-]*|[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/(?:\*|[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*))$/;
+
+/**
+ * An uploaded file, as `{ id, name, size, type }`, or `null` when none was
+ * given. `props.accept` lists the MIME types (`image/png`, `image/*`) or
+ * extensions (`.pdf`) allowed, `props.maxSizeBytes` the largest size. Text
+ * output is the name and size, `report.pdf (12.3 KB)`.
+ */
+export const fileFieldType: FieldTypeCore<FileRef | null> = {
+  type: 'file',
+  label: 'File upload',
+  emptyValue: null,
+  propsSchema: z.strictObject({
+    accept: z
+      .array(z.string().regex(fileAcceptPattern, 'Use a MIME type such as image/png or image/*, or an extension such as .pdf'))
+      .meta({ title: 'Accepted types' })
+      .optional(),
+    maxSizeBytes: z.number().int().positive().meta({ title: 'Largest size (bytes)' }).optional(),
+  }),
+  // Only nothing is empty: the default would also let `''` or `[]` through as "no file".
+  isEmpty: (value) => value === null || value === undefined,
+  toText: (value) => (isFileRef(value) ? `${value.name} (${formatFileSize(value.size)})` : valueToText(value)),
+  validate: (value, field, context) => {
+    const messages = context?.messages ?? defaultCoreMessages;
+    if (!isFileRef(value)) return messages.invalidFile(field);
+    const { accept, maxSizeBytes } = getFileConstraints(field.props);
+    if (maxSizeBytes !== undefined && value.size > maxSizeBytes) return messages.fileTooLarge(formatFileSize(maxSizeBytes), field);
+    if (!isFileAccepted(value, accept)) return messages.fileTypeNotAccepted(accept, field);
+    return undefined;
+  },
+};
+
 /** The built-in field types, without any UI. */
 export const coreFieldTypes = [
   textFieldType,
@@ -300,6 +507,7 @@ export const coreFieldTypes = [
   dateFieldType,
   datetimeFieldType,
   dateRangeFieldType,
+  fileFieldType,
 ] as const;
 
 /** A UI-free registry of the built-ins; enough for validation and text output on a server. */
