@@ -6,6 +6,7 @@ export { LoomFormsProvider, useLoomFormsContext, type LoomFormsProviderProps } f
 export { defaultFormMessages, useFormMessages, type FormMessages } from './messages';
 export { defaultComponents } from './components';
 export { createFieldRegistry } from './registry';
+export { useAsyncSearch, type AsyncSearch, type AsyncSearchOptions, type AsyncSearchState, type AsyncSearchStatus } from './useAsyncSearch';
 export {
   checkboxField,
   dateField,

@@ -20,6 +20,7 @@ import {
   createFieldRegistry,
   defaultFieldTypes,
   defineFieldType,
+  useAsyncSearch,
   type FormMessages,
 } from '@loom-forms/react';
 import { FormBuilder, createField, insertItem, type BuilderMessages } from '@loom-forms/builder';
@@ -43,6 +44,13 @@ const counterField = defineFieldType<number | null>({
   ),
 });
 const registry = createFieldRegistry([...defaultFieldTypes, counterField]);
+
+/** The hook's public types, as an app's remote-backed control would use them. */
+export function Picker() {
+  const { query, setQuery, results, status, error, retry } = useAsyncSearch<string>(async (text, { signal }) => (signal.aborted ? [] : [text]), { delayMs: 200 });
+  const failed: boolean = status === 'error' && error !== undefined;
+  return <input value={query} onChange={(event) => setQuery(event.target.value)} onBlur={failed ? retry : undefined} aria-busy={status === 'loading'} data-count={results.length} />;
+}
 const formMessages: Partial<FormMessages> = { submit: 'Send' };
 const builderMessages: Partial<BuilderMessages> = { paletteHeading: 'Add a field' };
 

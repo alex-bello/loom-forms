@@ -19,7 +19,7 @@ This guide builds a postal address field step by step. The complete example is [
 | `toText(value, field)` | core | yes | Plain text for text output, markdown and the read-only view's fallback. |
 | `checkField(field)` | core | no | Problems only this type can see in a field of a definition, as `{ path, message, severity }` with `path` relative to the field (`['validation', 'min']`). `checkDefinition` calls it for each field of the type, with any `props` that failed `propsSchema` left out (they are reported separately and their defaults apply), and prefixes the field's path. If it throws, one error is reported for the field. The built-in `number` uses it for sliders. |
 | `isEmpty(value)` | core | no | Whether `required` should fail. Defaults to the generic check (`null`, `''`, `[]`, and so on). |
-| `validate(value, field)` | core | no | The type's own rule, run after the generic ones pass. Returns a message or `undefined`. |
+| `validate(value, field, context)` | core | no | The type's own rule, run after the generic ones pass. Returns a message or `undefined`. It is synchronous. `context.form` gives it the rest of the form (see [Validating against other values](#validating-against-other-values)). |
 | `defaultProps` | core | no | Settings used when a field doesn't set them. A plain object. |
 | `propsSchema` | core | no | A Zod schema for the settings. `checkDefinition` reports invalid `props` with it, and the builder generates its settings form from it. |
 | `Edit` | react | yes | The control in the editable form. A component, not an element. |
@@ -221,8 +221,8 @@ From apps/playground/src/registries.ts:
 <!-- quote: apps/playground/src/registries.ts -->
 ```tsx
 export const registries = {
-  default: defaultRegistry.with(addressField, ratingField),
-  baseui: baseUiRegistry.with(addressField, ratingField),
+  default: defaultRegistry.with(addressField, ratingField, endDateField),
+  baseui: baseUiRegistry.with(addressField, ratingField, endDateField),
 };
 ```
 
@@ -237,6 +237,141 @@ renderText(definition, values, registries.default);
 The type then appears in the builder palette as "Address".
 
 **With a design system**, `Edit` can render the design system's inputs, or stay neutral, as here, and inherit the look from the layout components. Some adapters need to know which types are groups. The playground's Base UI adapter lists `address` among the types whose label must not be a native `<label>`, because Base UI's `Field.Label` would otherwise point at a control that doesn't exist.
+
+## Validating against other values
+
+`validate` receives `context` as its last argument. While a form is validated (by `<Form>`, `validateForm`, or `validateField` given a form context), `context.form` holds the rest of the form. `evaluate` is scoped to the field (for a field in a repeating group, it reads that item's values), but `values` is always the whole form's values, so a rule that compares siblings inside a repeating group should use `evaluate` or a `validation.rules` entry, not `values`. The example below suits a top-level field:
+
+| Member | What it gives |
+| --- | --- |
+| `values` | Every value in the form as entered, hidden fields included. Read one with `getPath(values, 'trip.start')`. |
+| `evaluate(condition)` | Whether a `showIf`-style condition holds, with hidden or empty fields reading as missing. |
+| `setting(name)` | One of the form's `settings`, or `undefined`. |
+
+`context.form` is absent when a type is called on its own (`validateField` without a form context, a unit test), so a rule that reads it must still work without it, as the example does by passing then. Treat everything read from `values` as untrusted, like the type's own value.
+
+The playground's `end-date` type fails an end date that precedes another field's date, named by its `startField` prop.
+
+From endDate.tsx:
+<!-- quote: apps/playground/src/fields/endDate.tsx -->
+```tsx
+  validate: (value, field, context) => {
+    const end = asDate(value);
+    if (end === undefined) return undefined; // `required` covers an empty date
+    const startField = typeof field.props?.startField === 'string' ? field.props.startField : 'start';
+    // `form` is absent when the type is called on its own, so a type that reads it must cope.
+    const start = asDate(getPath(context?.form?.values, startField));
+    return start !== undefined && end < start ? `The end date must not be before ${start}` : undefined;
+  },
+```
+
+**Validation stays synchronous.** There is no async `validate`. A check that needs the network (does this user exist? is this name taken?) belongs on the server: validate the submission again there, with the same definition and `validateForm`, and report the failure to the form from your `onSubmit`. Use the control for what it can do before submit (search, suggest), and never rely on it for existence.
+
+**`checkField(field)`** is the definition-time counterpart: it reports problems in how a field is configured. Here it could warn when `startField` names no field of the form. It sees only the field, so use it for the field's own settings. A rule involving other fields' values goes in `validate`.
+
+## Remote-backed controls: `useAsyncSearch`
+
+A control that looks things up remotely (a person picker, an address finder) needs the same plumbing every time, so the library provides it once:
+
+```tsx
+const { query, setQuery, results, status, error, retry } = useAsyncSearch(search, { delayMs: 300 });
+```
+
+- `search(query, { signal })` returns a promise of results. Pass `signal` to `fetch` so a superseded request is cancelled for real.
+- **One request** is sent after typing pauses for `delayMs` (300 by default). A newer request **aborts** the previous one, and a reply that arrives after a newer one is **ignored**.
+- `status` is `idle` (nothing typed), `loading`, `ready` or `error`. **`results` are kept** while the next request loads and when it fails, so the list doesn't flash empty. `retry()` repeats the current query at once. Clearing the query returns to `idle` and sends nothing.
+- Leaving the page (unmounting) cancels a pending or running request.
+- The latest `search` function is always used for the next request, so it needs no memoizing. A reply that is not an array counts as an error.
+- `error` is whatever the request rejected with, and may carry server text: log it, and show a fixed message instead (the recipe does).
+
+The recipe below is a combobox built on it. It follows the ARIA combobox pattern: the input has `role="combobox"` and points at the list with `aria-controls` and `aria-activedescendant`; arrow keys move through options, Enter picks one (and doesn't submit the form), Escape closes the list; and a `role="status"` region announces "Searching…", the count, "No people found" or "The search failed." with a "Try again" button.
+
+From remoteSearch.tsx:
+<!-- quote: apps/playground/src/fields/remoteSearch.tsx -->
+```tsx
+      const { query, setQuery, results, status, retry } = useAsyncSearch(search);
+```
+
+From remoteSearch.tsx:
+<!-- quote: apps/playground/src/fields/remoteSearch.tsx -->
+```tsx
+          <input
+            id={id}
+            role="combobox"
+            aria-expanded={showList}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={showList ? optionId(activeIndex) : undefined}
+            aria-describedby={describedBy}
+```
+
+From remoteSearch.tsx:
+<!-- quote: apps/playground/src/fields/remoteSearch.tsx -->
+```tsx
+          <div role="status">{message}</div>
+          {status === 'error' && (
+            <button type="button" onClick={retry}>
+              Try again
+            </button>
+          )}
+```
+
+The complete file, [apps/playground/src/fields/remoteSearch.tsx](../apps/playground/src/fields/remoteSearch.tsx), exports `createPersonField(search)`, which makes the type for any search function:
+
+```tsx
+const personField = createPersonField(async (query, { signal }) => {
+  const response = await fetch(`/api/people?q=${encodeURIComponent(query)}`, { signal });
+  if (!response.ok) throw new Error(`search failed: ${response.status}`);
+  const body: unknown = await response.json();
+  // The server's reply is untrusted data: keep only well-formed people, and treat anything else as a failed search.
+  if (!Array.isArray(body)) throw new Error('search failed: unexpected reply');
+  return body.filter((item): item is Person => typeof item?.id === 'string' && typeof item?.name === 'string');
+});
+```
+
+The value is a small reference (`{ id, name }`), not a user record, so it stays JSON-serializable. The server must still check that the `id` exists and that the submitter may choose it, and look the `name` up from the `id` rather than trusting the submitted one, which a client can forge. The control picks nothing while a newer search is loading, so Enter never chooses an option for text the user has since changed.
+
+## Uploads in a custom type, and the `file` recipe
+
+Most apps need no custom type for files: the built-in `file` type calls the `upload` function you give `<Form>` or `<LoomFormsProvider>`, and shows progress, Cancel, Retry and errors itself. Wiring `upload` to a server endpoint:
+
+```tsx
+const upload: UploadFunction = (file, { signal, onProgress }) =>
+  new Promise<FileRef>((resolve, reject) => {
+    const aborted = () => new DOMException('Upload aborted', 'AbortError');
+    if (signal.aborted) return reject(aborted());
+    const request = new XMLHttpRequest(); // fetch has no upload progress
+    const onAbort = () => request.abort();
+    const settle = (finish: () => void) => {
+      signal.removeEventListener('abort', onAbort);
+      finish();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    request.open('POST', '/api/uploads');
+    request.timeout = 5 * 60_000; // a stalled connection ends in `ontimeout` rather than waiting for Cancel
+    request.upload.onprogress = (event) => event.lengthComputable && onProgress?.(event.loaded / event.total);
+    request.onload = () =>
+      settle(() => {
+        try {
+          if (request.status < 200 || request.status >= 300) throw new Error(`upload failed: ${request.status}`);
+          const { id } = JSON.parse(request.responseText) as { id?: unknown }; // the reply may not be JSON at all
+          if (typeof id !== 'string' || id === '') throw new Error('upload failed: no id in the reply');
+          resolve({ id, name: file.name, size: file.size, type: file.type });
+        } catch (error) {
+          reject(error); // an exception in an event handler would leave the field uploading forever
+        }
+      });
+    const failed = () => settle(() => reject(new Error('upload failed')));
+    request.onerror = failed;
+    request.ontimeout = failed;
+    request.onabort = () => settle(() => reject(aborted()));
+    request.send(file);
+  });
+
+<LoomFormsProvider upload={upload}>…</LoomFormsProvider>;
+```
+
+The server stores the bytes, decides the `id`, and checks size and type itself: the reference's `size` and `type` are only what the client claims. See the README for the field's states and messages.
 
 ## Translating a type's text
 
@@ -298,6 +433,8 @@ Test a new type with its real registry, as the example's tests do:
 - **Registration:** registering it doesn't throw, and `checkDefinition` reports no problems for a definition that uses it.
 - **Editable form:** it fills in, `required` fails while it is empty, `validate`'s messages appear, and `onSubmit` receives the value you expect.
 - **Clearing:** clearing every part returns the empty value.
+- **Other values:** a rule that reads `context.form` passes when the form is absent, and is tested through `validateForm` with the other field's value present, missing and malformed.
+- **Remote controls:** with fake timers, one request after typing stops, a stale reply ignored, an error that keeps the results and offers Try again, and results announced in a `role="status"` region. The server, not the control, checks that a chosen value exists.
 - **Bad values:** `isEmpty` and `toText` cope with `undefined`, `null` and malformed values.
 - **Text:** `toText` is `''` when empty. `renderText` and `renderMarkdown` read well, and markdown escapes hostile input.
 - **Translation:** the type's own text comes from `context.messages` or `useFormMessages()`, with English fallbacks.

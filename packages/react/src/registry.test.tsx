@@ -1,4 +1,4 @@
-import { FieldTypeError } from '@loom-forms/core';
+import { checkDefinition, FieldTypeError } from '@loom-forms/core';
 import { render, screen } from '@testing-library/react';
 import { Component, forwardRef, lazy, memo, type ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -31,6 +31,26 @@ function failedMembers(register: () => unknown): string[] {
 }
 
 const broken = (patch: Record<string, unknown>) => ({ ...stars, ...patch }) as unknown as AnyFieldType;
+
+describe('createFieldRegistry with values-aware members', () => {
+  it('registers a type whose validate reads context.form and that has a checkField', () => {
+    const ranged = defineFieldType<number | null>({
+      ...stars,
+      type: 'ranged',
+      validate: (value, _field, context) => (value != null && context?.form?.values.limit === 1 && value > 1 ? 'over the limit' : undefined),
+      checkField: () => [{ path: ['props', 'max'], message: 'max is missing', severity: 'error' }],
+    });
+    const registry = createFieldRegistry([ranged]);
+    expect(registry.get('ranged')).toBe(ranged);
+    expect(
+      checkDefinition({ id: 'f', version: 1, fields: [{ id: 'r', type: 'ranged', label: 'R' }] }, registry).map((issue) => [issue.path, issue.message]),
+    ).toContainEqual(['fields[0].props.max', 'max is missing']);
+  });
+
+  it('reports a validate or checkField that is not a function', () => {
+    expect(failedMembers(() => createFieldRegistry([broken({ validate: 'yes', checkField: {} })]))).toEqual(['validate', 'checkField']);
+  });
+});
 
 describe('createFieldRegistry', () => {
   it('registers the built-ins and React field types', () => {
