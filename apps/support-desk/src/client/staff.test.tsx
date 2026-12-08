@@ -166,7 +166,7 @@ describe('ticket detail', () => {
 
 describe('triage', () => {
   it('saves triage, and the ticket’s status follows it', async () => {
-    const { user } = renderApp(desk, '/tickets/3', { role: 'staff' });
+    const { user } = renderApp(desk, '/tickets/4', { role: 'staff' });
     const status = await screen.findByRole('combobox', { name: /Status/ });
     expect(status).toHaveValue('open'); // the triage form's default, for an untriaged ticket
     await user.selectOptions(status, 'closed');
@@ -178,11 +178,11 @@ describe('triage', () => {
     expect(await screen.findByText('Triage saved.')).toHaveAttribute('role', 'status');
     expect(within(screen.getByText('Submitted').closest('dl')!).getByText('Closed')).toBeInTheDocument();
     const list = await (await send(desk, 'GET', '/api/tickets?status=closed', undefined, 'staff')).json();
-    expect(list.tickets.map((ticket: { id: number }) => ticket.id)).toEqual([3, 2]);
+    expect(list.tickets.map((ticket: { id: number }) => ticket.id)).toEqual([4, 2]);
     // Back in the list, the ticket now shows as Closed.
     await user.click(screen.getByRole('link', { name: 'Back to tickets' }));
     await screen.findByRole('table');
-    const row = screen.getByRole('rowheader', { name: '#3' }).closest('tr')!;
+    const row = screen.getByRole('rowheader', { name: '#4' }).closest('tr')!;
     expect(within(row).getByText('Closed')).toBeInTheDocument();
   });
 
@@ -200,24 +200,24 @@ describe('triage', () => {
   });
 
   it('treats a stored "" severity as not set: nothing selected, nothing to clear', async () => {
-    desk.db.prepare('UPDATE tickets SET triage = ? WHERE id = 3').run(JSON.stringify({ status: 'open', confirmedSeverity: '' }));
-    renderApp(desk, '/tickets/3', { role: 'staff' });
+    desk.db.prepare('UPDATE tickets SET triage = ? WHERE id = 4').run(JSON.stringify({ status: 'open', confirmedSeverity: '' }));
+    renderApp(desk, '/tickets/4', { role: 'staff' });
     const group = await screen.findByRole('radiogroup', { name: 'Confirmed severity' });
     expect(within(group).getAllByRole('radio').filter((radio) => (radio as HTMLInputElement).checked)).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Clear Confirmed severity' })).not.toBeInTheDocument();
   });
 
   it('keeps unsaved triage edits when the role changes to one that can still see the page', async () => {
-    const { user } = renderApp(desk, '/tickets/3', { role: 'staff' });
+    const { user } = renderApp(desk, '/tickets/4', { role: 'staff' });
     await user.type(await screen.findByRole('textbox', { name: 'Assignee' }), 'Lee');
     await user.selectOptions(screen.getByRole('combobox', { name: /Role/ }), 'admin');
     expect(screen.getByRole('textbox', { name: 'Assignee' })).toHaveValue('Lee');
   });
 
   it('explains a failed save in whole sentences, keeping the changes', async () => {
-    const { user } = renderApp(desk, '/tickets/3', { role: 'staff' });
+    const { user } = renderApp(desk, '/tickets/4', { role: 'staff' });
     await user.type(await screen.findByRole('textbox', { name: 'Assignee' }), 'Lee');
-    desk.db.prepare('DELETE FROM tickets WHERE id = 3').run(); // gone while the page was open
+    desk.db.prepare('DELETE FROM tickets WHERE id = 4').run(); // gone while the page was open
     await user.click(screen.getByRole('button', { name: 'Save triage' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/^Triage wasn’t saved\. No such ticket\. Your changes are still here\.$/);
@@ -226,7 +226,7 @@ describe('triage', () => {
   });
 
   it('says which role to switch to when the server refuses the save (403)', async () => {
-    const { user } = renderApp(desk, '/tickets/3', {
+    const { user } = renderApp(desk, '/tickets/4', {
       role: 'staff',
       fetch: fetchWith(desk, (request) =>
         request.method === 'PUT' ? Response.json({ error: 'forbidden', message: 'Staff only' }, { status: 403 }) : undefined,
@@ -239,7 +239,7 @@ describe('triage', () => {
   });
 
   it('lists the server’s objections above the form, focused', async () => {
-    const { user } = renderApp(desk, '/tickets/3', {
+    const { user } = renderApp(desk, '/tickets/4', {
       role: 'staff',
       fetch: fetchWith(desk, (request) =>
         request.method === 'PUT'
@@ -253,5 +253,58 @@ describe('triage', () => {
     await waitFor(() => expect(summary).toHaveFocus());
     expect(within(summary).getByRole('listitem')).toHaveTextContent('Assignee: Not on the team');
     expect(await axeViolations()).toEqual([]);
+  });
+});
+
+describe('a review form on the ticket', () => {
+  it('shows the ticket’s review form in place of the triage form, and saves it', async () => {
+    const { user } = renderApp(desk, '/tickets/3', { role: 'staff' });
+    const decision = await screen.findByRole('combobox', { name: /Decision/ });
+    expect(screen.queryByRole('radiogroup', { name: 'Confirmed severity' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save triage' })).not.toBeInTheDocument();
+    expect(screen.getByText('Not reviewed yet. This uses Access request review version 1.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Status/ })).toHaveValue('open');
+    await user.selectOptions(decision, 'granted');
+    await user.type(screen.getByRole('textbox', { name: 'Assignee' }), 'Priya');
+    expect(await axeViolations()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+
+    expect(await screen.findByText('Review saved.')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Saved on Access request review version 1.')).toBeInTheDocument();
+    expect(screen.queryByText(/The review form is now version/)).not.toBeInTheDocument();
+    expect(desk.db.prepare('SELECT review_form_id, review_version FROM tickets WHERE id = 3').get()).toMatchObject({
+      review_form_id: 'access-request-review',
+      review_version: 1,
+    });
+  });
+
+  it('shows the saved version and says when a newer one exists, which saving then uses', async () => {
+    await send(desk, 'PUT', '/api/tickets/3/triage', { values: { status: 'in-progress', assignee: 'Priya', decision: 'granted' } }, 'staff');
+    const latest = (await desk.store.load('access-request-review'))!;
+    await desk.store.save(
+      { ...latest, fields: [...latest.fields, { id: 'ticketRef', type: 'text', label: 'Reference' }] },
+      { expectedVersion: 1 },
+    );
+    const { user } = renderApp(desk, '/tickets/3', { role: 'staff' });
+    expect(await screen.findByRole('textbox', { name: 'Assignee' })).toHaveValue('Priya');
+    expect(screen.getByText(/Saved on Access request review version 1\. The review form is now version 2; saving uses it\./)).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Reference' }), 'REQ-9');
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findByText('Review saved.')).toBeInTheDocument();
+    expect(screen.getByText('Saved on Access request review version 2.')).toBeInTheDocument();
+  });
+
+  it('keeps the triage form, with its Save triage button and no review note, for a ticket whose form has none', async () => {
+    renderApp(desk, '/tickets/4', { role: 'staff' });
+    expect(await screen.findByRole('radiogroup', { name: 'Confirmed severity' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save triage' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save review' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/review form|Not reviewed yet|Saved on/i)).not.toBeInTheDocument();
+  });
+
+  it('does not offer a review form as a request type', async () => {
+    renderApp(desk, '/', { role: 'requester' });
+    expect(await screen.findByRole('link', { name: 'Access request' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /review/i })).not.toBeInTheDocument();
   });
 });

@@ -1,8 +1,13 @@
 // @vitest-environment node
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SupportDesk } from './app';
 import { createApp, MAX_BODY_BYTES } from './app';
 import { openDatabase } from './db';
+import { findTicket } from './tickets';
 import { allowedHostsFor } from './hosts';
 import { createTestDesk, send, storedAnswers } from '../test/desk';
 
@@ -28,10 +33,11 @@ const bugReport = (values: Record<string, unknown> = {}) => ({
 });
 
 describe('seeding', () => {
-  it('stores the three request forms, Refund request at version 2, and some valid tickets', async () => {
+  it('stores the three request forms, Refund request at version 2, the Access request review form, and some valid tickets', async () => {
     const forms = await desk.store.list();
     expect(forms.map(({ id, latestVersion }) => [id, latestVersion])).toEqual([
       ['access-request', 1],
+      ['access-request-review', 1],
       ['bug-report', 1],
       ['refund-request', 2],
     ]);
@@ -375,11 +381,11 @@ describe('staff ticket API', () => {
   });
 
   it('saves triage through the same clean-and-validate pipeline, and the status follows it', async () => {
-    const response = await triage(3, { status: 'closed', assignee: 'Lee', confirmedSeverity: 'low', secret: 'x' });
+    const response = await triage(4, { status: 'closed', assignee: 'Lee', confirmedSeverity: 'low', secret: 'x' });
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ id: 3, status: 'closed', triage: { status: 'closed', assignee: 'Lee', confirmedSeverity: 'low' } });
-    expect((await (await send(desk, 'GET', '/api/tickets/3', undefined, 'staff')).json()).triage).not.toHaveProperty('secret');
-    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([3, 2]);
+    expect(await response.json()).toMatchObject({ id: 4, status: 'closed', triage: { status: 'closed', assignee: 'Lee', confirmedSeverity: 'low' } });
+    expect((await (await send(desk, 'GET', '/api/tickets/4', undefined, 'staff')).json()).triage).not.toHaveProperty('secret');
+    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([4, 2]);
   });
 
   it('rejects invalid triage with 422 and keeps the previous one', async () => {
@@ -395,10 +401,10 @@ describe('staff ticket API', () => {
   });
 
   it('stores an optional severity left unset as null, and refuses "" instead of storing it', async () => {
-    const blank = await triage(3, { status: 'open', confirmedSeverity: '' });
+    const blank = await triage(4, { status: 'open', confirmedSeverity: '' });
     expect(blank.status).toBe(422);
     expect((await blank.json()).fieldErrors).toEqual({ confirmedSeverity: 'This answer has the wrong type of value' });
-    expect((await (await triage(3, { status: 'open', confirmedSeverity: null })).json()).triage).toMatchObject({ confirmedSeverity: null });
+    expect((await (await triage(4, { status: 'open', confirmedSeverity: null })).json()).triage).toMatchObject({ confirmedSeverity: null });
   });
 
   it('refuses "" for the triage status, a select, and stores nothing', async () => {
@@ -440,6 +446,109 @@ describe('staff ticket API', () => {
     expect((await triage(3, { status: 'closed' }, 'requester')).status).toBe(403);
     expect((await listAs('admin', '?status=open')).map((ticket) => ticket.id)).toEqual([4, 3]);
     expect((await triage(3, { status: 'closed' }, 'admin')).status).toBe(200);
+  });
+});
+
+const ticketAs = async (id: number, role: 'requester' | 'staff' | 'admin' = 'staff') =>
+  (await send(desk, 'GET', `/api/tickets/${id}`, undefined, role)).json();
+
+describe('a review form per form', () => {
+  const review = { status: 'in-progress', assignee: 'Priya', decision: 'granted', notes: 'Checked with the CRM admin.' };
+
+  it('falls back to the fixed triage form for a form with no review form, recording none', async () => {
+    expect((await ticketAs(4)).reviewForm).toBeNull();
+    const saved = await (await triage(4, { status: 'in-progress', confirmedSeverity: 'low', decision: 'granted' })).json();
+    expect(saved).toMatchObject({ reviewForm: null, triage: { status: 'in-progress', confirmedSeverity: 'low' } });
+    expect(saved.triage).not.toHaveProperty('decision'); // not a triage field
+    expect((await ticketAs(1)).reviewForm).toBeNull(); // the seeded Severity triage reads as before
+  });
+
+  it('checks a ticket against its form’s review form and records the version it was saved with', async () => {
+    expect((await ticketAs(3)).reviewForm).toBeNull(); // not reviewed yet
+    const saved = await (await triage(3, { ...review, confirmedSeverity: 'low', secret: 'x' })).json();
+    expect(saved).toMatchObject({ id: 3, status: 'in-progress', reviewForm: { id: 'access-request-review', version: 1 }, triage: review });
+    expect(saved.triage).not.toHaveProperty('confirmedSeverity'); // the triage form's field, not the review form's
+    expect((await ticketAs(3)).reviewForm).toEqual({ id: 'access-request-review', version: 1 });
+
+    const refused = await triage(3, { status: 'open', decision: 'maybe' });
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).fieldErrors).toEqual({ decision: expect.any(String) });
+    expect((await ticketAs(3)).triage).toEqual(review); // the failed save changed nothing
+  });
+
+  it('uses the latest version of the review form for the next save', async () => {
+    await triage(3, review);
+    const latest = await desk.store.load('access-request-review');
+    await desk.store.save(
+      { ...latest!, fields: [...latest!.fields, { id: 'ticketRef', type: 'text', label: 'Reference' }] },
+      { expectedVersion: 1 },
+    );
+    expect((await ticketAs(3)).reviewForm).toEqual({ id: 'access-request-review', version: 1 }); // reads show what was saved
+    const saved = await (await triage(3, { ...review, ticketRef: 'REQ-9' })).json();
+    expect(saved).toMatchObject({ reviewForm: { id: 'access-request-review', version: 2 }, triage: { ticketRef: 'REQ-9' } });
+  });
+
+  it('keeps the status filter working across review forms and the triage form', async () => {
+    await triage(3, review);
+    await triage(4, { status: 'in-progress' });
+    expect((await listAs('staff', '?status=in-progress')).map((ticket) => ticket.id)).toEqual([4, 3, 1]);
+    await triage(3, { ...review, status: 'closed' });
+    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([3, 2]);
+    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([]);
+  });
+
+  it('is for staff and admins only: a requester gets 403 and nothing changes', async () => {
+    expect((await triage(3, review, 'requester')).status).toBe(403);
+    expect((await send(desk, 'GET', '/api/tickets/3', undefined, 'requester')).status).toBe(403);
+    expect((await ticketAs(3)).triage).toBeNull();
+    expect((await triage(3, review, 'admin')).status).toBe(200);
+  });
+
+  it('does not let a requester file a ticket against a review form', async () => {
+    const response = await send(desk, 'POST', '/api/tickets', { formId: 'access-request-review', definitionVersion: 1, values: { status: 'open' } });
+    expect(response.status).toBe(400);
+    expect(ticketCount()).toBe(4);
+  });
+
+  it('refuses to store a review form without the Status select, through the API as well as the editor', async () => {
+    const latest = (await desk.store.load('access-request-review'))!;
+    const withoutStatus = { ...latest, fields: latest.fields.filter((field) => field.id !== 'status') };
+    await expect(desk.store.save(withoutStatus, { expectedVersion: 1 })).rejects.toMatchObject({ code: 'invalid' });
+    const response = await send(desk, 'PUT', '/api/forms/access-request-review', { definition: withoutStatus, expectedVersion: 1 }, 'admin');
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.status).toBeLessThan(500);
+    expect((await desk.store.load('access-request-review'))!.version).toBe(1); // nothing was stored
+  });
+
+  it('answers 409, and saves nothing, when the latest review form has no valid Status select', async () => {
+    const latest = (await desk.store.load('access-request-review'))!;
+    const broken = { ...latest, version: 2, fields: latest.fields.filter((field) => field.id !== 'status') };
+    // A version saved before the store enforced the rule: written straight to the table.
+    desk.db
+      .prepare('INSERT INTO form_versions (form_id, version, title, definition, saved_at) VALUES (?, ?, ?, ?, ?)')
+      .run(broken.id, 2, broken.title ?? null, JSON.stringify(broken), '2026-01-01T00:00:00Z');
+    const response = await triage(3, { decision: 'granted' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'review-form-invalid' });
+    expect((await ticketAs(3)).triage).toBeNull();
+  });
+
+  it('opens a database made before the review columns, reads its tickets as triage, and migrates once', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'support-desk-')), 'old.db');
+    const old = new DatabaseSync(path);
+    old.exec(`
+      CREATE TABLE form_versions (form_id TEXT NOT NULL, version INTEGER NOT NULL, title TEXT, definition TEXT NOT NULL, saved_at TEXT NOT NULL, PRIMARY KEY (form_id, version));
+      CREATE TABLE tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, form_id TEXT NOT NULL, definition_version INTEGER NOT NULL, answers TEXT NOT NULL, triage TEXT, created_at TEXT NOT NULL,
+        FOREIGN KEY (form_id, definition_version) REFERENCES form_versions (form_id, version));
+      INSERT INTO form_versions VALUES ('access-request', 1, 'Access request', '{}', '2026-01-01T00:00:00Z');
+      INSERT INTO tickets (form_id, definition_version, answers, triage, created_at) VALUES ('access-request', 1, '{}', '{"status":"closed"}', '2026-01-02T00:00:00Z');
+    `);
+    old.close();
+    for (let opens = 0; opens < 2; opens++) {
+      const db = openDatabase(path);
+      expect(findTicket(db, 1)).toMatchObject({ reviewForm: null, status: 'closed', triage: { status: 'closed' } });
+      db.close();
+    }
   });
 });
 

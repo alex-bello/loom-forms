@@ -1,0 +1,35 @@
+{
+  "id": "access-request-review",
+  "version": 1,
+  "title": "Access request review",
+  "description": "Only staff see this. Saving it replaces the previous review.",
+  "fields": [
+    {
+      "id": "status",
+      "type": "select",
+      "label": "Status",
+      "required": true,
+      "defaultValue": "open",
+      "props": {
+        "options": [
+          { "value": "open", "label": "Open" },
+          { "value": "in-progress", "label": "In progress" },
+          { "value": "closed", "label": "Closed" }
+        ]
+      }
+    },
+    { "id": "assignee", "type": "text", "label": "Assignee", "validation": { "maxLength": 80 } },
+    {
+      "id": "decision",
+      "type": "select",
+      "label": "Decision",
+      "props": {
+        "options": [
+          { "value": "granted", "label": "Granted" },
+          { "value": "denied", "label": "Denied" }
+        ]
+      }
+    },
+    { "id": "notes", "type": "textarea", "label": "Internal notes", "validation": { "maxLength": 2000 } }
+  ]
+}

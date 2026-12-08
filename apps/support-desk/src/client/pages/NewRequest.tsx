@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { isReviewFormId } from '../../shared/triage';
 import { useApi } from '../context';
 import { LoadStatus } from '../Status';
 import { useLoad } from '../useLoad';
@@ -8,7 +9,8 @@ export function NewRequest() {
   const { store } = useApi();
   const forms = useLoad('forms', async (signal) => {
     // `list()` gives IDs and titles; descriptions live in each definition, so load the latest of each.
-    const summaries = await store.list({ signal });
+    // Review forms (`<form>-review`) are staff's, not request types.
+    const summaries = (await store.list({ signal })).filter((summary) => !isReviewFormId(summary.id));
     const definitions = await Promise.all(summaries.map((summary) => store.load(summary.id, undefined, { signal })));
     return definitions.filter((definition) => definition !== undefined);
   });

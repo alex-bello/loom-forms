@@ -1,7 +1,7 @@
 import type { FieldRegistry, FormValues, StorageAdapter } from '@loom-forms/core';
 import { Hono, type Context } from 'hono';
 import type { Ticket, TicketSummary } from '../shared/tickets';
-import { isTicketStatus, TICKET_STATUSES, TRIAGE_DEFINITION } from '../shared/triage';
+import { isReviewFormId, isTicketStatus, reviewFormIdFor, reviewFormIssues, TICKET_STATUSES, TRIAGE_DEFINITION } from '../shared/triage';
 import type { Database } from './db';
 import { requireRole } from './roles';
 import { cleanAndValidate, isPlainObject } from './values';
@@ -13,6 +13,8 @@ interface TicketRow {
   latest_version: number;
   answers: string;
   triage: string | null;
+  review_form_id: string | null;
+  review_version: number | null;
   status: string;
   created_at: string;
 }
@@ -26,7 +28,7 @@ const STATUS = `COALESCE(json_extract(triage, '$.status'), 'open')`;
  */
 const latestVersionOf = (ticket: string) =>
   `COALESCE((SELECT MAX(version) FROM form_versions WHERE form_id = ${ticket}.form_id), ${ticket}.definition_version)`;
-const TICKET_COLUMNS = `id, form_id, definition_version, ${latestVersionOf('tickets')} AS latest_version, answers, triage, created_at, ${STATUS} AS status`;
+const TICKET_COLUMNS = `id, form_id, definition_version, ${latestVersionOf('tickets')} AS latest_version, answers, triage, review_form_id, review_version, created_at, ${STATUS} AS status`;
 
 function toTicket(row: TicketRow): Ticket {
   return {
@@ -36,6 +38,7 @@ function toTicket(row: TicketRow): Ticket {
     latestVersion: row.latest_version,
     values: JSON.parse(row.answers) as FormValues,
     triage: row.triage === null ? null : (JSON.parse(row.triage) as FormValues),
+    reviewForm: row.review_form_id === null || row.review_version === null ? null : { id: row.review_form_id, version: row.review_version },
     status: row.status,
     createdAt: row.created_at,
   };
@@ -52,9 +55,23 @@ export function insertTicket(
   return toTicket(db.prepare(`SELECT ${TICKET_COLUMNS} FROM tickets WHERE id = ?`).get(lastInsertRowid) as unknown as TicketRow);
 }
 
-/** Replaces a ticket's triage with values that have already been cleaned and validated. */
-export function saveTriage(db: Database, id: number, triage: FormValues): Ticket | undefined {
-  db.prepare('UPDATE tickets SET triage = ? WHERE id = ?').run(JSON.stringify(triage), id);
+/**
+ * Replaces a ticket's triage with values that have already been cleaned and
+ * validated, and records the review form version they were checked against
+ * (`undefined` for the fixed triage form).
+ */
+export function saveTriage(
+  db: Database,
+  id: number,
+  triage: FormValues,
+  reviewForm?: { id: string; version: number },
+): Ticket | undefined {
+  db.prepare('UPDATE tickets SET triage = ?, review_form_id = ?, review_version = ? WHERE id = ?').run(
+    JSON.stringify(triage),
+    reviewForm?.id ?? null,
+    reviewForm?.version ?? null,
+    id,
+  );
   return findTicket(db, id);
 }
 
@@ -137,6 +154,9 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
     ) {
       return c.json({ error: 'bad-request', message: 'Send { formId, definitionVersion, values }' }, 400);
     }
+    if (isReviewFormId(body.formId)) {
+      return c.json({ error: 'bad-request', message: `"${body.formId}" is a review form, not a request type` }, 400);
+    }
     const definition = await store.load(body.formId, body.definitionVersion);
     if (!definition) {
       return c.json({ error: 'not-found', message: `Form "${body.formId}" has no version ${body.definitionVersion}` }, 404);
@@ -165,22 +185,31 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
     return ticket ? c.json(ticket) : c.json({ error: 'not-found', message: 'No such ticket' }, 404);
   });
 
-  // Triage is a loom form too, checked with the same pipeline as a ticket,
-  // against the fixed triage definition. The last save wins.
+  // Triage is a loom form too, checked with the same pipeline as a ticket. It
+  // is checked against the latest version of the ticket's review form
+  // (`<formId>-review`) if its form has one, else the fixed triage definition,
+  // and the ticket records which. The last save wins.
   routes.put('/:id/triage', requireRole('staff'), async (c) => {
     const id = ticketId(c);
-    if (id === undefined || !findTicket(db, id)) return c.json({ error: 'not-found', message: 'No such ticket' }, 404);
+    const existing = id === undefined ? undefined : findTicket(db, id);
+    if (id === undefined || !existing) return c.json({ error: 'not-found', message: 'No such ticket' }, 404);
     const read = await readJson(c);
     if ('response' in read) return read.response;
     const { body } = read;
     if (!isPlainObject(body) || !isPlainObject(body.values)) {
       return c.json({ error: 'bad-request', message: 'Send { values }' }, 400);
     }
-    const result = cleanAndValidate(TRIAGE_DEFINITION, body.values, registry);
+    const review = await store.load(reviewFormIdFor(existing.formId));
+    // Guards a review form saved before the store enforced this: without a valid
+    // Status select the ticket list's status filter would silently stop matching.
+    if (review && reviewFormIssues(review).length > 0) {
+      return c.json({ error: 'review-form-invalid', message: `The review form "${review.id}" has no valid Status select, so triage is paused for this form. An admin must save a fixed version in the form editor` }, 409);
+    }
+    const result = cleanAndValidate(review ?? TRIAGE_DEFINITION, body.values, registry);
     if (!result.ok) {
       return c.json({ error: 'invalid', message: 'Some answers need fixing', fieldErrors: result.fieldErrors }, 422);
     }
-    return c.json(saveTriage(db, id, result.values));
+    return c.json(saveTriage(db, id, result.values, review && { id: review.id, version: review.version }));
   });
 
   return routes;

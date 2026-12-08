@@ -1,5 +1,6 @@
 import { parseFormDef, StorageError, type DefinitionIssue, type FormDef, type StorageAdapter } from '@loom-forms/core';
 import { inWriteTransaction, type Database } from './db';
+import { reviewFormIssues } from '../shared/triage';
 
 interface VersionRow {
   definition: string;
@@ -93,6 +94,9 @@ export function createSqliteStore(db: Database, options: { now?: () => Date } = 
           const parsed = parseFormDef({ ...definition, version: (actualVersion ?? 0) + 1 });
           if (!parsed.success) throw invalid(parsed.issues);
           const stored = parsed.data;
+          // A review form must carry the Status select the ticket list filters on.
+          const reviewIssues = reviewFormIssues(stored);
+          if (reviewIssues.length > 0) throw invalid(reviewIssues);
           db.prepare('INSERT INTO form_versions (form_id, version, title, definition, saved_at) VALUES (?, ?, ?, ?, ?)').run(
             formId,
             stored.version,

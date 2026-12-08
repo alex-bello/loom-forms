@@ -42,7 +42,7 @@ const storedVersions = async (id: string) => (await desk.store.listVersions(id))
 describe('Forms list', () => {
   it('lists every form with its latest version, and offers New form', async () => {
     renderApp(desk, '/admin/forms', { role: 'admin' });
-    const table = await screen.findByRole('table');
+    const table = await screen.findByRole('table', { name: 'Forms' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((row) => within(row).getAllByRole('cell').slice(0, 2).map((cell) => cell.textContent))).toEqual([
       ['access-request', 'v1'],
@@ -54,6 +54,28 @@ describe('Forms list', () => {
     expect(within(rows[0]!).getByText(/20\d\d/)).toBeInTheDocument(); // last updated
     expect(screen.getByRole('link', { name: 'New form' })).toHaveAttribute('href', '/admin/forms/new');
     expect(await axeViolations()).toEqual([]);
+  });
+
+  it('groups review forms apart from the request forms, in their own table', async () => {
+    renderApp(desk, '/admin/forms', { role: 'admin' });
+    const requestForms = await screen.findByRole('table', { name: 'Forms' });
+    expect(within(requestForms).queryByText('access-request-review')).not.toBeInTheDocument();
+    expect(within(requestForms).getAllByRole('row').slice(1)).toHaveLength(3);
+    expect(screen.getByRole('heading', { level: 2, name: 'Review forms' })).toBeInTheDocument();
+    const reviewForms = screen.getByRole('table', { name: 'Review forms' });
+    const rows = within(reviewForms).getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell').slice(0, 2).map((cell) => cell.textContent))).toEqual([
+      ['access-request-review', 'v1'],
+    ]);
+    expect(within(rows[0]!).getByRole('link', { name: 'Access request review' })).toHaveAttribute('href', '/admin/forms/access-request-review');
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it('shows no review group when there are no review forms', async () => {
+    desk.db.prepare("DELETE FROM form_versions WHERE form_id = 'access-request-review'").run();
+    renderApp(desk, '/admin/forms', { role: 'admin' });
+    await screen.findByRole('table', { name: 'Forms' });
+    expect(screen.queryByRole('heading', { name: 'Review forms' })).not.toBeInTheDocument();
   });
 
   it('shows Forms in the header for admins only', async () => {
@@ -118,7 +140,7 @@ describe('editing a stored form', () => {
     ]);
 
     await user.click(screen.getByRole('link', { name: 'Back to forms' }));
-    const row = within(await screen.findByRole('table')).getByRole('row', { name: /Access request/ });
+    const row = within(await screen.findByRole('table', { name: 'Forms' })).getByRole('row', { name: /Access request/ });
     expect(within(row).getByText('v2')).toBeInTheDocument();
     unmount();
 
@@ -358,6 +380,16 @@ describe('a new form', () => {
     expect(await storedVersions('bug-report')).toEqual([1]);
   });
 
+  it('refuses an ID ending in "-review", which is reserved for review forms', async () => {
+    const { user } = await openEditor('/admin/forms/new');
+    const id = screen.getByRole('textbox', { name: /^Form ID/ });
+    await user.clear(id);
+    await user.type(id, 'laptop-request-review');
+    expect(save()).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'Definition problems' })).toHaveTextContent('reserved for review forms');
+    expect(await storedVersions('laptop-request-review')).toEqual([]);
+  });
+
   it('does not let the ID be "new", which is this page', async () => {
     const { user } = await openEditor('/admin/forms/new');
     const id = screen.getByRole('textbox', { name: /^Form ID/ });
@@ -365,6 +397,33 @@ describe('a new form', () => {
     await user.type(id, 'new');
     expect(save()).toBeDisabled();
     expect(screen.getByRole('region', { name: 'Definition problems' })).toHaveTextContent('reserved');
+  });
+});
+
+describe('a review form in the editor', () => {
+  it('reports a review form without the three-status Status select as an error, and blocks saving', async () => {
+    const { user } = await openEditor('/admin/forms/access-request-review');
+    expect(screen.queryByRole('region', { name: 'Definition problems' })).not.toBeInTheDocument(); // the seeded one is fine
+    const base = { id: 'access-request-review', version: 1, title: 'Access request review' };
+
+    await importDefinition(user, { ...base, fields: [{ id: 'notes', type: 'textarea', label: 'Notes' }] });
+    expect(screen.getByRole('region', { name: 'Definition problems' })).toHaveTextContent('no field with the ID "status"');
+    expect(save()).toBeDisabled();
+
+    await importDefinition(user, {
+      ...base,
+      fields: [{ id: 'status', type: 'select', label: 'Status', props: { options: [{ value: 'open', label: 'Open' }] } }],
+    });
+    expect(screen.getByRole('region', { name: 'Definition problems' })).toHaveTextContent('not the three ticket statuses');
+    expect(save()).toBeDisabled();
+    expect(await storedVersions('access-request-review')).toEqual([1]);
+  });
+
+  it('does not apply that rule to an ordinary form without a Status field', async () => {
+    const { user } = await openEditor('/admin/forms/access-request');
+    await importDefinition(user, { id: 'access-request', version: 1, title: 'Access request', fields: [{ id: 'a', type: 'text', label: 'A' }] });
+    expect(screen.queryByRole('region', { name: 'Definition problems' })).not.toBeInTheDocument();
+    expect(save()).toBeEnabled();
   });
 });
 

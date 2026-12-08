@@ -22,7 +22,7 @@ const toggle = () => screen.getByRole('button', { name: 'Show migrated to latest
 async function openTicket(id: number) {
   const rendered = renderApp(desk, `/tickets/${id}`, { role: 'staff' });
   await screen.findByRole('heading', { level: 1, name: `Ticket #${id}` });
-  await screen.findByRole('button', { name: 'Save triage' });
+  await screen.findByRole('button', { name: /^Save (triage|review)$/ });
   return rendered;
 }
 

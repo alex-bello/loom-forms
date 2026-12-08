@@ -2,7 +2,7 @@ import { Form, loadSubmissionDefinition, migrateSubmission, renderMarkdown, type
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { Ticket } from '../../shared/tickets';
-import { TRIAGE_DEFINITION } from '../../shared/triage';
+import { reviewFormIdFor, TRIAGE_DEFINITION } from '../../shared/triage';
 import { ApiError } from '../api';
 import { useApi } from '../context';
 import { ErrorSummary } from '../ErrorSummary';
@@ -31,7 +31,12 @@ function TicketPage() {
     const ticket = await getTicket(Number(param), signal);
     if (!ticket) return undefined;
     // The exact version the requester filled in, not the latest: an admin may have changed the form since.
-    return { ticket, definition: await loadSubmissionDefinition(store, ticket) };
+    // The ticket's form may have a review form (`<form>-review`); staff fill in its latest version, else the fixed triage form.
+    const [definition, review] = await Promise.all([
+      loadSubmissionDefinition(store, ticket),
+      store.load(reviewFormIdFor(ticket.formId), undefined, { signal }),
+    ]);
+    return { ticket, definition, review };
   });
 
   if (loaded.status === 'error' && loaded.error instanceof ApiError && loaded.error.status === 403) {
@@ -46,10 +51,10 @@ function TicketPage() {
     );
   }
   if (!loaded.data) return <NotFound what="ticket" />;
-  return <TicketView initial={loaded.data.ticket} definition={loaded.data.definition} />;
+  return <TicketView initial={loaded.data.ticket} definition={loaded.data.definition} review={loaded.data.review} />;
 }
 
-function TicketView({ initial, definition }: { initial: Ticket; definition: FormDef | undefined }) {
+function TicketView({ initial, definition, review }: { initial: Ticket; definition: FormDef | undefined; review: FormDef | undefined }) {
   const [ticket, setTicket] = useState(initial);
   const behind = ticket.latestVersion > ticket.definitionVersion;
   const { view, toggle, migrating, failure } = useMigratedView(ticket);
@@ -117,7 +122,7 @@ function TicketView({ initial, definition }: { initial: Ticket; definition: Form
         )}
       </div>
       <div className="panel">
-        <TriageForm ticket={ticket} onSaved={setTicket} />
+        <TriageForm ticket={ticket} review={review} onSaved={setTicket} />
       </div>
       <p>
         <Link to="/tickets">Back to tickets</Link>
@@ -206,8 +211,13 @@ type Outcome =
   | { values: FormValues; fieldErrors: FieldErrors }
   | { values: FormValues; message: string };
 
-/** The fixed staff-only triage form, prefilled with the saved triage. Its Status is what the list filters on. */
-function TriageForm({ ticket, onSaved }: { ticket: Ticket; onSaved(ticket: Ticket): void }) {
+/**
+ * The staff-only triage form, prefilled with what was saved: the ticket's form's review form if it has one, else
+ * the fixed triage form. Its Status is what the list filters on. Saving checks against the latest review form version.
+ */
+function TriageForm({ ticket, review, onSaved }: { ticket: Ticket; review: FormDef | undefined; onSaved(ticket: Ticket): void }) {
+  const definition = review ?? TRIAGE_DEFINITION;
+  const noun = review ? 'Review' : 'Triage';
   const { saveTriage } = useApi();
   const [outcome, setOutcome] = useState<Outcome>();
   const message = useRef<HTMLParagraphElement>(null);
@@ -223,7 +233,7 @@ function TriageForm({ ticket, onSaved }: { ticket: Ticket; onSaved(ticket: Ticke
     } catch (error) {
       if (error instanceof ApiError && error.fieldErrors) setOutcome({ values, fieldErrors: error.fieldErrors });
       else if (error instanceof ApiError && error.status === 403) {
-        setOutcome({ values, message: 'Switch to Staff or Admin to save triage, using the Role menu at the top.' });
+        setOutcome({ values, message: `Switch to Staff or Admin to save ${noun.toLowerCase()}, using the Role menu at the top.` });
       } else setOutcome({ values, message: asSentence(error instanceof Error ? error.message : String(error)) });
     }
   }
@@ -231,16 +241,32 @@ function TriageForm({ ticket, onSaved }: { ticket: Ticket; onSaved(ticket: Ticke
   return (
     <>
       {outcome && 'fieldErrors' in outcome && (
-        <ErrorSummary definition={TRIAGE_DEFINITION} values={outcome.values} errors={outcome.fieldErrors} />
+        <ErrorSummary definition={definition} values={outcome.values} errors={outcome.fieldErrors} />
       )}
       {outcome && 'message' in outcome && (
         <p ref={message} tabIndex={-1} role="alert" className="notice notice-error">
-          Triage wasn’t saved. {outcome.message} Your changes are still here.
+          {noun} wasn’t saved. {outcome.message} Your changes are still here.
+        </p>
+      )}
+      {review && (
+        <p className="muted">
+          {ticket.reviewForm
+            ? `Saved on ${review.title ?? review.id} version ${ticket.reviewForm.version}.`
+            : `Not reviewed yet. This uses ${review.title ?? review.id} version ${review.version}.`}
+          {ticket.reviewForm && review.version > ticket.reviewForm.version
+            ? ` The review form is now version ${review.version}; saving uses it.`
+            : ''}
         </p>
       )}
       {/* `initialValues` is read once; after a save the form already shows what was saved. */}
-      <Form definition={TRIAGE_DEFINITION} initialValues={ticket.triage ?? undefined} onSubmit={submit} submitLabel="Save triage" />
-      <p role="status">{outcome && 'saved' in outcome ? 'Triage saved.' : ''}</p>
+      <Form
+        key={definition.id}
+        definition={definition}
+        initialValues={ticket.triage ?? undefined}
+        onSubmit={submit}
+        submitLabel={`Save ${noun.toLowerCase()}`}
+      />
+      <p role="status">{outcome && 'saved' in outcome ? `${noun} saved.` : ''}</p>
     </>
   );
 }

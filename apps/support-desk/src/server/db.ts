@@ -31,10 +31,32 @@ const SCHEMA = `
     definition_version INTEGER NOT NULL,
     answers            TEXT    NOT NULL,
     triage             TEXT,
+    review_form_id     TEXT,
+    review_version     INTEGER,
     created_at         TEXT    NOT NULL,
     FOREIGN KEY (form_id, definition_version) REFERENCES form_versions (form_id, version)
   );
 `;
+
+/**
+ * `CREATE TABLE IF NOT EXISTS` doesn't alter a table an earlier version of the
+ * app created, so columns added later are added here, once. They are nullable:
+ * a ticket with no `review_form_id` was triaged (or not yet) with the fixed
+ * triage form, as before.
+ */
+function addMissingColumns(db: Database): void {
+  const missing = () => {
+    const have = new Set((db.prepare('PRAGMA table_info(tickets)').all() as Array<{ name: string }>).map((column) => column.name));
+    return ['review_form_id TEXT', 'review_version INTEGER'].filter((column) => !have.has(column.split(' ')[0]!));
+  };
+  // A current database needs no write lock, so it still opens read-only.
+  if (missing().length === 0) return;
+  // Otherwise check again and alter under one write lock: if two processes open
+  // an old database together, the second sees the first one's columns.
+  inWriteTransaction(db, () => {
+    for (const column of missing()) db.exec(`ALTER TABLE tickets ADD COLUMN ${column}`);
+  });
+}
 
 /**
  * Opens (and if needed creates) the database. Pass `':memory:'` for a
@@ -47,6 +69,7 @@ export function openDatabase(path: string = process.env.SUPPORT_DESK_DB ?? DEFAU
   // If another process (say `dev` and `start` at once) holds the write lock, wait for it instead of failing.
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  addMissingColumns(db);
   return db;
 }
 

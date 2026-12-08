@@ -9,6 +9,7 @@ import {
 } from '@loom-forms/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { isReviewFormId, reviewFormIssues } from '../../shared/triage';
 import { useApi } from '../context';
 import { DateTime } from '../format';
 import { clientRegistry } from '../registry';
@@ -135,7 +136,15 @@ function Editor({ stored, savedNotice }: { stored?: Stored; savedNotice?: number
     if (definition.id === 'new') {
       own.push({ path: 'id', severity: 'error', message: 'The ID "new" is reserved for this page. Choose another.' });
     }
-    return [...own, ...found];
+    // A new form can't take a review form's ID; a stored review form must keep the Status select the ticket list filters on.
+    if (storedId === null && isReviewFormId(definition.id)) {
+      own.push({
+        path: 'id',
+        severity: 'error',
+        message: 'IDs ending in "-review" are reserved for review forms, which are set up for a form that already exists. Choose another.',
+      });
+    }
+    return [...own, ...found, ...(parsed.success ? reviewFormIssues(parsed.data) : [])];
   }, [definition, storedId]);
   const errorCount = issues.filter((issue) => issue.severity === 'error').length;
 

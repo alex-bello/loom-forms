@@ -11,6 +11,11 @@ export interface Ticket {
   values: FormValues;
   /** The staff triage form's values, or `null` before triage. */
   triage: FormValues | null;
+  /**
+   * The review form the saved `triage` was checked against, or `null` when it is
+   * the fixed triage form (or nothing is saved yet). A review form's ID is `<formId>-review`.
+   */
+  reviewForm: { id: string; version: number } | null;
   status: string;
   /** ISO 8601. */
   createdAt: string;

@@ -26,9 +26,9 @@ pnpm --filter support-desk build    # dist/client (the page) and dist/server/mai
 pnpm --filter support-desk start    # one Node process on http://127.0.0.1:3000 (set PORT and HOST to change it)
 ```
 
-- **Data:** the database is `apps/support-desk/data/support-desk.db`, whichever folder you start from (set `SUPPORT_DESK_DB` to use another file). On first start it is filled with three request forms and a few tickets. `dev` and `start` share it by default.
+- **Data:** the database is `apps/support-desk/data/support-desk.db`, whichever folder you start from (set `SUPPORT_DESK_DB` to use another file). On first start it is filled with three request forms, a review form for one of them (`access-request-review`) and a few tickets. `dev` and `start` share it by default.
 - **Starting over:** stop the server, then run `pnpm --filter support-desk reset`, which deletes `data/`. It doesn't touch a `SUPPORT_DESK_DB` file elsewhere; delete that yourself.
-- **After pulling a new step:** seeds are applied only to an empty database. If your database was created by an earlier step (for example, its Bug report has no Severity field, or its Refund request has no version 2), run `reset` to get the new seed.
+- **After pulling a new step:** seeds are applied only to an empty database. If your database was created by an earlier step (for example, its Bug report has no Severity field, its Refund request has no version 2, or it has no `access-request-review` form), run `reset` to get the new seed. A database made before review forms still opens without a reset: the two nullable `review_form_id` and `review_version` columns are added on start, and its tickets read as triaged with the fixed triage form. Only the new seed form needs a `reset`.
 - **Restarting:** after changing server code, restart `dev`. Only the client reloads by itself.
 
 ## Roles are a demo, not security
@@ -72,7 +72,7 @@ It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` o
 | Carrying a ticket forward for display only: `migrateSubmission(store, ticket)`, rendered with the latest definition and never saved. A gap in the version history (`corrupt`) or a version that is no longer stored shows an inline error, and the original view keeps working | Ticket detail, **Show migrated to latest** (ticket #2 is on version 1) | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx), [src/client/versions.test.tsx](src/client/versions.test.tsx) |
 | Telling staff a ticket predates the current form | The “Submitted on version 1. The form is now version 2.” note, and “v1 of 2” in the ticket list | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx), [pages/TicketList.tsx](src/client/pages/TicketList.tsx) |
 | Markdown output: `renderMarkdown(definition, values, registry, { title: true })`, of whichever view is showing | **Copy as markdown** on ticket detail | [src/client/pages/TicketDetail.tsx](src/client/pages/TicketDetail.tsx) |
-| A second, fixed form that drives app logic: triage, whose Status answer is what the list filters on | Ticket detail, ticket list | [src/shared/triage.json](src/shared/triage.json), [src/server/tickets.ts](src/server/tickets.ts) |
+| A second form that drives app logic: the fixed triage form, or a per-form review form (`<form>-review`) that replaces it, whose Status answer is what the list filters on | Ticket detail, ticket list, Admin → Forms | [src/shared/triage.json](src/shared/triage.json), [src/server/tickets.ts](src/server/tickets.ts) |
 | Authoring forms visually: `<FormBuilder definition onChange registry>`, with the app's own field types (severity) in the palette and their settings generated from `propsSchema` | Admin → Forms → a form, or New form | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx), [registry.ts](src/client/registry.ts) |
 | Saving a definition as a new immutable version: `store.save(definition, { expectedVersion })`, then reading the history with `store.listVersions` | **Save** and Version history in the editor | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx) |
 | Not overwriting a colleague's edit: `expectedVersion` (the version this edit started from, or `null` for a new form) and the `conflict` `StorageError`, which keeps your edits, offers **Reload latest** and **Copy my JSON**, and writes nothing | Save while someone else saved first (open the same form in two tabs) | [src/client/pages/FormEditor.tsx](src/client/pages/FormEditor.tsx), [src/client/admin.test.tsx](src/client/admin.test.tsx) |
@@ -104,7 +104,9 @@ Never trust what the browser sends. [`cleanAndValidate`](src/server/values.ts) r
 
 The endpoint also accepts only `application/json`. That forces a CORS preflight for requests from other sites, which this server never answers, so a page elsewhere can't file tickets through a visitor's browser.
 
-Triage (`PUT /api/tickets/:id/triage`) goes through the same steps, against the fixed [triage definition](src/shared/triage.json). The last save wins: two staff saving at once don't see each other's changes.
+Triage (`PUT /api/tickets/:id/triage`) goes through the same steps, against the latest version of the ticket's review form if its form `X` has one (stored under the ID `X-review`), else the fixed [triage definition](src/shared/triage.json). The ticket records which (`reviewForm: { id, version }`, or `null` for the triage form). The last save wins: two staff saving at once don't see each other's changes.
+
+Review forms: IDs ending in `-review` are reserved. The new-form page refuses them, the form list shows them in their own group, and the ticket API refuses to file a ticket against one. Every review form must carry a `status` select with the values `open`, `in-progress` and `closed`, because the ticket list filters on the `status` answer; the form editor reports a review form without it as an error. Tickets triaged before a review form existed keep their triage values until they are saved again.
 
 Errors come back as `422 { error, message, fieldErrors }`, keyed by value path such as `steps[1].description`. Other refusals are `400` (not the expected shape), `404` (no such form version), `413` (body over 1 MB) and `415` (not JSON), each as `{ error, message }`.
 
@@ -135,7 +137,7 @@ pnpm --filter support-desk test
 - There's no pagination or search: the ticket list returns every ticket, filtered only by status.
 - The migrated view is display only. Nothing stores migrated values, and there is no bulk migration or way to author `migrations` in the editor besides the JSON box.
 - Server code is not hot-reloaded in `dev`.
-- Database changes outside the seed (a new column, say) need `reset`: there are no database migrations.
+- Database changes outside the seed need `reset`, except the review-form columns, which `openDatabase` adds to an older database with a guarded `ALTER TABLE`. There is no general migration system.
 
 ## More about loom-forms
 

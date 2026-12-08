@@ -1,10 +1,11 @@
 import { parseFormDef, type FieldRegistry, type FormDef, type FormValues, type StorageAdapter } from '@loom-forms/core';
 import accessRequest from '../shared/seed/access-request.json';
+import accessRequestReview from '../shared/seed/access-request-review.json';
 import bugReport from '../shared/seed/bug-report.json';
 import refundRequest from '../shared/seed/refund-request.json';
 import refundRequestV2 from '../shared/seed/refund-request.v2.json';
 import type { Database } from './db';
-import { TRIAGE_DEFINITION } from '../shared/triage';
+import { reviewFormIdFor, TRIAGE_DEFINITION } from '../shared/triage';
 import { insertTicket, saveTriage } from './tickets';
 import { cleanAndValidate } from './values';
 
@@ -18,9 +19,10 @@ function definitionFrom(json: unknown): FormDef {
 /**
  * Every seeded form version, in the order they are saved. Refund request has
  * two: version 2 renames a field and a reason value, and its `migrations` say
- * how to carry version 1 answers forward.
+ * how to carry version 1 answers forward. Access request also has a review
+ * form, `access-request-review`, which replaces the fixed triage form for its tickets.
  */
-export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2].map(definitionFrom);
+export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview].map(definitionFrom);
 
 /**
  * Sample tickets, oldest first. Some are already triaged, so the list shows each status.
@@ -79,7 +81,9 @@ export async function seedIfEmpty(db: Database, store: StorageAdapter, registry:
   const tickets = SEED_TICKETS.map(({ formId, version = 1, values, triage }) => {
     const definition = SEED_FORMS.find((form) => form.id === formId && form.version === version);
     if (!definition) throw new Error(`Seed ticket for unknown form ${formId} version ${version}`);
-    return { definition, values: checked(definition, values), triage: triage && checked(TRIAGE_DEFINITION, triage) };
+    // Triage is checked against the form's review form if it has one, as the API does.
+    const review = SEED_FORMS.filter((form) => form.id === reviewFormIdFor(formId)).at(-1);
+    return { definition, values: checked(definition, values), review, triage: triage && checked(review ?? TRIAGE_DEFINITION, triage) };
   });
   // Versions are appended through the store like an admin's saves: the first
   // with `expectedVersion: null`, each later one naming the version before it.
@@ -87,9 +91,9 @@ export async function seedIfEmpty(db: Database, store: StorageAdapter, registry:
     const saved = await store.save(form, { expectedVersion: form.version === 1 ? null : form.version - 1 });
     if (saved.version !== form.version) throw new Error(`Seed form ${form.id} version ${form.version} was saved as version ${saved.version}`);
   }
-  for (const { definition, values, triage } of tickets) {
+  for (const { definition, values, review, triage } of tickets) {
     const ticket = insertTicket(db, { formId: definition.id, definitionVersion: definition.version, values });
-    if (triage) saveTriage(db, ticket.id, triage);
+    if (triage) saveTriage(db, ticket.id, triage, review && { id: review.id, version: review.version });
   }
   return true;
 }
