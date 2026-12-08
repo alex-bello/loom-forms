@@ -33,15 +33,17 @@ const bugReport = (values: Record<string, unknown> = {}) => ({
 });
 
 describe('seeding', () => {
-  it('stores the three request forms, Refund request at version 2, the Access request review form, and some valid tickets', async () => {
+  it('stores the four request forms, Refund request at version 2, the Access and Scan request review forms, and some valid tickets', async () => {
     const forms = await desk.store.list();
     expect(forms.map(({ id, latestVersion }) => [id, latestVersion])).toEqual([
       ['access-request', 1],
       ['access-request-review', 1],
       ['bug-report', 1],
       ['refund-request', 2],
+      ['scan-request', 1],
+      ['scan-request-review', 1],
     ]);
-    expect(ticketCount()).toBeGreaterThanOrEqual(4);
+    expect(ticketCount()).toBeGreaterThanOrEqual(6);
   });
 });
 
@@ -163,7 +165,7 @@ describe('POST /api/tickets', () => {
       body: JSON.stringify(bugReport()),
     });
     expect(response.status).toBe(415);
-    expect(desk.db.prepare('SELECT COUNT(*) AS n FROM tickets').get()).toEqual({ n: 4 });
+    expect(desk.db.prepare('SELECT COUNT(*) AS n FROM tickets').get()).toEqual({ n: 6 });
   });
 
   it('accepts application/json with parameters, but not other JSON-based media types', async () => {
@@ -324,7 +326,7 @@ describe('severity, the app’s own field type', () => {
 
     const wrongType = await send(desk, 'POST', '/api/tickets', bugReport({ severity: 3 }));
     expect((await wrongType.json()).fieldErrors).toEqual({ severity: 'This answer has the wrong type of value' });
-    expect(ticketCount()).toBe(4);
+    expect(ticketCount()).toBe(6);
   });
 });
 
@@ -342,12 +344,14 @@ describe('staff ticket API', () => {
   it('lists every ticket newest first with its form title and status; untriaged tickets are open', async () => {
     const tickets = await listAs('staff');
     expect(tickets.map(({ id, formTitle, status }) => ({ id, formTitle, status }))).toEqual([
+      { id: 6, formTitle: 'Application security scan request', status: 'open' },
+      { id: 5, formTitle: 'Application security scan request', status: 'closed' },
       { id: 4, formTitle: 'Refund request', status: 'open' },
       { id: 3, formTitle: 'Access request', status: 'open' },
       { id: 2, formTitle: 'Refund request', status: 'closed' },
       { id: 1, formTitle: 'Bug report', status: 'in-progress' },
     ]);
-    expect(tickets[1]).toEqual({
+    expect(tickets[3]).toEqual({
       id: 3,
       formId: 'access-request',
       formTitle: 'Access request',
@@ -359,8 +363,8 @@ describe('staff ticket API', () => {
   });
 
   it('filters by status, and refuses statuses that don’t exist', async () => {
-    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([4, 3]);
-    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([2]);
+    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([6, 4, 3]);
+    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([5, 2]);
     const unknown = await send(desk, 'GET', '/api/tickets?status=done', undefined, 'staff');
     expect(unknown.status).toBe(400);
   });
@@ -385,7 +389,7 @@ describe('staff ticket API', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: 4, status: 'closed', triage: { status: 'closed', assignee: 'Lee', confirmedSeverity: 'low' } });
     expect((await (await send(desk, 'GET', '/api/tickets/4', undefined, 'staff')).json()).triage).not.toHaveProperty('secret');
-    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([4, 2]);
+    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([5, 4, 2]);
   });
 
   it('rejects invalid triage with 422 and keeps the previous one', async () => {
@@ -419,6 +423,8 @@ describe('staff ticket API', () => {
     desk.db.prepare("DELETE FROM form_versions WHERE form_id = 'access-request'").run();
     const tickets = await listAs('staff');
     expect(tickets.map(({ id, formTitle }) => ({ id, formTitle }))).toEqual([
+      { id: 6, formTitle: 'Application security scan request' },
+      { id: 5, formTitle: 'Application security scan request' },
       { id: 4, formTitle: 'Refund request' },
       { id: 3, formTitle: 'access-request' },
       { id: 2, formTitle: 'Refund request' },
@@ -444,7 +450,7 @@ describe('staff ticket API', () => {
       expect(await response.json()).toMatchObject({ error: 'forbidden' });
     }
     expect((await triage(3, { status: 'closed' }, 'requester')).status).toBe(403);
-    expect((await listAs('admin', '?status=open')).map((ticket) => ticket.id)).toEqual([4, 3]);
+    expect((await listAs('admin', '?status=open')).map((ticket) => ticket.id)).toEqual([6, 4, 3]);
     expect((await triage(3, { status: 'closed' }, 'admin')).status).toBe(200);
   });
 });
@@ -493,8 +499,8 @@ describe('a review form per form', () => {
     await triage(4, { status: 'in-progress' });
     expect((await listAs('staff', '?status=in-progress')).map((ticket) => ticket.id)).toEqual([4, 3, 1]);
     await triage(3, { ...review, status: 'closed' });
-    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([3, 2]);
-    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([]);
+    expect((await listAs('staff', '?status=closed')).map((ticket) => ticket.id)).toEqual([5, 3, 2]);
+    expect((await listAs('staff', '?status=open')).map((ticket) => ticket.id)).toEqual([6]);
   });
 
   it('is for staff and admins only: a requester gets 403 and nothing changes', async () => {
@@ -507,7 +513,7 @@ describe('a review form per form', () => {
   it('does not let a requester file a ticket against a review form', async () => {
     const response = await send(desk, 'POST', '/api/tickets', { formId: 'access-request-review', definitionVersion: 1, values: { status: 'open' } });
     expect(response.status).toBe(400);
-    expect(ticketCount()).toBe(4);
+    expect(ticketCount()).toBe(6);
   });
 
   it('refuses to store a review form without the Status select, through the API as well as the editor', async () => {
@@ -581,5 +587,96 @@ describe('unknown routes', () => {
     const response = await send(desk, 'GET', '/api/nothing-here');
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: 'not-found' });
+  });
+});
+
+describe('scan request and its review form', () => {
+  const request = (values: Record<string, unknown> = {}) => ({
+    formId: 'scan-request',
+    definitionVersion: 1,
+    values: { applicationName: 'Intranet', url: 'https://intranet.example.com', authType: 'basic', scanType: 'quick', ...values },
+  });
+  const review = (values: Record<string, unknown> = {}) => ({
+    status: 'in-progress',
+    assignee: 'Priya',
+    scanStarted: '2026-12-02T09:00',
+    scanEnded: '2026-12-02T11:30',
+    score: 70,
+    outcome: 'pass',
+    ...values,
+  });
+  const fieldErrors = async (response: Response) => (await response.json()).fieldErrors;
+
+  it('lets a requester file a request, and refuses a missing name, a bad URL and an unknown scan type', async () => {
+    const filed = await send(desk, 'POST', '/api/tickets', request());
+    expect(filed.status).toBe(201);
+    expect(await send(desk, 'POST', '/api/tickets', request({ applicationName: '' }))).toHaveProperty('status', 422);
+    for (const url of ['ftp://x.example.com', 'intranet.example.com', 'javascript:alert(1)']) {
+      expect(await fieldErrors(await send(desk, 'POST', '/api/tickets', request({ url })))).toEqual({ url: 'Use a full http:// or https:// address' });
+    }
+    expect(await fieldErrors(await send(desk, 'POST', '/api/tickets', request({ scanType: 'deep' })))).toHaveProperty('scanType');
+    expect(await fieldErrors(await send(desk, 'POST', '/api/tickets', request({ scanType: null })))).toHaveProperty('scanType');
+  });
+
+  it('lets staff review it: assign, set status and fill every review field', async () => {
+    const filed = await (await send(desk, 'POST', '/api/tickets', request())).json();
+    const saved = await (await triage(filed.id, review())).json();
+    expect(saved).toMatchObject({
+      id: filed.id,
+      status: 'in-progress',
+      reviewForm: { id: 'scan-request-review', version: 1 },
+      triage: review(),
+    });
+  });
+
+  it('serves the seeded reviewed ticket with its review, and the other one untriaged', async () => {
+    expect(await ticketAs(5)).toMatchObject({ status: 'closed', reviewForm: { id: 'scan-request-review', version: 1 }, triage: { score: 82, outcome: 'pass' } });
+    expect(await ticketAs(6)).toMatchObject({ status: 'open', reviewForm: null, triage: null });
+  });
+
+  it('refuses a requester the review: 403, and nothing is read or written', async () => {
+    expect((await triage(6, review(), 'requester')).status).toBe(403);
+    expect((await send(desk, 'GET', '/api/tickets/6', undefined, 'requester')).status).toBe(403);
+    expect((await send(desk, 'GET', '/api/tickets', undefined, 'requester')).status).toBe(403);
+    expect((await ticketAs(6)).triage).toBeNull();
+  });
+
+  it('refuses a score the slider cannot reach, and a fraction', async () => {
+    expect(await fieldErrors(await triage(6, review({ score: 0, outcome: 'failed' })))).toHaveProperty('score');
+    expect(await fieldErrors(await triage(6, review({ score: 101, outcome: 'failed' })))).toHaveProperty('score');
+    expect(await fieldErrors(await triage(6, review({ score: 70.5 })))).toHaveProperty('score');
+    expect(await fieldErrors(await triage(6, review({ score: '70' })))).toEqual({ score: 'This answer has the wrong type of value' });
+  });
+
+  it('refuses Pass at 69 with the gate message, and accepts it at 70', async () => {
+    const refused = await triage(6, review({ score: 69 }));
+    expect(refused.status).toBe(422);
+    expect(await fieldErrors(refused)).toEqual({ outcome: 'Pass needs a score of at least 70' });
+    expect((await ticketAs(6)).triage).toBeNull(); // nothing was stored
+    expect((await triage(6, review({ score: 70 }))).status).toBe(200);
+    // The other outcomes are never gated, and Pass without a score fails closed.
+    expect((await triage(6, review({ score: 12, outcome: 'failed' }))).status).toBe(200);
+    expect((await triage(6, review({ score: 12, outcome: 'exempted' }))).status).toBe(200);
+    expect(await fieldErrors(await triage(6, review({ score: null })))).toEqual({ outcome: 'Pass needs a score of at least 70' });
+  });
+
+  it('revalidates the cross-field rule: a scan cannot end before it started', async () => {
+    const refused = await triage(6, review({ scanEnded: '2026-12-02T08:59' }));
+    expect(refused.status).toBe(422);
+    expect(await fieldErrors(refused)).toEqual({ scanEnded: 'The scan cannot end before it started' });
+    expect((await triage(6, review({ scanEnded: '2026-12-02T09:00' }))).status).toBe(200); // equal is fine
+    // The rule runs only when a start is given.
+    expect((await triage(6, review({ scanStarted: null, scanEnded: '2020-01-01T00:00' }))).status).toBe(200);
+  });
+
+  it('refuses malformed datetimes and empty strings instead of storing them', async () => {
+    expect(await fieldErrors(await triage(6, review({ scanStarted: 'yesterday' })))).toHaveProperty('scanStarted');
+    expect(await fieldErrors(await triage(6, review({ scanStarted: '' })))).toEqual({ scanStarted: 'This answer has the wrong type of value' });
+    expect(await fieldErrors(await triage(6, review({ outcome: '' })))).toEqual({ outcome: 'This answer has the wrong type of value' });
+  });
+
+  it('drops hidden and unknown values: only the review form’s own fields are stored', async () => {
+    const saved = await (await triage(6, review({ secret: 'x', confirmedSeverity: 'low' }))).json();
+    expect(saved.triage).toEqual(review());
   });
 });

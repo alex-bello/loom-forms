@@ -48,6 +48,7 @@ describe('Forms list', () => {
       ['access-request', 'v1'],
       ['bug-report', 'v1'],
       ['refund-request', 'v2'],
+      ['scan-request', 'v1'],
     ]);
     expect(within(rows[0]!).getByRole('rowheader')).toHaveTextContent('Access request');
     expect(within(rows[0]!).getByRole('link', { name: 'Access request' })).toHaveAttribute('href', '/admin/forms/access-request');
@@ -60,19 +61,20 @@ describe('Forms list', () => {
     renderApp(desk, '/admin/forms', { role: 'admin' });
     const requestForms = await screen.findByRole('table', { name: 'Forms' });
     expect(within(requestForms).queryByText('access-request-review')).not.toBeInTheDocument();
-    expect(within(requestForms).getAllByRole('row').slice(1)).toHaveLength(3);
+    expect(within(requestForms).getAllByRole('row').slice(1)).toHaveLength(4);
     expect(screen.getByRole('heading', { level: 2, name: 'Review forms' })).toBeInTheDocument();
     const reviewForms = screen.getByRole('table', { name: 'Review forms' });
     const rows = within(reviewForms).getAllByRole('row').slice(1);
     expect(rows.map((row) => within(row).getAllByRole('cell').slice(0, 2).map((cell) => cell.textContent))).toEqual([
       ['access-request-review', 'v1'],
+      ['scan-request-review', 'v1'],
     ]);
     expect(within(rows[0]!).getByRole('link', { name: 'Access request review' })).toHaveAttribute('href', '/admin/forms/access-request-review');
     expect(await axeViolations()).toEqual([]);
   });
 
   it('shows no review group when there are no review forms', async () => {
-    desk.db.prepare("DELETE FROM form_versions WHERE form_id = 'access-request-review'").run();
+    desk.db.prepare("DELETE FROM form_versions WHERE form_id LIKE '%-review'").run();
     renderApp(desk, '/admin/forms', { role: 'admin' });
     await screen.findByRole('table', { name: 'Forms' });
     expect(screen.queryByRole('heading', { name: 'Review forms' })).not.toBeInTheDocument();
@@ -151,9 +153,9 @@ describe('editing a stored form', () => {
     await requester.user.type(screen.getByRole('textbox', { name: /Why do you need access/ }), 'To check the weekly report numbers.');
     await requester.user.type(screen.getByRole('textbox', { name: 'Text' }), 'Extra');
     await requester.user.click(screen.getByRole('button', { name: 'Submit request' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ticket #5 submitted' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ticket #7 submitted' })).toBeInTheDocument();
     requester.unmount();
-    const newest = (desk.db.prepare('SELECT definition_version AS v FROM tickets WHERE id = 5').get() as { v: number }).v;
+    const newest = (desk.db.prepare('SELECT definition_version AS v FROM tickets WHERE id = 7').get() as { v: number }).v;
     expect(newest).toBe(2);
 
     // A ticket filed before the edit still shows against version 1: without the new field.
@@ -163,7 +165,7 @@ describe('editing a stored form', () => {
     expect(screen.getByText('sam@example.com')).toBeInTheDocument();
     expect(screen.queryByText('Text')).not.toBeInTheDocument();
     staff.unmount();
-    renderApp(desk, '/tickets/5', { role: 'staff' });
+    renderApp(desk, '/tickets/7', { role: 'staff' });
     expect(await screen.findByText('v2')).toBeInTheDocument();
     expect(screen.getByText('Extra')).toBeInTheDocument();
   });
@@ -454,8 +456,8 @@ describe('the severity type in the builder (#36 AC13)', () => {
     const requester = renderApp(desk, '/new/incident');
     await requester.user.click(await screen.findByRole('radio', { name: 'Critical' }));
     await requester.user.click(screen.getByRole('button', { name: 'Submit request' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ticket #5 submitted' })).toBeInTheDocument();
-    const ticket = await (await send(desk, 'GET', '/api/tickets/5', undefined, 'staff')).json();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ticket #7 submitted' })).toBeInTheDocument();
+    const ticket = await (await send(desk, 'GET', '/api/tickets/7', undefined, 'staff')).json();
     expect(ticket).toMatchObject({ formId: 'incident', definitionVersion: 1, values: { severity1: 'critical' } });
   });
 });

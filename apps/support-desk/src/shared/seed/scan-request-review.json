@@ -1,0 +1,63 @@
+{
+  "id": "scan-request-review",
+  "version": 1,
+  "title": "Application security scan request review",
+  "description": "Only staff see this. Saving it replaces the previous review.",
+  "settings": { "passThreshold": 70 },
+  "fields": [
+    {
+      "id": "status",
+      "type": "select",
+      "label": "Status",
+      "required": true,
+      "defaultValue": "open",
+      "props": {
+        "options": [
+          { "value": "open", "label": "Open" },
+          { "value": "in-progress", "label": "In progress" },
+          { "value": "closed", "label": "Closed" }
+        ]
+      }
+    },
+    { "id": "assignee", "type": "text", "label": "Assignee", "validation": { "maxLength": 80 } },
+    { "id": "scanStarted", "type": "datetime", "label": "Scan started" },
+    {
+      "id": "scanEnded",
+      "type": "datetime",
+      "label": "Scan ended",
+      "validation": {
+        "rules": [
+          {
+            "if": { "field": "scanStarted", "isNotEmpty": true },
+            "require": { "field": "scanEnded", "gte": { "field": "scanStarted" } },
+            "message": "The scan cannot end before it started"
+          }
+        ]
+      }
+    },
+    {
+      "id": "score",
+      "type": "number",
+      "label": "Score",
+      "props": { "control": "slider", "integer": true },
+      "validation": { "min": 1, "max": 100 }
+    },
+    {
+      "id": "outcome",
+      "type": "select",
+      "label": "Outcome",
+      "props": {
+        "options": [
+          {
+            "value": "pass",
+            "label": "Pass",
+            "enabledIf": { "field": "score", "gte": { "setting": "passThreshold" } },
+            "disabledMessage": "Pass needs a score of at least 70"
+          },
+          { "value": "failed", "label": "Failed" },
+          { "value": "exempted", "label": "Exempted" }
+        ]
+      }
+    }
+  ]
+}

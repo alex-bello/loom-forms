@@ -1,0 +1,43 @@
+{
+  "id": "scan-request",
+  "version": 1,
+  "title": "Application security scan request",
+  "description": "Ask the security team to scan one of your applications.",
+  "fields": [
+    { "id": "applicationName", "type": "text", "label": "Application name", "required": true, "validation": { "maxLength": 120 } },
+    {
+      "id": "url",
+      "type": "text",
+      "label": "URL",
+      "required": true,
+      "props": { "inputType": "url" },
+      "validation": { "pattern": "^https?://[^\\s/$.?#][^\\s]*$", "patternMessage": "Use a full http:// or https:// address" }
+    },
+    {
+      "id": "authType",
+      "type": "select",
+      "label": "Authentication type",
+      "props": {
+        "options": [
+          { "value": "none", "label": "None" },
+          { "value": "basic", "label": "Basic" },
+          { "value": "oauth", "label": "OAuth" },
+          { "value": "api-key", "label": "API key" },
+          { "value": "other", "label": "Other" }
+        ]
+      }
+    },
+    {
+      "id": "scanType",
+      "type": "select",
+      "label": "Scan type",
+      "required": true,
+      "props": {
+        "options": [
+          { "value": "full", "label": "Full" },
+          { "value": "quick", "label": "Quick" }
+        ]
+      }
+    }
+  ]
+}

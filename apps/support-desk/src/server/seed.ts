@@ -4,6 +4,8 @@ import accessRequestReview from '../shared/seed/access-request-review.json';
 import bugReport from '../shared/seed/bug-report.json';
 import refundRequest from '../shared/seed/refund-request.json';
 import refundRequestV2 from '../shared/seed/refund-request.v2.json';
+import scanRequest from '../shared/seed/scan-request.json';
+import scanRequestReview from '../shared/seed/scan-request-review.json';
 import type { Database } from './db';
 import { reviewFormIdFor, TRIAGE_DEFINITION } from '../shared/triage';
 import { insertTicket, saveTriage } from './tickets';
@@ -21,8 +23,9 @@ function definitionFrom(json: unknown): FormDef {
  * two: version 2 renames a field and a reason value, and its `migrations` say
  * how to carry version 1 answers forward. Access request also has a review
  * form, `access-request-review`, which replaces the fixed triage form for its tickets.
+ * Scan request and its review form carry the cross-field rules, the slider and the gated option.
  */
-export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview].map(definitionFrom);
+export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview, scanRequest, scanRequestReview].map(definitionFrom);
 
 /**
  * Sample tickets, oldest first. Some are already triaged, so the list shows each status.
@@ -61,6 +64,22 @@ export const SEED_TICKETS: ReadonlyArray<{ formId: string; version?: number; val
     formId: 'refund-request',
     version: 2,
     values: { order: { number: 'CD-654321' }, reason: 'late', resolution: 'replacement' },
+  },
+  {
+    formId: 'scan-request',
+    values: { applicationName: 'Billing portal', url: 'https://billing.example.com', authType: 'oauth', scanType: 'full' },
+    triage: {
+      status: 'closed',
+      assignee: 'Priya',
+      scanStarted: '2026-12-02T09:00',
+      scanEnded: '2026-12-02T11:30',
+      score: 82,
+      outcome: 'pass',
+    },
+  },
+  {
+    formId: 'scan-request',
+    values: { applicationName: 'Partner API', url: 'https://api.example.com/v2', authType: 'api-key', scanType: 'quick' },
   },
 ];
 

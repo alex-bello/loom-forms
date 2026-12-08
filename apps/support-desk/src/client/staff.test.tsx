@@ -1,5 +1,5 @@
 import { renderMarkdown } from '@loom-forms/react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupportDesk } from '../server/app';
 import { axeViolations } from '../test/axe';
@@ -85,10 +85,10 @@ describe('ticket list', () => {
   it('shows every ticket with its status, untriaged ones as Open', async () => {
     renderApp(desk, '/tickets', { role: 'staff' });
     await screen.findByRole('table');
-    expect(listedTickets()).toEqual(['#4', '#3', '#2', '#1']);
+    expect(listedTickets()).toEqual(['#6', '#5', '#4', '#3', '#2', '#1']);
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-    expect(within(rows[1]!).getByText('Access request')).toBeInTheDocument();
-    expect(within(rows[1]!).getByText('Open')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('Access request')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('Open')).toBeInTheDocument();
     expect(await axeViolations()).toEqual([]);
   });
 
@@ -96,7 +96,7 @@ describe('ticket list', () => {
     const { user, unmount } = renderApp(desk, '/tickets', { role: 'staff' });
     await screen.findByRole('table');
     await user.click(screen.getByRole('link', { name: 'Closed' }));
-    await waitFor(() => expect(listedTickets()).toEqual(['#2']));
+    await waitFor(() => expect(listedTickets()).toEqual(['#5', '#2']));
     expect(screen.getByRole('link', { name: 'Closed' })).toHaveAttribute('aria-current', 'page');
     unmount();
 
@@ -164,6 +164,34 @@ describe('ticket detail', () => {
   });
 });
 
+describe('the scan request review', () => {
+  it('refuses Pass at 69 with the same message as the server, and saves it at 70', async () => {
+    const { user } = renderApp(desk, '/tickets/6', { role: 'staff' });
+    const outcome = await screen.findByRole('combobox', { name: /Outcome/ });
+    const slider = screen.getByRole('slider', { name: /Score/ });
+    const pass = within(outcome).getByRole('option', { name: /^Pass/ }) as HTMLOptionElement;
+    const reason = 'Pass needs a score of at least 70';
+
+    expect(pass.disabled).toBe(true); // no score yet: Pass fails closed
+    fireEvent.change(slider, { target: { value: '69' } });
+    expect(pass).toHaveTextContent(`Pass (${reason})`);
+    fireEvent.change(outcome, { target: { value: 'pass' } }); // the option is disabled, so a script, not the user, picks it; the save is what refuses
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findAllByText(reason)).not.toHaveLength(0);
+    expect(outcome).toBeInvalid();
+    expect(((await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()) as { triage: unknown }).triage).toBeNull();
+
+    fireEvent.change(slider, { target: { value: '70' } });
+    expect(pass.disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findByText('Review saved.')).toBeInTheDocument();
+    expect(await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()).toMatchObject({
+      reviewForm: { id: 'scan-request-review', version: 1 },
+      triage: { score: 70, outcome: 'pass' },
+    });
+  });
+});
+
 describe('triage', () => {
   it('saves triage, and the ticket’s status follows it', async () => {
     const { user } = renderApp(desk, '/tickets/4', { role: 'staff' });
@@ -178,7 +206,7 @@ describe('triage', () => {
     expect(await screen.findByText('Triage saved.')).toHaveAttribute('role', 'status');
     expect(within(screen.getByText('Submitted').closest('dl')!).getByText('Closed')).toBeInTheDocument();
     const list = await (await send(desk, 'GET', '/api/tickets?status=closed', undefined, 'staff')).json();
-    expect(list.tickets.map((ticket: { id: number }) => ticket.id)).toEqual([4, 2]);
+    expect(list.tickets.map((ticket: { id: number }) => ticket.id)).toEqual([5, 4, 2]);
     // Back in the list, the ticket now shows as Closed.
     await user.click(screen.getByRole('link', { name: 'Back to tickets' }));
     await screen.findByRole('table');
