@@ -71,6 +71,23 @@ describe('checkValueShapes', () => {
     expect(cleanAndValidate(model, { model: null }, serverRegistry)).toMatchObject({ ok: false, fieldErrors: { model: expect.any(String) } });
   });
 
+  it('accepts a user picker’s id or null, and refuses anything else', () => {
+    const picker: FormDef = { id: 'p', version: 1, fields: [{ id: 'who', type: 'user-picker', label: 'Who' }] };
+    expect(checkValueShapes(picker, { who: 3 })).toEqual({});
+    expect(checkValueShapes(picker, { who: null })).toEqual({});
+    for (const bad of ['3', '', 0, -1, 1.5, true, [3], { id: 3 }, Number.NaN]) expect(checkValueShapes(picker, { who: bad })).toEqual({ who: expect.any(String) });
+  });
+
+  it('checks a user picker’s id exists, after the form’s own rules, and fails closed with no directory', () => {
+    const picker: FormDef = { id: 'p', version: 1, fields: [{ id: 'who', type: 'user-picker', label: 'Who', required: true }] };
+    const known = { userExists: (id: number) => id === 3 };
+    expect(cleanAndValidate(picker, { who: 3 }, serverRegistry, known)).toEqual({ ok: true, values: { who: 3 } });
+    expect(cleanAndValidate(picker, { who: 4 }, serverRegistry, known)).toEqual({ ok: false, fieldErrors: { who: 'This user no longer exists. Choose another' } });
+    // `required` is reported first; the reference check never runs on a form that already fails.
+    expect(cleanAndValidate(picker, { who: null }, serverRegistry, known)).toEqual({ ok: false, fieldErrors: { who: 'This field is required' } });
+    expect(cleanAndValidate(picker, { who: 3 }, serverRegistry)).toMatchObject({ ok: false, fieldErrors: { who: expect.any(String) } });
+  });
+
   it('refuses a field type with no shape, with or without a value, instead of letting it through', () => {
     const odd: FormDef = { id: 'odd', version: 1, fields: [{ id: 'm', type: 'mystery', label: 'M', required: true }] };
     expect(checkValueShapes(odd, { m: { nested: [1] } })).toEqual({ m: expect.any(String) });

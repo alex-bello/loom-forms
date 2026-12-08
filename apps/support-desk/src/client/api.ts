@@ -1,5 +1,6 @@
 import { createHttpStore, type FieldErrors, type FormValues, type StorageAdapter } from '@loom-forms/react';
 import { ROLE_HEADER, type Role } from '../shared/roles';
+import type { User } from '../shared/userPicker';
 import type { ErrorBody, NewTicket, Ticket, TicketSummary } from '../shared/tickets';
 
 /** A failed API call. `fieldErrors` is set when the server rejected the answers (422). */
@@ -23,6 +24,10 @@ export interface Api {
   listTickets(status: string | undefined, signal?: AbortSignal): Promise<TicketSummary[]>;
   /** Staff only. Resolves to `undefined` if there is no such ticket. */
   getTicket(id: number, signal?: AbortSignal): Promise<Ticket | undefined>;
+  /** Staff only: up to 10 users whose name contains `query`. */
+  searchUsers(query: string, signal?: AbortSignal): Promise<User[]>;
+  /** Staff only. Resolves to `undefined` if there is no such user (any more). */
+  getUser(id: number, signal?: AbortSignal): Promise<User | undefined>;
   /** Staff only: replaces the ticket's triage. */
   saveTriage(id: number, values: FormValues): Promise<Ticket>;
 }
@@ -68,6 +73,15 @@ export function createApi({ fetch: fetchImpl = (input, init) => globalThis.fetch
     getTicket: async (id, signal) => {
       try {
         return await request<Ticket>('GET', `/tickets/${id}`, { signal });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return undefined;
+        throw error;
+      }
+    },
+    searchUsers: async (query, signal) => (await request<{ users: User[] }>('GET', `/users?q=${encodeURIComponent(query)}`, { signal })).users,
+    getUser: async (id, signal) => {
+      try {
+        return await request<User>('GET', `/users/${id}`, { signal });
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) return undefined;
         throw error;

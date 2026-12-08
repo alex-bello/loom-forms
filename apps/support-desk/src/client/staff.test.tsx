@@ -183,11 +183,77 @@ describe('the scan request review', () => {
 
     fireEvent.change(slider, { target: { value: '70' } });
     expect(pass.disabled).toBe(false);
+    // Pass asks who approved it; saving without that is refused by the same rule as the server's.
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findAllByText('This field is required')).not.toHaveLength(0);
+    await user.type(screen.getByRole('combobox', { name: /Approved by/ }), 'priya');
+    await user.click(await screen.findByRole('option', { name: 'Priya Raman' }));
     await user.click(screen.getByRole('button', { name: 'Save review' }));
     expect(await screen.findByText('Review saved.')).toBeInTheDocument();
     expect(await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()).toMatchObject({
-      reviewForm: { id: 'scan-request-review', version: 2 },
-      triage: { score: 70, outcome: 'pass' },
+      reviewForm: { id: 'scan-request-review', version: 3 },
+      triage: { score: 70, outcome: 'pass', approvedBy: 1 },
+    });
+  });
+});
+
+describe('the approver on the scan request review', () => {
+  const pickApprover = async (user: ReturnType<typeof renderApp>['user'], search: string, name: string) => {
+    await user.type(await screen.findByRole('combobox', { name: /Approved by/ }), search);
+    await user.click(await screen.findByRole('option', { name }));
+  };
+
+  it('shows Approved by only when the outcome is pass, and does not store it otherwise', async () => {
+    const { user } = renderApp(desk, '/tickets/6', { role: 'staff' });
+    const outcome = await screen.findByRole('combobox', { name: /Outcome/ });
+    fireEvent.change(screen.getByRole('slider', { name: /Score/ }), { target: { value: '90' } });
+    expect(screen.queryByRole('combobox', { name: /Approved by/ })).not.toBeInTheDocument();
+
+    await user.selectOptions(outcome, 'pass');
+    await pickApprover(user, 'sam', 'Sam Okafor');
+    await user.selectOptions(outcome, 'failed'); // the answer is hidden, so it is not submitted
+    expect(screen.queryByRole('combobox', { name: /Approved by/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findByText('Review saved.')).toBeInTheDocument();
+    const saved = (await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()) as { triage: Record<string, unknown> };
+    expect(saved.triage).toMatchObject({ outcome: 'failed' });
+    expect(saved.triage).not.toHaveProperty('approvedBy');
+  });
+
+  it('saves the chosen id, and after a reload shows the user’s name, then Unknown user (id) once they are deleted', async () => {
+    const first = renderApp(desk, '/tickets/6', { role: 'staff' });
+    fireEvent.change(await screen.findByRole('slider', { name: /Score/ }), { target: { value: '88' } });
+    await first.user.selectOptions(screen.getByRole('combobox', { name: /Outcome/ }), 'pass');
+    await pickApprover(first.user, 'priya', 'Priya Raman');
+    expect(await axeViolations()).toEqual([]);
+    await first.user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findByText('Review saved.')).toBeInTheDocument();
+    expect(await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()).toMatchObject({ triage: { outcome: 'pass', approvedBy: 1 } });
+    first.unmount();
+
+    const reloaded = renderApp(desk, '/tickets/6', { role: 'staff' });
+    const box = await screen.findByRole('combobox', { name: /Approved by/ });
+    await waitFor(() => expect(box).toHaveValue('Priya Raman'));
+    reloaded.unmount();
+
+    desk.db.prepare('DELETE FROM users WHERE id = 1').run();
+    renderApp(desk, '/tickets/6', { role: 'staff' });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /Approved by/ })).toHaveValue('Unknown user (1)'));
+  });
+
+  it('refuses a pass without an approver, then saves once one is chosen', async () => {
+    const { user } = renderApp(desk, '/tickets/5', { role: 'staff' });
+    // The sample ticket was reviewed on version 1, with no approver; the form it is edited on (version 3) asks for one.
+    const box = await screen.findByRole('combobox', { name: /Approved by/ });
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findAllByText('This field is required')).not.toHaveLength(0);
+    expect(box).toBeInvalid();
+    await pickApprover(user, 'lee', 'Lee Tran');
+    await user.click(screen.getByRole('button', { name: 'Save review' }));
+    expect(await screen.findByText('Review saved.')).toBeInTheDocument();
+    expect(await (await send(desk, 'GET', '/api/tickets/5', undefined, 'staff')).json()).toMatchObject({
+      reviewForm: { id: 'scan-request-review', version: 3 },
+      triage: { score: 82, outcome: 'pass', approvedBy: 3 },
     });
   });
 });
@@ -210,7 +276,7 @@ describe('the scan model on the scan request review', () => {
     await user.click(screen.getByRole('button', { name: 'Save review' }));
     expect(await screen.findByText('Review saved.')).toBeInTheDocument();
     expect(await (await send(desk, 'GET', '/api/tickets/6', undefined, 'staff')).json()).toMatchObject({
-      reviewForm: { id: 'scan-request-review', version: 2 },
+      reviewForm: { id: 'scan-request-review', version: 3 },
       triage: { scanModel: 'dast-authenticated' },
     });
   });
@@ -218,7 +284,7 @@ describe('the scan model on the scan request review', () => {
   it('leaves a v1 review as saved: no model, and the page says the review form is now version 2', async () => {
     renderApp(desk, '/tickets/5', { role: 'staff' });
     await screen.findByRole('slider', { name: /Score/ });
-    expect(screen.getByText(/Saved on Application security scan request review version 1\. The review form is now version 2; saving uses it\./)).toBeInTheDocument();
+    expect(screen.getByText(/Saved on Application security scan request review version 1\. The review form is now version 3; saving uses it\./)).toBeInTheDocument();
     // The ticket's own review has no scanModel, but the form it is edited on (the latest) asks for one.
     expect(screen.getByRole('combobox', { name: 'Scan model' })).toHaveValue('');
     expect(await (await send(desk, 'GET', '/api/tickets/5', undefined, 'staff')).json()).toMatchObject({

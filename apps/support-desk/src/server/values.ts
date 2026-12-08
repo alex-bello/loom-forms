@@ -13,6 +13,16 @@ import {
   type FormDef,
   type FormValues,
 } from '@loom-forms/core';
+import { isUserId } from '../shared/userPicker';
+
+/** What the server checks answers against besides the definition: the rows other tables hold. */
+export interface References {
+  /** Whether a user with this id exists. */
+  userExists(id: number): boolean;
+}
+
+/** Fails closed: with no directory to ask, no user exists. */
+const NO_REFERENCES: References = { userExists: () => false };
 
 export type CleanResult = { ok: true; values: FormValues } | { ok: false; fieldErrors: FieldErrors };
 
@@ -57,6 +67,8 @@ export const VALUE_SHAPES: Readonly<Record<string, (value: unknown) => boolean>>
   severity: (value) => value === null || (typeof value === 'string' && value !== ''),
   // The app's searchable select: one of the option values, or null. Never "", for the same reason as severity.
   'searchable-select': isNonEmptyStringOrNull,
+  // The app's user picker: a user's id (a positive integer), or null. Whether that user exists is checked by `checkReferences`.
+  'user-picker': (value) => value === null || isUserId(value),
 };
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -118,14 +130,31 @@ export function checkRepeatCounts(definition: FormDef, values: FormValues): Fiel
 }
 
 /**
+ * Ids that point at rows that don't exist, keyed by value path. A shape and a
+ * `validate` can only say an id is well formed; whether the user is still
+ * there is for the database to say, so it runs after `validateForm`, on the
+ * values that will be stored (hidden fields are already gone).
+ */
+export function checkReferences(definition: FormDef, values: FormValues, references: References): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const { field, path } of locateValues(definition, values)) {
+    if (field.type !== 'user-picker') continue;
+    const value = getPath(values, path);
+    if (isUserId(value) && !references.userExists(value)) errors[path] = 'This user no longer exists. Choose another';
+  }
+  return errors;
+}
+
+/**
  * What the server does with every submission before storing it:
  * 1. drop hidden fields and groups (`getSubmittedValues`), as the browser does;
  * 2. reject repeating groups with more items than the library reads;
  * 3. drop keys that are not fields of this definition;
  * 4. reject values of the wrong JavaScript type, or of a field type it doesn't know;
- * 5. apply the definition's own rules (`validateForm`), exactly as the browser did.
+ * 5. apply the definition's own rules (`validateForm`), exactly as the browser did;
+ * 6. check that every id a value points at still exists (`checkReferences`).
  */
-export function cleanAndValidate(definition: FormDef, input: unknown, registry: FieldRegistry): CleanResult {
+export function cleanAndValidate(definition: FormDef, input: unknown, registry: FieldRegistry, references: References = NO_REFERENCES): CleanResult {
   if (!isPlainObject(input)) return { ok: false, fieldErrors: { '': 'Values must be an object' } };
   const submitted = getSubmittedValues(definition, input, registry);
   const countErrors = checkRepeatCounts(definition, submitted);
@@ -134,5 +163,7 @@ export function cleanAndValidate(definition: FormDef, input: unknown, registry: 
   const shapeErrors = checkValueShapes(definition, values);
   if (Object.keys(shapeErrors).length > 0) return { ok: false, fieldErrors: shapeErrors };
   const fieldErrors = validateForm(definition, values, registry);
-  return Object.keys(fieldErrors).length > 0 ? { ok: false, fieldErrors } : { ok: true, values };
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  const referenceErrors = checkReferences(definition, values, references);
+  return Object.keys(referenceErrors).length > 0 ? { ok: false, fieldErrors: referenceErrors } : { ok: true, values };
 }

@@ -8,6 +8,7 @@ import type { SupportDesk } from './app';
 import { createApp, MAX_BODY_BYTES } from './app';
 import { openDatabase } from './db';
 import { findTicket } from './tickets';
+import { escapeLike } from './users';
 import { allowedHostsFor } from './hosts';
 import { createTestDesk, send, storedAnswers } from '../test/desk';
 
@@ -33,7 +34,7 @@ const bugReport = (values: Record<string, unknown> = {}) => ({
 });
 
 describe('seeding', () => {
-  it('stores the four request forms, Refund request at version 2, the Access and Scan request review forms (the latter at version 2), and some valid tickets', async () => {
+  it('stores the four request forms, Refund request at version 2, the Access and Scan request review forms (the latter at version 3), and some valid tickets', async () => {
     const forms = await desk.store.list();
     expect(forms.map(({ id, latestVersion }) => [id, latestVersion])).toEqual([
       ['access-request', 1],
@@ -41,7 +42,7 @@ describe('seeding', () => {
       ['bug-report', 1],
       ['refund-request', 2],
       ['scan-request', 1],
-      ['scan-request-review', 2],
+      ['scan-request-review', 3],
     ]);
     expect(ticketCount()).toBeGreaterThanOrEqual(6);
   });
@@ -603,6 +604,7 @@ describe('scan request and its review form', () => {
     scanEnded: '2026-12-02T11:30',
     score: 70,
     outcome: 'pass',
+    approvedBy: 1,
     ...values,
   });
   const fieldErrors = async (response: Response) => (await response.json()).fieldErrors;
@@ -624,7 +626,7 @@ describe('scan request and its review form', () => {
     expect(saved).toMatchObject({
       id: filed.id,
       status: 'in-progress',
-      reviewForm: { id: 'scan-request-review', version: 2 },
+      reviewForm: { id: 'scan-request-review', version: 3 },
       triage: review(),
     });
   });
@@ -673,11 +675,11 @@ describe('scan request and its review form', () => {
     expect((await triage(6, review())).status).toBe(200);
   });
 
-  it('leaves the sample ticket on review version 1 while a new review uses version 2', async () => {
+  it('leaves the sample ticket on review version 1 while a new review uses version 3', async () => {
     expect((await ticketAs(5)).reviewForm).toEqual({ id: 'scan-request-review', version: 1 });
     await triage(6, review({ scanModel: 'dependency-audit' }));
-    expect((await ticketAs(6)).reviewForm).toEqual({ id: 'scan-request-review', version: 2 });
-    expect((await desk.store.listVersions('scan-request-review')).map((version) => version.version)).toEqual([1, 2]);
+    expect((await ticketAs(6)).reviewForm).toEqual({ id: 'scan-request-review', version: 3 });
+    expect((await desk.store.listVersions('scan-request-review')).map((version) => version.version)).toEqual([1, 2, 3]);
   });
 
   it('revalidates the cross-field rule: a scan cannot end before it started', async () => {
@@ -698,5 +700,121 @@ describe('scan request and its review form', () => {
   it('drops hidden and unknown values: only the review form’s own fields are stored', async () => {
     const saved = await (await triage(6, review({ secret: 'x', confirmedSeverity: 'low' }))).json();
     expect(saved.triage).toEqual(review());
+  });
+});
+
+describe('users', () => {
+  const search = async (q: string | undefined, role: 'requester' | 'staff' | 'admin' = 'staff') =>
+    send(desk, 'GET', q === undefined ? '/api/users' : `/api/users?q=${encodeURIComponent(q)}`, undefined, role);
+  const names = async (q: string | undefined) => ((await (await search(q)).json()) as { users: Array<{ name: string }> }).users.map((user) => user.name);
+  const addUser = (name: string) => Number(desk.db.prepare('INSERT INTO users (name) VALUES (?)').run(name).lastInsertRowid);
+
+  it('is seeded with users, and re-seeds nothing on a second start', async () => {
+    const count = () => (desk.db.prepare('SELECT COUNT(*) AS count FROM users').get() as { count: number }).count;
+    expect(count()).toBeGreaterThan(10);
+    const before = count();
+    await (await import('./seed')).seedIfEmpty(desk.db, desk.store, (await import('./registry')).serverRegistry);
+    expect(count()).toBe(before);
+  });
+
+  it('lets staff and admins search by part of a name, ignoring case', async () => {
+    for (const role of ['staff', 'admin'] as const) {
+      const response = await search('PRIYA', role);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ users: [{ id: 1, name: 'Priya Raman' }] });
+    }
+    expect(await names('moreau')).toEqual(['Alex Moreau']);
+    expect(await names('no-such-person')).toEqual([]);
+  });
+
+  it('refuses a requester, and anyone without a role, before reading anything', async () => {
+    expect((await search('priya', 'requester')).status).toBe(403);
+    expect((await send(desk, 'GET', '/api/users/1', undefined, 'requester')).status).toBe(403);
+    expect((await desk.app.request('/api/users?q=priya')).status).toBe(403);
+  });
+
+  it('returns at most 10 users, and only id and name', async () => {
+    const response = await search('');
+    const { users } = (await response.json()) as { users: Array<Record<string, unknown>> };
+    expect(users).toHaveLength(10);
+    expect(await names('a')).toHaveLength(10);
+    for (const user of users) expect(Object.keys(user).sort()).toEqual(['id', 'name']);
+    expect((await (await search(undefined)).json()) as { users: unknown[] }).toHaveProperty('users.length', 10);
+  });
+
+  it('treats LIKE wildcards in the query as plain text', async () => {
+    addUser('100% Sure');
+    addUser('under_score');
+    addUser('back\\slash');
+    expect(await names('%')).toEqual(['100% Sure']);
+    expect(await names('_')).toEqual(['under_score']);
+    expect(await names('\\')).toEqual(['back\\slash']);
+    expect(await names('0% S')).toEqual(['100% Sure']);
+    expect(await names('d_r')).toEqual([]); // `_` is not "any one character"
+    expect(await names("x' OR '1'='1")).toEqual([]);
+    expect(escapeLike('a%b_c\\d')).toBe('a\\%b\\_c\\\\d');
+  });
+
+  it('serves one user by id, and 404s for an unknown or malformed id', async () => {
+    const response = await send(desk, 'GET', '/api/users/2', undefined, 'staff');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ id: 2, name: 'Sam Okafor' });
+    for (const id of ['9999', '0', '-1', '1.5', 'abc', '01', '1e2']) {
+      expect((await send(desk, 'GET', `/api/users/${id}`, undefined, 'staff')).status).toBe(404);
+    }
+  });
+});
+
+describe('the user picker on the scan request review', () => {
+  const triage = (id: number, values: Record<string, unknown>) => send(desk, 'PUT', `/api/tickets/${id}/triage`, { values }, 'staff');
+  const review = (values: Record<string, unknown> = {}) => ({ status: 'closed', score: 80, outcome: 'pass', ...values });
+  const fieldErrors = async (response: Response) => (await response.json()).fieldErrors;
+  const stored = async (id: number) => ((await (await send(desk, 'GET', `/api/tickets/${id}`, undefined, 'staff')).json()) as { triage: Record<string, unknown> | null }).triage;
+
+  it('stores the chosen user’s id', async () => {
+    expect((await triage(6, review({ approvedBy: 2 }))).status).toBe(200);
+    expect(await stored(6)).toMatchObject({ outcome: 'pass', approvedBy: 2 });
+  });
+
+  it('requires an approver when the outcome is pass', async () => {
+    expect(await fieldErrors(await triage(6, review()))).toEqual({ approvedBy: 'This field is required' });
+    expect(await fieldErrors(await triage(6, review({ approvedBy: null })))).toEqual({ approvedBy: 'This field is required' });
+    expect(await stored(6)).toBeNull();
+  });
+
+  it('refuses ids that are the wrong type, and ids of users that do not exist', async () => {
+    for (const approvedBy of ['2', '', 0, -3, 1.5, true]) {
+      expect(await fieldErrors(await triage(6, review({ approvedBy })))).toEqual({ approvedBy: 'This answer has the wrong type of value' });
+    }
+    const refused = await triage(6, review({ approvedBy: 9999 }));
+    expect(refused.status).toBe(422);
+    expect(await fieldErrors(refused)).toEqual({ approvedBy: 'This user no longer exists. Choose another' });
+    expect(await stored(6)).toBeNull();
+  });
+
+  it('refuses a user who was deleted after they were chosen elsewhere', async () => {
+    const id = Number(desk.db.prepare("INSERT INTO users (name) VALUES ('Temp Person')").run().lastInsertRowid);
+    expect((await triage(6, review({ approvedBy: id }))).status).toBe(200);
+    desk.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    expect((await send(desk, 'GET', `/api/users/${id}`, undefined, 'staff')).status).toBe(404);
+    expect(await fieldErrors(await triage(6, review({ approvedBy: id })))).toEqual({ approvedBy: 'This user no longer exists. Choose another' });
+    // The stored review still holds the id: nothing rewrites history when a user goes away.
+    expect(await stored(6)).toMatchObject({ approvedBy: id });
+  });
+
+  it('does not store an approver when the outcome is not pass, even one sent by hand', async () => {
+    for (const outcome of ['failed', 'exempted']) {
+      const saved = await (await triage(6, review({ outcome, score: 20, approvedBy: 2 }))).json();
+      expect(saved.triage).not.toHaveProperty('approvedBy');
+    }
+    // A hidden value is dropped before it is checked, so even a deleted user's id is no error.
+    expect((await triage(6, review({ outcome: 'failed', score: 20, approvedBy: 9999 }))).status).toBe(200);
+    expect(await stored(6)).not.toHaveProperty('approvedBy');
+  });
+
+  it('leaves the sample ticket reviewed on version 1 working: no approver, still readable', async () => {
+    const ticket = await (await send(desk, 'GET', '/api/tickets/5', undefined, 'staff')).json();
+    expect(ticket).toMatchObject({ reviewForm: { id: 'scan-request-review', version: 1 }, triage: { outcome: 'pass' } });
+    expect(ticket.triage).not.toHaveProperty('approvedBy');
   });
 });

@@ -8,6 +8,7 @@ import { requireRole } from './roles';
 import { seedIfEmpty } from './seed';
 import { createSqliteStore } from './sqliteStore';
 import { ticketRoutes } from './tickets';
+import { userRoutes } from './users';
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -50,6 +51,9 @@ export function createApp({ db, logError = console.error, allowedHosts = { hostn
   app.on(['POST', 'PUT', 'PATCH', 'DELETE'], ['/api/forms', '/api/forms/*'], requireRole('admin'));
   app.all('/api/forms', (c) => forms(c.req.raw));
   app.all('/api/forms/*', (c) => forms(c.req.raw));
+
+  // The user picker's directory: staff and admins only.
+  app.route('/api/users', userRoutes({ db }));
 
   app.route('/api/tickets', ticketRoutes({ db, store, registry: serverRegistry }));
 

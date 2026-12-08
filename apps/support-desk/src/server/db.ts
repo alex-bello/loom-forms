@@ -36,6 +36,12 @@ const SCHEMA = `
     created_at         TEXT    NOT NULL,
     FOREIGN KEY (form_id, definition_version) REFERENCES form_versions (form_id, version)
   );
+
+  -- The demo's user directory, for the user picker. Tickets store a user's id, never a copy of the name.
+  CREATE TABLE IF NOT EXISTS users (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT    NOT NULL
+  );
 `;
 
 /**

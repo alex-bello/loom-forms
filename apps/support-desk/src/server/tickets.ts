@@ -4,6 +4,7 @@ import type { Ticket, TicketSummary } from '../shared/tickets';
 import { isReviewFormId, isTicketStatus, reviewFormIdFor, reviewFormIssues, TICKET_STATUSES, TRIAGE_DEFINITION } from '../shared/triage';
 import type { Database } from './db';
 import { requireRole } from './roles';
+import { userExists } from './users';
 import { cleanAndValidate, isPlainObject } from './values';
 
 interface TicketRow {
@@ -161,7 +162,7 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
     if (!definition) {
       return c.json({ error: 'not-found', message: `Form "${body.formId}" has no version ${body.definitionVersion}` }, 404);
     }
-    const result = cleanAndValidate(definition, body.values, registry);
+    const result = cleanAndValidate(definition, body.values, registry, { userExists: (id) => userExists(db, id) });
     if (!result.ok) {
       return c.json({ error: 'invalid', message: 'Some answers need fixing', fieldErrors: result.fieldErrors }, 422);
     }
@@ -205,7 +206,7 @@ export function ticketRoutes({ db, store, registry }: { db: Database; store: Sto
     if (review && reviewFormIssues(review).length > 0) {
       return c.json({ error: 'review-form-invalid', message: `The review form "${review.id}" has no valid Status select, so triage is paused for this form. An admin must save a fixed version in the form editor` }, 409);
     }
-    const result = cleanAndValidate(review ?? TRIAGE_DEFINITION, body.values, registry);
+    const result = cleanAndValidate(review ?? TRIAGE_DEFINITION, body.values, registry, { userExists: (id) => userExists(db, id) });
     if (!result.ok) {
       return c.json({ error: 'invalid', message: 'Some answers need fixing', fieldErrors: result.fieldErrors }, 422);
     }

@@ -7,9 +7,11 @@ import refundRequestV2 from '../shared/seed/refund-request.v2.json';
 import scanRequest from '../shared/seed/scan-request.json';
 import scanRequestReview from '../shared/seed/scan-request-review.json';
 import scanRequestReviewV2 from '../shared/seed/scan-request-review.v2.json';
+import scanRequestReviewV3 from '../shared/seed/scan-request-review.v3.json';
 import type { Database } from './db';
 import { reviewFormIdFor, TRIAGE_DEFINITION } from '../shared/triage';
 import { insertTicket, saveTriage } from './tickets';
+import { seedUsers, userExists } from './users';
 import { cleanAndValidate } from './values';
 
 /** JSON files are data like any other: parse them rather than cast them. */
@@ -25,9 +27,10 @@ function definitionFrom(json: unknown): FormDef {
  * how to carry version 1 answers forward. Access request also has a review
  * form, `access-request-review`, which replaces the fixed triage form for its tickets.
  * Scan request and its review form carry the cross-field rules, the slider and the gated option;
- * the review form's version 2 adds the searchable scan model (the sample ticket stays reviewed on version 1).
+ * the review form's version 2 adds the searchable scan model and version 3 adds the user who approved a pass
+ * (the sample ticket stays reviewed on version 1).
  */
-export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview, scanRequest, scanRequestReview, scanRequestReviewV2].map(definitionFrom);
+export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview, scanRequest, scanRequestReview, scanRequestReviewV2, scanRequestReviewV3].map(definitionFrom);
 
 /**
  * Sample tickets, oldest first. Some are already triaged, so the list shows each status.
@@ -94,11 +97,13 @@ export const SEED_TICKETS: ReadonlyArray<{ formId: string; version?: number; val
  * same checks as the API). Does nothing if any form exists.
  */
 export async function seedIfEmpty(db: Database, store: StorageAdapter, registry: FieldRegistry): Promise<boolean> {
+  // The user directory is filled on its own (only when it is empty), so a database made before it existed gets its users too.
+  seedUsers(db);
   if ((await store.list()).length > 0) return false;
   // Check every ticket before saving anything: once a form is saved, later
   // starts skip seeding, so a bad seed ticket must not leave half a seed behind.
   const checked = (definition: FormDef, values: FormValues) => {
-    const result = cleanAndValidate(definition, values, registry);
+    const result = cleanAndValidate(definition, values, registry, { userExists: (id) => userExists(db, id) });
     if (!result.ok) throw new Error(`Invalid seed values for ${definition.id}: ${JSON.stringify(result.fieldErrors)}`);
     return result.values;
   };
