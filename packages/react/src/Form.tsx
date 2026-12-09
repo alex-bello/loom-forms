@@ -371,6 +371,11 @@ function EditForm({
     return wizard.steps.find((step) => step.id === stepId);
   }
 
+  /** The indicator's jump back to a completed step: no validation, values kept. */
+  function goBackTo(step: StepDef) {
+    if (!state.isSubmitting && !disabled) showStep(step);
+  }
+
   function goBack() {
     if (!state.isSubmitting && wizard.index > 0) showStep(wizard.steps[wizard.index - 1]!);
   }
@@ -561,7 +566,7 @@ function EditForm({
 
   const { Root, SubmitButton } = components;
   const hasRepeats = formRepeats(definition).length > 0;
-  const { Steps, StepNav } = components;
+  const { Steps, StepNav, StepIndicator } = components;
   const submitButton = (
     <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
       {submitLabel ?? messages.submit}
@@ -573,6 +578,20 @@ function EditForm({
       <FormMessagesProvider messages={messages}>
         <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
           <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
+            {wizard.steps.length > 1 && (
+              <StepIndicator
+                items={wizard.steps.map((step, position) => {
+                  const isCompleted = position < wizard.index && wizard.completed.has(step.id);
+                  return {
+                    step,
+                    state: position === wizard.index ? 'current' : isCompleted ? 'completed' : 'upcoming',
+                    onSelect: isCompleted ? () => goBackTo(step) : undefined,
+                  };
+                })}
+                label={messages.stepsLabel}
+                disabled={disabled || state.isSubmitting}
+              />
+            )}
             <Steps
               step={current}
               title={current?.title}

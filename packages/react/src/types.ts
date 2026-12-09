@@ -146,6 +146,25 @@ export interface StepsProps {
   children: ReactNode;
 }
 
+/** One visible step in the wizard's step indicator. */
+export interface StepIndicatorItem {
+  step: StepDef;
+  /** `completed`: Next passed and it comes before the current step. `current`: the step shown. `upcoming`: any other visible step. */
+  state: 'completed' | 'current' | 'upcoming';
+  /** Present only for a completed step: jumps back to it, keeping all values and running no validation. Never offered for the current or an upcoming step. */
+  onSelect: (() => void) | undefined;
+}
+
+/** Edit mode, wizard layout: the ordered list of visible steps. Not rendered when only one step is visible. */
+export interface StepIndicatorProps {
+  /** The visible steps in order. */
+  items: readonly StepIndicatorItem[];
+  /** The accessible name of the list (a catalog message). */
+  label: string;
+  /** True while the form is submitting or disabled: jumping back is not offered then. */
+  disabled: boolean;
+}
+
 /** Edit mode, wizard layout: Back, Next and Submit. */
 export interface StepNavProps {
   /** True on the first visible step (or when none is visible): no Back. */
@@ -325,6 +344,8 @@ export interface FormComponents {
   Section: ComponentType<SectionProps>;
   /** Edit mode, wizard layout: the current step and the live region. */
   Steps: ComponentType<StepsProps>;
+  /** Edit mode, wizard layout: the step indicator, an ordered list of visible steps with jump-back to completed ones. */
+  StepIndicator: ComponentType<StepIndicatorProps>;
   /** Edit mode, wizard layout: Back, Next and Submit. */
   StepNav: ComponentType<StepNavProps>;
   /** Display mode: the container of the read-only view. */

@@ -16,6 +16,8 @@ export interface FormMessages extends CoreMessages {
   next: string;
   /** The wizard button that goes back to the previous step. */
   back: string;
+  /** The accessible name of the wizard's step indicator (the list of steps). */
+  stepsLabel: string;
   /** Announced (and not shown) after a wizard changes step: `step` and `total` count visible steps, from 1. */
   stepAnnouncement(step: number, total: number, title: string): string;
   /** Shown in the read-only view for unanswered fields. `<Form emptyText>` wins over it. */
@@ -83,6 +85,7 @@ export const defaultFormMessages: FormMessages = {
   submitting: 'Submitting…',
   next: 'Next',
   back: 'Back',
+  stepsLabel: 'Steps',
   stepAnnouncement: (step, total, title) => `Step ${step} of ${total}: ${title}`,
   emptyValue: '—',
   selectPlaceholder: 'Select…',

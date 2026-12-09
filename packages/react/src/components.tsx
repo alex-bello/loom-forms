@@ -12,6 +12,7 @@ import type {
   RepeatItemProps,
   RepeatProps,
   SectionProps,
+  StepIndicatorProps,
   StepNavProps,
   StepsProps,
   SubmitButtonProps,
@@ -186,6 +187,30 @@ function DefaultSteps({ step, title, description, headingId, announcement, child
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * The step indicator: an ordered list named by `label`, one item per visible
+ * step. The current step carries `aria-current="step"`; completed steps are
+ * buttons that jump back; upcoming ones are plain text, never clickable.
+ */
+function DefaultStepIndicator({ items, label, disabled }: StepIndicatorProps) {
+  if (items.length < 2) return null;
+  return (
+    <ol className="lf-step-indicator" aria-label={label}>
+      {items.map(({ step, state, onSelect }) => (
+        <li key={step.id} className="lf-step-indicator-item" data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
+          {onSelect ? (
+            <button type="button" className="lf-step-indicator-button" onClick={onSelect} disabled={disabled}>
+              {step.title}
+            </button>
+          ) : (
+            <span className="lf-step-indicator-label">{step.title}</span>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -381,6 +406,7 @@ export const defaultComponents: FormComponents = {
   UnknownField: DefaultUnknownField,
   Section: DefaultSection,
   Steps: DefaultSteps,
+  StepIndicator: DefaultStepIndicator,
   StepNav: DefaultStepNav,
   DisplayRoot: DefaultDisplayRoot,
   DisplayList: DefaultDisplayList,

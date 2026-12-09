@@ -39,6 +39,8 @@ export {
   type RepeatItemProps,
   type RepeatProps,
   type SectionProps,
+  type StepIndicatorItem,
+  type StepIndicatorProps,
   type StepNavProps,
   type StepsProps,
   type SubmitButtonProps,
