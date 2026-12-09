@@ -40,7 +40,7 @@ type OutlineContext = Pick<CanvasProps, 'definition' | 'registry' | 'selectedId'
 function moveTargets(definition: FormDef, id: string, messages: BuilderMessages): Array<{ parent: ParentId; label: string }> {
   const location = findItem(definition, id)!;
   const inside = isContainer(location.item) ? new Set(listItems(location.item).map(({ item }) => item.id)) : new Set<string>();
-  const targets: Array<{ parent: ParentId; label: string }> = [{ parent: null, label: messages.topLevel }];
+  const targets: Array<{ parent: ParentId; label: string }> = placementProblem(definition, location.item, null) ? [] : [{ parent: null, label: messages.topLevel }];
   for (const { item, depth } of listItems(definition)) {
     if (!isContainer(item) || item.id === id || inside.has(item.id)) continue;
     if (placementProblem(definition, location.item, item.id)) continue;

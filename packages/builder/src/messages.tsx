@@ -104,6 +104,14 @@ export interface BuilderMessages {
   problemsList: string;
   formHeading: string;
   formProperties: string;
+  layout: string;
+  layoutDescription: string;
+  layoutStandard: string;
+  layoutWizard: string;
+  /** The default title of the step that wraps loose items when switching to a wizard. */
+  wrapStepTitle: string;
+  /** After switching layout; `wrapped` is whether loose items were moved into a new first step. */
+  layoutChanged(layout: string, wrapped: boolean): string;
   formId: string;
   versionHint(version: number): string;
   migrationsHint(count: number): string;
@@ -304,6 +312,12 @@ export const defaultBuilderMessages: BuilderMessages = {
   problemsList: 'Problems',
   formHeading: 'Form',
   formProperties: 'Form properties',
+  layout: 'Layout',
+  layoutDescription: 'A wizard shows one step at a time. Switching to it puts the items outside any step into a new first step; switching back keeps steps as sections.',
+  layoutStandard: 'Standard',
+  layoutWizard: 'Wizard',
+  wrapStepTitle: 'Step',
+  layoutChanged: (layout, wrapped) => `Layout is now ${layout}.${wrapped ? ' Loose items moved into a new first step.' : ''}`,
   formId: 'Form ID',
   versionHint: (version) => `Version ${version}: assigned by the store when the definition is saved.`,
   migrationsHint: (count) => `${count} migration step(s); edit them in the JSON view.`,

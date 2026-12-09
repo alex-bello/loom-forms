@@ -39,6 +39,7 @@ export type BuilderErrorCode =
   | 'too-deep'
   | 'repeat-in-repeat'
   | 'step-not-top-level'
+  | 'wizard-needs-step'
   | 'invalid-id'
   | 'duplicate-id';
 
@@ -62,6 +63,8 @@ export type BuilderProblem =
   | { kind: 'repeat-in-repeat' }
   /** A step anywhere but the top level of the form. */
   | { kind: 'step-not-top-level' }
+  /** Anything but a step at the top level of a wizard form. */
+  | { kind: 'wizard-needs-step' }
   | { kind: 'duplicate-id'; id: string }
   | { kind: 'id-format'; id: string }
   | { kind: 'id-reserved'; id: string }
@@ -79,6 +82,7 @@ const PROBLEM_CODES: Record<BuilderProblem['kind'], BuilderErrorCode> = {
   'too-deep': 'too-deep',
   'repeat-in-repeat': 'repeat-in-repeat',
   'step-not-top-level': 'step-not-top-level',
+  'wizard-needs-step': 'wizard-needs-step',
   'duplicate-id': 'duplicate-id',
   'id-format': 'invalid-id',
   'id-reserved': 'invalid-id',
@@ -109,6 +113,8 @@ export function describeProblem(problem: BuilderProblem): string {
       return 'A repeating group cannot go inside another repeating group';
     case 'step-not-top-level':
       return 'A step can only go at the top level of the form, not inside a step, section or repeating group';
+    case 'wizard-needs-step':
+      return 'A wizard form holds only steps at the top level: put this inside a step';
     case 'duplicate-id':
       return `The id "${problem.id}" is already used`;
     case 'id-format':
@@ -213,10 +219,12 @@ export function inRepeat(def: Pick<FormDef, 'fields'>, parent: ParentId): boolea
 /**
  * Why `item` cannot be placed in `parent` because of its nesting, or
  * `undefined` if it can: a step anywhere but the top level, a repeating group
- * inside another one, or more than `MAX_SECTION_DEPTH` levels of containers.
+ * inside another one, anything but a step at the top level of a wizard form, or
+ * more than `MAX_SECTION_DEPTH` levels of containers.
  */
-export function placementProblem(def: Pick<FormDef, 'fields'>, item: FormItem, parent: ParentId): BuilderProblem | undefined {
+export function placementProblem(def: Pick<FormDef, 'fields' | 'layout'>, item: FormItem, parent: ParentId): BuilderProblem | undefined {
   if (isStep(item) && parent !== null) return { kind: 'step-not-top-level' };
+  if (def.layout === 'wizard' && parent === null && !isStep(item)) return { kind: 'wizard-needs-step' };
   if (holdsRepeat(item) && inRepeat(def, parent)) return { kind: 'repeat-in-repeat' };
   const depth = parent === null ? 0 : (findItem(def, parent)?.depth ?? -1) + 1;
   if (depth + sectionHeight(item) > MAX_SECTION_DEPTH) return { kind: 'too-deep', max: MAX_SECTION_DEPTH };
@@ -368,6 +376,28 @@ export function updateForm(def: FormDef, patch: FormPatch): FormDef {
     else next[key] = value;
   }
   return next as FormDef;
+}
+
+/**
+ * Switches the form's layout. To `wizard`, every loose top-level item moves
+ * into one new first step (titled `stepTitle`, with an unused ID), in their
+ * order; to `standard`, steps stay as they are and read as sections. Nothing
+ * else changes, so switching back and forth loses nothing. Refused if the
+ * wrapped items would nest too deep.
+ */
+export function setLayout(def: FormDef, layout: 'standard' | 'wizard', stepTitle = 'Step'): FormDef {
+  const next = clone(def);
+  if (layout === 'standard') {
+    delete next.layout;
+    return next;
+  }
+  next.layout = 'wizard';
+  const loose = next.fields.filter((item) => !isStep(item));
+  if (loose.length === 0) return next;
+  if (loose.some((item) => 1 + sectionHeight(item) > MAX_SECTION_DEPTH)) throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });
+  const step: StepDef = { ...createStep(def, stepTitle), fields: loose };
+  next.fields = [step, ...next.fields.filter(isStep)];
+  return next;
 }
 
 /** `{ "field": id }` operands of `gt` / `gte` / `lt` / `lte` follow a rename too. */

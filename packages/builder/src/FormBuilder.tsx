@@ -187,6 +187,14 @@ export function FormBuilder({
       parent = location.parent;
       index = location.index + 1;
     }
+    if (definition.layout === 'wizard' && parent === null && !isStep(item)) {
+      // A wizard holds only steps at the top level: a field goes to the end of the last step, if there is one.
+      const last = [...definition.fields].reverse().find(isStep);
+      if (last) {
+        parent = last.id;
+        index = last.fields.length;
+      }
+    }
     apply(() => insertItem(definition, item, parent, index), messages.added(itemName(item), parentName(definition, parent, messages)), item.id);
   };
 
@@ -353,6 +361,7 @@ export function FormBuilder({
                 issues={issues}
                 commit={history.commit}
                 movedValues={moveNote && moveNote.id === selectedId && moveNote.epoch === history.epoch ? moveNote.changes : undefined}
+                onAnnounce={setAnnouncement}
                 onRenamed={(id) => setSelection((current) => ({ ...current, id }))}
               />
             </section>

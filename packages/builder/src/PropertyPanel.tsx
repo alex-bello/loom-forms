@@ -26,7 +26,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { BuilderExtensions } from './extensions';
 import type { ItemIssue } from './issues';
 import { JsonBox } from './JsonBox';
-import { BuilderError, findItem, renameItem, updateForm, updateItem, valuePath, type ValuePathChange } from './model';
+import { BuilderError, findItem, renameItem, setLayout, updateForm, updateItem, valuePath, type ValuePathChange } from './model';
 import { useBuilderMessages, type BuilderMessages } from './messages';
 import { itemName } from './names';
 import { applyPropChange, jsonEqual, propsFormFromSchema } from './propsForm';
@@ -160,10 +160,17 @@ function formPanel(m: BuilderMessages): FormDef {
       { id: 'id', type: 'text', label: m.formId, required: true },
       { id: 'title', type: 'text', label: m.title },
       { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
+      {
+        id: 'layout',
+        type: 'select',
+        label: m.layout,
+        description: m.layoutDescription,
+        props: { options: [{ value: 'standard', label: m.layoutStandard }, { value: 'wizard', label: m.layoutWizard }] },
+      },
     ],
   };
 }
-const FORM_KEYS = ['id', 'title', 'description'] as const;
+const FORM_KEYS = ['id', 'title', 'description', 'layout'] as const;
 
 /** Panel forms have no submit button: every change is applied as it happens. */
 const panelComponents: Partial<FormComponents> = { SubmitButton: () => null };
@@ -268,6 +275,8 @@ export interface PropertyPanelProps {
   issues: ReadonlyMap<string, readonly ItemIssue[]>;
   commit(next: FormDef, mergeKey?: string): void;
   onRenamed(newId: string): void;
+  /** Tells screen readers what a change did. */
+  onAnnounce(message: string): void;
   /** Value paths the selected item's last move changed, for the migration note. */
   movedValues?: readonly ValuePathChange[] | undefined;
 }
@@ -416,8 +425,10 @@ function RepeatProperties(props: PropertyPanelProps & { repeat: RepeatDef }) {
   );
 }
 
-function FormProperties({ definition, panelRegistry, issues, commit }: PropertyPanelProps) {
+function FormProperties({ definition, panelRegistry, issues, commit, onAnnounce }: PropertyPanelProps) {
   const [error, setError] = useState<string>();
+  /** Bumped when a layout change is refused, so the selector shows the layout that is still in force. */
+  const [resets, setResets] = useState(0);
   const messages = useBuilderMessages();
   const panel = useMemo(() => formPanel(messages), [messages]);
   return (
@@ -425,17 +436,30 @@ function FormProperties({ definition, panelRegistry, issues, commit }: PropertyP
       <h3>{messages.formHeading}</h3>
       <IssueList issues={issues.get('') ?? []} />
       <PanelForm
+        key={resets}
         label={messages.formProperties}
         definition={panel}
-        initialValues={pick(definition, FORM_KEYS)}
+        initialValues={{ ...pick(definition, FORM_KEYS), layout: definition.layout ?? 'standard' }}
         keys={FORM_KEYS}
         registry={panelRegistry}
-        onChanges={(changes) => {
+        onChanges={({ layout, ...changes }) => {
           try {
-            commit(updateForm(definition, changes), `form:${Object.keys(changes).join(',')}`);
+            // A layout change is its own undo step, never merged with typing.
+            let next = definition;
+            let announcement: string | undefined;
+            if (layout !== undefined) {
+              const target = layout === 'wizard' ? 'wizard' : 'standard';
+              next = setLayout(next, target, messages.wrapStepTitle);
+              const wrapped = target === 'wizard' && definition.fields.some((item) => !isStep(item));
+              announcement = messages.layoutChanged(target === 'wizard' ? messages.layoutWizard : messages.layoutStandard, wrapped);
+            }
+            if (Object.keys(changes).length > 0) next = updateForm(next, changes);
+            commit(next, layout !== undefined ? undefined : `form:${Object.keys(changes).join(',')}`);
+            if (announcement) onAnnounce(announcement);
             setError(undefined);
           } catch (cause) {
             setError(cause instanceof BuilderError ? messages.problem(cause.problem) : String(cause));
+            if (layout !== undefined) setResets((value) => value + 1);
           }
         }}
       />
