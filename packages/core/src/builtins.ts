@@ -317,15 +317,15 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 /**
  * What a `name` may contain although it is invisible or a format character, because ordinary
- * names need it: the zero-width non-joiner and joiner after a non-Latin letter, a mark or an
- * emoji (Persian, Indic and other scripts spell words with them, and so do emoji such as a family
+ * names need it: the zero-width non-joiner and joiner after a non-Latin letter, a mark that does not follow a
+ * Latin letter, or an emoji (Persian, Indic and other scripts spell words with them, and so do emoji such as a family
  * or a profession, with or without a skin tone), the Arabic, Syriac and Kaithi number signs, and the
  * three emoji flags written with tag characters (England, Scotland, Wales). Nothing else made of
  * tag characters is allowed, so they cannot carry hidden text, and no Latin text needs a joiner.
  */
 const FILE_NAME_ALLOWED = new RegExp(
   [
-    '(?<=[\\p{L}\\p{M}\\p{Extended_Pictographic}\\p{Emoji_Modifier}])(?<!\\p{Script=Latin})[\\u200C\\u200D](?=[\\p{L}\\p{M}\\p{Extended_Pictographic}])',
+    '(?<=[\\p{L}\\p{M}\\p{Extended_Pictographic}\\p{Emoji_Modifier}])(?<!\\p{Script=Latin}\\p{M}*)[\\u200C\\u200D](?=[\\p{L}\\p{M}\\p{Extended_Pictographic}])',
     '[\\u0600-\\u0605\\u06DD\\u070F\\u08E2\\u{110BD}\\u{110CD}]',
     '\\u{1F3F4}\\u{E0067}\\u{E0062}(?:\\u{E0065}\\u{E006E}\\u{E0067}|\\u{E0073}\\u{E0063}\\u{E0074}|\\u{E0077}\\u{E006C}\\u{E0073})\\u{E007F}',
   ].join('|'),

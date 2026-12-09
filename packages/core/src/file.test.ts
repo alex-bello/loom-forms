@@ -84,6 +84,9 @@ describe('the file type', () => {
       ['a name with a Hangul filler beside visible text', ref({ name: 'a\u3164.pdf' })],
       ['a name with a Braille blank beside visible text', ref({ name: '\u2800\u2800.' })],
       ['a name with a Latin letter before a joiner', ref({ name: 'a\u200Db.pdf' })],
+      ['a name with a Latin letter and an accent before a joiner', ref({ name: 'e\u0301\u200Cb.pdf' })],
+      ['a name with a precomposed Latin letter before a non-joiner', ref({ name: '\u00E9\u200Cb.pdf' })],
+      ['a name with a precomposed Latin letter before a joiner', ref({ name: '\u00E1\u200Db.pdf' })],
       ['a name with two variation selectors on one base', ref({ name: 'a\uFE0F\uFE0F.pdf' })],
       ['a name with a variation selector after a Latin letter', ref({ name: 'a\uFE0F.pdf' })],
       ['a name with a supplementary selector after a Latin letter', ref({ name: 'a\u{E0100}.pdf' })],
@@ -101,6 +104,21 @@ describe('the file type', () => {
       ['a type with a control character', ref({ type: 'application/pdf\r\nX: y' })],
     ])('rejects %s', (_name, value) => {
       expect(run(file(), value)).toBe('Upload a valid file');
+    });
+
+    it('judges a joiner after a Latin letter and marks by fileNameProblem too', () => {
+      expect(fileNameProblem('\u00E9\u200Cb.pdf')).toBeDefined();
+      expect(fileNameProblem('\u00E1\u200Db.pdf')).toBeDefined();
+      expect(fileNameProblem('e\u0301\u200Cb.pdf')).toBeDefined();
+      expect(fileNameProblem('می\u200Cخواهم.pdf')).toBeUndefined();
+      expect(fileNameProblem('क्\u200Dष.pdf')).toBeUndefined();
+      expect(fileNameProblem('a क्\u200Dष.pdf')).toBeUndefined();
+    });
+
+    it('accepts a joiner after a non-Latin letter and marks through the file field', () => {
+      expect(run(file(), ref({ name: 'می\u200Cخواهم.pdf' }))).toBeUndefined();
+      expect(run(file(), ref({ name: 'क्\u200Dष.pdf' }))).toBeUndefined();
+      expect(run(file(), ref({ name: 'a क्\u200Dष.pdf' }))).toBeUndefined();
     });
 
     it('accepts names in scripts that need the zero-width non-joiner and joiner', () => {
