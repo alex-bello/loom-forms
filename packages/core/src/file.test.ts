@@ -203,6 +203,83 @@ describe('the file type', () => {
       });
     });
 
+    describe('rare legitimate marks, selectors and fillers', () => {
+      const rejected: Array<[string, string]> = [
+        ['two selectors after a kana', '\u3042\uFE00\uFE00.pdf'],
+        ['two selectors after a Hangul syllable', '\uAC00\uFE0E\uFE0E.pdf'],
+        ['a supplementary selector after a Latin letter', 'a\u{E0100}.pdf'],
+        ['a selector after a Latin letter', 'a\uFE00.pdf'],
+        ['a selector at the start', '\uFE00.pdf'],
+        ['a selector after a space', 'a \uFE00.pdf'],
+        ['a mark at the very start', '\u0301a.pdf'],
+        ['a visarga at the very start', '\u0903a.pdf'],
+        ['a mark after a leading space (the leading space is what fails)', ' \u0301a.pdf'],
+        ['a supplementary selector after a kana', '\u3042\u{E0100}.pdf'],
+        ['a supplementary selector after a Hangul syllable', '\uAC00\u{E0100}.pdf'],
+        ['a supplementary selector after a math symbol', '\u2260\u{E0100}.pdf'],
+        ['a selector after an ASCII plus', 'a+\uFE00.pdf'],
+        ['a selector after an ASCII equals sign', 'a=\uFE00.pdf'],
+        ['an emoji selector after an ASCII greater-than sign', 'a>\uFE0F.pdf'],
+        ['a filler and a vowel followed by another filler', '\u115F\u1161\u1160.pdf'],
+        ['a mark after an en space', 'a\u2003\u0301b.pdf'],
+        ['a lone choseong filler', '\u115F'],
+        ['a lone jungseong filler', '\u1160'],
+        ['a name made of both fillers', '\u115F\u1160'],
+        ['a name made of fillers and a space', '\u115F \u1160'],
+        ['a filler beside a Latin letter', 'a\u115F.pdf'],
+        ['a jungseong filler with no initial jamo', 'a\u1160.pdf'],
+        ['a choseong filler with no vowel jamo', '\u115F\u1100.pdf'],
+        ['a choseong filler beside a vowel of another syllable', '\u1100\u115F.pdf'],
+      ];
+      const accepted: Array<[string, string]> = [
+        ['a kana with a selector', '\u3042\uFE00.pdf'],
+        ['a Han character with a supplementary selector', '\u6F22\u{E0100}.pdf'],
+        ['a non-ASCII math symbol with a selector', '\u2268\uFE00.pdf'],
+        ['a multiplication sign with a selector', '\u00D7\uFE00.pdf'],
+        ['an arrow symbol with a selector', '\u2192\uFE00.pdf'],
+        ['a mark after a narrow no-break space', 'a\u202F\u0301b.pdf'],
+        ['a mark after an ideographic space', 'a\u3000\u0301b.pdf'],
+        ['a mark after a space after a letter', 'a \u0301b.pdf'],
+        ['an extended initial jamo with a jungseong filler', '\uA960\u1160.pdf'],
+        ['an extended initial jamo (last) with a jungseong filler', '\uA97C\u1160.pdf'],
+        ['a choseong filler with an extended vowel jamo', '\u115F\uD7B0.pdf'],
+        ['a choseong filler with an extended vowel jamo (last)', '\u115F\uD7C6.pdf'],
+        ['a filler syllable with extended final jamo', '\u115F\u1161\uD7CB\uD7FB.pdf'],
+        ['a filler syllable that is the whole name (accepted: the jamo are letters)', '\u115F\u1161'],
+        ['a filler syllable that is the whole name, with an extension', '\u115F\u1161.pdf'],
+        ['a loose syllable with a jamo run in the middle', '\u1100\u1160\u1161.pdf'],
+        ['a Hangul syllable with a text selector', '\uAC00\uFE0E.pdf'],
+        ['CJK punctuation with a selector', '\u3001\uFE00.pdf'],
+        ['a math symbol with a selector', '\u2260\uFE00.pdf'],
+        ['a mark after a space', 'a \u0301.pdf'],
+        ['a mark after a no-break space', 'a\u00A0\u0301b.pdf'],
+        ['a typed visarga after a space', 'a \u0903.pdf'],
+        ['a visarga after a Devanagari letter', '\u0926\u0903.pdf'],
+        ['a choseong filler with a vowel jamo', '\u115F\u1161.pdf'],
+        ['a choseong filler, a vowel and a final jamo', '\u115F\u1161\u11A8.pdf'],
+        ['an initial jamo with a jungseong filler', '\u1100\u1160.pdf'],
+        ['an initial jamo, a jungseong filler and a final jamo', '\u1100\u1160\u11A8.pdf'],
+        ['both fillers with a final jamo', '\u115F\u1160\u11A8.pdf'],
+      ];
+
+      it.each(rejected)('rejects %s through isFileRef, the file field and fileNameProblem', (_label, name) => {
+        expect(isFileRef(ref({ name }))).toBe(false);
+        expect(run(file(), ref({ name }))).toBe('Upload a valid file');
+        expect(fileNameProblem(name)).toBeDefined();
+      });
+
+      it.each(accepted)('accepts %s through isFileRef, the file field and fileNameProblem', (_label, name) => {
+        expect(isFileRef(ref({ name }))).toBe(true);
+        expect(run(file(), ref({ name }))).toBeUndefined();
+        expect(fileNameProblem(name)).toBeUndefined();
+      });
+
+      it('still rejects a filler in an id or a type', () => {
+        expect(isFileRef(ref({ id: '\u115F\u1161' }))).toBe(false);
+        expect(isFileRef(ref({ type: '\u1100\u1160' }))).toBe(false);
+      });
+    });
+
     it('judges a joiner after a Latin letter and marks by fileNameProblem too', () => {
       expect(fileNameProblem('\u00E9\u200Cb.pdf')).toBeDefined();
       expect(fileNameProblem('\u00E1\u200Db.pdf')).toBeDefined();

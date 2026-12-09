@@ -358,9 +358,22 @@ const FILE_NAME_ALLOWED = new RegExp(
 /**
  * Characters that render as blank or change nothing although they are letters, symbols or marks:
  * Hangul and Braille fillers, the combining grapheme joiner, Khmer inherent vowels and Mongolian
- * free variation selectors. None belongs in a name, id or type.
+ * free variation selectors. None belongs in a name, id or type (the Hangul fillers are the one
+ * exception, inside an archaic syllable in a name: see `FILE_HANGUL_FILLER_SYLLABLE`).
  */
 const FILE_BLANK = /[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180D\u2800\u3164\uFFA0]/;
+
+/**
+ * The Hangul fillers U+115F (choseong filler) and U+1160 (jungseong filler) are blank, but an archaic
+ * syllable that lacks its first or middle jamo is written with one: a filler, a vowel jamo and any
+ * final jamo (`U+115F U+1161`), initial jamo and a filler (`U+1100 U+1160`), or both fillers and a
+ * final jamo. Only these sequences are taken out of a name before `FILE_BLANK` is applied; a lone
+ * filler, fillers beside a letter that does not make such a syllable, and a name of fillers stay
+ * rejected. The check does not tell whether the jamo form a syllable that was ever used (that needs
+ * a table), only that the filler stands in the place a missing jamo would. It is looser than a real
+ * syllable (`U+1100 U+1160 U+1161` passes) and caps neither repetition nor how many fillers a name holds (#122).
+ */
+const FILE_HANGUL_FILLER_SYLLABLE = /\u115F(?:[\u1161-\u11A7\uD7B0-\uD7C6]+[\u11A8-\u11FF\uD7CB-\uD7FB]*|\u1160[\u11A8-\u11FF\uD7CB-\uD7FB]+)|[\u1100-\u115E\uA960-\uA97C]+\u1160[\u11A8-\u11FF\uD7CB-\uD7FB]*/g;
 
 /** A space other than the plain one (no-break, ideographic, thin ...). Not allowed in an id or type. */
 const FILE_ODD_SPACE = /(?! )\p{Zs}/u;
@@ -375,15 +388,25 @@ const FILE_NAME_ODD_SPACE = /[^ \u00A0\u202F\u3000\P{Zs}]/u;
 /** More than four allowed spaces in a row (of any mix of the four kinds): `invoice.pdf` + 200 spaces + `.exe` reads as `invoice.pdf`. */
 const FILE_NAME_SPACE_RUN = /[ \u00A0\u202F\u3000]{5}/;
 
-/** A combining mark with nothing to attach to, and more than eight in a row. */
-const FILE_STRAY_MARK = /(?<![\p{L}\p{N}\p{P}\p{S}\p{M}])\p{M}|\p{M}{9,}/u;
+/**
+ * A combining mark with nothing to attach to, and more than eight in a row. A mark may follow a
+ * letter, digit, punctuation, symbol or mark, or one of the four allowed spaces (a mark typed
+ * after a space, as in `a ः.pdf`); it may not start the name.
+ */
+const FILE_STRAY_MARK = /(?<![\p{L}\p{N}\p{P}\p{S}\p{M} \u00A0\u202F\u3000])\p{M}|\p{M}{9,}/u;
 
 /**
  * A variation selector that does not follow what it varies, or follows another: at most one
- * per base, and only after an emoji, a digit or `#` or `*` (keycaps) for U+FE00-FE0F, or after a
- * Han character for the supplementary ones. Several in a row can carry hidden data.
+ * per base. U+FE00-FE0F are allowed only after an emoji, a digit or `#` or `*` (keycaps), a Han,
+ * kana or Hangul character, CJK punctuation (U+3001-303F) or a non-ASCII math symbol (`\p{Sm}`
+ * outside ASCII, such as U+2268; ASCII `+ < = > | ~` are not bases). The supplementary selectors
+ * U+E0100-E01EF are allowed only after a Han character. Several in a row can carry hidden data.
+ *
+ * Known limits, accepted for now (#123): U+3001-303F also holds the combining marks U+302A-302F, so
+ * one selector after such a mark (`あ〪︀`) passes; and an unassigned code point after Han, such as
+ * U+E01F0, is not a selector, so no rule here rejects it.
  */
-const FILE_STRAY_SELECTOR = /(?<![\p{Extended_Pictographic}\d#*\p{Script=Han}])[\uFE00-\uFE0F]|(?<!\p{Script=Han})[\u{E0100}-\u{E01EF}]/u;
+const FILE_STRAY_SELECTOR = /(?<![\p{Extended_Pictographic}\d#*\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3001-\u303F]|(?=\P{ASCII})\p{Sm})[\uFE00-\uFE0F]|(?<!\p{Script=Han})[\u{E0100}-\u{E01EF}]/u;
 
 /** The longest `id`, `name` and `type` of a file reference (255 is also the longest MIME type and file name most systems allow). */
 export const MAX_FILE_ID_LENGTH = 256;
@@ -397,7 +420,8 @@ function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' |
   if (LONE_SURROGATE.test(text)) return `${label} has a broken character`;
   // Only a name may hold the few format characters real names need.
   const checked = kind === 'name' ? text.replace(FILE_NAME_ALLOWED, '') : text;
-  if (FILE_UNSAFE_CHARACTER.test(checked) || FILE_BLANK.test(text)) return `${label} contains a control, invisible or text-direction character`;
+  const unfilled = kind === 'name' ? text.replace(FILE_HANGUL_FILLER_SYLLABLE, '') : text;
+  if (FILE_UNSAFE_CHARACTER.test(checked) || FILE_BLANK.test(unfilled)) return `${label} contains a control, invisible or text-direction character`;
   // A MIME type and an id never need a combining mark; a name needs each one to have a base.
   if (kind !== 'name' ? /\p{M}/u.test(text) : FILE_STRAY_MARK.test(checked) || FILE_STRAY_SELECTOR.test(checked)) {
     return `${label} has a combining mark or variation selector with nothing to attach to, or too many`;
@@ -413,8 +437,9 @@ function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' |
 
 /**
  * Why a file name cannot be used in a reference, or `undefined` when it can: empty, too long,
- * made of invisible characters, holding control, format, text-direction or blank-filler characters,
- * a combining mark or variation selector with nothing to attach to, a leading or trailing space,
+ * made of invisible characters, holding control, format, text-direction or blank-filler characters
+ * (Hangul fillers are fine inside an archaic syllable), a combining mark at the start of the name or
+ * a variation selector with nothing to attach to, a leading or trailing space,
  * a space other than U+0020, U+00A0, U+202F and U+3000, or more than four of those in a row.
  * Use it to ask the user to rename a file before uploading it.
  */
