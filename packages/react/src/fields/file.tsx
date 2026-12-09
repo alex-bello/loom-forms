@@ -11,15 +11,14 @@ type Activity =
   | { kind: 'failed'; file: File; message: string; error: true };
 
 /**
- * The uploading state. Once a submit has been refused its message stays until the upload ends,
- * so progress cannot overwrite it; each refusal alternates a trailing no-break space so the
- * status region, which ignores an unchanged string, announces it again. The bar still follows progress.
+ * The uploading state. Once a submit has been refused its message leads the status text until the
+ * upload ends, followed by the progress wording so it keeps changing for a screen reader (the bar is
+ * hidden from it). Each refusal remounts the text node (see `key` where it is rendered) so the status
+ * region announces it again even when the string is unchanged.
  */
 function uploadingActivity(file: File, fraction: number | undefined, refusals: number, messages: FormMessages): Activity {
-  const message =
-    refusals > 0
-      ? messages.uploadInProgress(file.name) + (refusals % 2 === 0 ? '\u00A0' : '')
-      : messages.uploading(file.name, fraction === undefined ? undefined : Math.floor(fraction * 10) / 10);
+  const progress = messages.uploading(file.name, fraction === undefined ? undefined : Math.floor(fraction * 10) / 10);
+  const message = refusals > 0 ? `${messages.uploadInProgress(file.name)} ${progress}` : progress;
   return { kind: 'uploading', file, message, error: false, fraction, refusals };
 }
 
@@ -235,7 +234,8 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
         )}
       </div>
       <div role="status" id={statusId} className="lf-file-status" data-error={activity.error || undefined}>
-        {activity.message}
+        {/* A new key per refusal makes a new element inside the live region, which is announced even if the text is the same. */}
+        {activity.message && <span key={activity.kind === 'uploading' ? activity.refusals : 0}>{activity.message}</span>}
       </div>
       {unavailable && (
         <p id={unavailableId} className="lf-file-unavailable">

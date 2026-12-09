@@ -326,17 +326,77 @@ describe('the file field', () => {
     expect(button('Cancel (Scan)')).toHaveFocus();
     expect(button('Cancel (Scan)')).toHaveAccessibleDescription(/Wait for report.pdf/);
 
-    // Progress moves the bar but does not replace the refusal, and a second refusal changes the text so it is announced again.
-    const first = status().textContent;
+    // Progress keeps the refusal in front of the progress wording, and a second refusal is announced again.
     act(() => up.last().onProgress!(0.5));
     expect(status()).toHaveTextContent('Wait for report.pdf to finish uploading');
     await u.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(status().textContent).not.toBe(first);
     expect(onSubmit).not.toHaveBeenCalled();
 
     await act(async () => up.last().resolve(ref()));
     await u.click(screen.getByRole('button', { name: 'Submit' }));
     expect(onSubmit).toHaveBeenCalledWith({ scan: ref() });
+  });
+
+  describe('re-announcing a refused submit', () => {
+    const submit = () => screen.getByRole('button', { name: 'Submit' });
+    const text = () => status().textContent ?? '';
+    const node = () => status().firstElementChild;
+
+    it('makes a new status element on each refusal, even when the text is unchanged', async () => {
+      const up = deferred();
+      const u = user();
+      render(<Form definition={def()} upload={up.upload} />);
+      await u.upload(picker(), pdf());
+      const before = node();
+      await u.click(submit());
+      const first = node();
+      const firstText = text();
+      expect(first).not.toBe(before);
+      await u.click(submit());
+      expect(text()).toBe(firstText);
+      expect(node()).not.toBe(first);
+      expect(status()).toHaveTextContent('Wait for report.pdf to finish uploading');
+      expect(status().childElementCount).toBe(1);
+    });
+
+    it('keeps updating the progress wording after a refusal, in tenths, without a new element', async () => {
+      const up = deferred();
+      const u = user();
+      render(<Form definition={def()} upload={up.upload} />);
+      await u.upload(picker(), pdf());
+      await u.click(submit());
+      expect(text()).toBe('Wait for report.pdf to finish uploading, or cancel it, before submitting Uploading report.pdf…');
+      const refused = node();
+      act(() => up.last().onProgress!(0.42));
+      expect(text()).toBe('Wait for report.pdf to finish uploading, or cancel it, before submitting Uploading report.pdf… 40%');
+      const textAt40 = text();
+      act(() => up.last().onProgress!(0.47)); // same tenth: unchanged
+      expect(text()).toBe(textAt40);
+      act(() => up.last().onProgress!(0.5));
+      expect(text()).toContain('Uploading report.pdf… 50%');
+      expect(node()).toBe(refused);
+    });
+
+    it('does not remount the status element for progress when nothing was refused', async () => {
+      const up = deferred();
+      render(<Form definition={def()} upload={up.upload} />);
+      await user().upload(picker(), pdf());
+      const before = node();
+      act(() => up.last().onProgress!(0.5));
+      expect(text()).toBe('Uploading report.pdf… 50%');
+      expect(node()).toBe(before);
+    });
+
+    it('goes back to plain wording once the upload ends', async () => {
+      const up = deferred();
+      const u = user();
+      render(<Form definition={def()} upload={up.upload} />);
+      await u.upload(picker(), pdf());
+      await u.click(submit());
+      await act(async () => up.last().resolve(ref()));
+      expect(text()).toBe('Uploaded report.pdf (12.3 KB)');
+      expect(text()).not.toContain('Wait for');
+    });
   });
 
   it('submits again after an upload is cancelled or fails, with the previous value', async () => {
