@@ -325,6 +325,11 @@ export const formDefSchema = z
     version: z.number().int().positive(),
     title: z.string().optional(),
     description: z.string().optional(),
+    /**
+     * How the form is laid out: `"standard"` (the default) or `"wizard"`, where
+     * every top-level item must be a step (`checkDefinition` reports otherwise).
+     */
+    layout: z.enum(['standard', 'wizard']).optional(),
     /** Fields and sections, in display order. Use `formFields(def)` for the flat list of fields. */
     fields: z.array(formItemSchema),
     /**

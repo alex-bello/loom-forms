@@ -598,6 +598,28 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
     });
   }
 
+  // A step's `showIf` is decided before its own fields are answered, so it may only read earlier steps (document order).
+  const isBefore = (a: ReadonlyArray<string | number>, b: ReadonlyArray<string | number>) => {
+    for (let i = 0; i < Math.min(a.length, b.length); i += 1) if (a[i] !== b[i]) return (a[i] as number) < (b[i] as number);
+    return false;
+  };
+  for (const { step, path } of formSteps(def)) {
+    if (!step.showIf) continue;
+    const references: ConditionReference[] = [];
+    collectReferences(step.showIf, [...path, 'showIf'], references, []);
+    for (const reference of references) {
+      const target = fieldsById.get(reference.field) ?? repeatsById.get(reference.field);
+      if (!target) continue;
+      const inside = target.path.length > path.length && path.every((segment, i) => target.path[i] === segment);
+      if (!inside && isBefore(target.path, path)) continue;
+      issues.push({
+        path: formatIssuePath([...reference.path, 'field']),
+        message: `Step "${step.id}" cannot show or hide itself by "${reference.field}", which is ${inside ? 'inside this step' : 'later in the form'}; a step's showIf may only read fields in earlier steps`,
+        severity: 'error',
+      });
+    }
+  }
+
   // Depth-first search for cycles; each node on a cycle is reported once.
   const state = new Map<NodeKey, 'active' | 'done'>();
   const reported = new Set<NodeKey>();

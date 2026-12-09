@@ -8,7 +8,7 @@ import { getPath } from './paths';
 import { isNonArrayObject, isPlainRecord } from './plainObjects';
 import type { DefinitionIssue, FieldDef, FormDef } from './schema';
 import { formatIssuePath } from './schema';
-import { formRepeats, locateFields } from './tree';
+import { formRepeats, formSteps, isStep, locateFields } from './tree';
 
 /**
  * The framework-agnostic half of a field type: everything needed to validate a
@@ -226,6 +226,10 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
  * a field's `defaultValue`, and a field's value in a default item of a
  * repeating group. This calls the type's `isEmpty` with `''`.
  *
+ * A step anywhere but the top level, and any top-level item that is not a
+ * step when `layout` is `"wizard"`, are errors, as is a step `showIf` that
+ * reads a field in the same or a later step (see `checkConditions`).
+ *
  * `def` must have passed `parseFormDef`: field IDs are read as value paths here,
  * and an ID the schema refuses can throw.
  */
@@ -311,6 +315,24 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
           issues.push(emptyDefault([...path, 'defaultValue', index, field.id], field.type));
         }
       }
+    });
+  }
+  if (def.layout === 'wizard') {
+    def.fields.forEach((item, index) => {
+      if (isStep(item)) return;
+      issues.push({
+        path: formatIssuePath(['fields', index]),
+        message: 'A wizard form holds only steps at the top level; put this inside a step',
+        severity: 'error',
+      });
+    });
+  }
+  for (const { path, containers } of formSteps(def)) {
+    if (containers.length === 0) continue;
+    issues.push({
+      path: formatIssuePath(path),
+      message: 'A step must be at the top level of the form, not inside a step, section or repeating group',
+      severity: 'error',
     });
   }
   issues.push(...checkConditions(def, registry), ...checkMigrations(def));

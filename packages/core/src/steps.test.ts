@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { coreRegistry } from './builtins';
+import { checkDefinition } from './registry';
 import { getFormVisibility, getSubmittedValues, getVisibleFieldIds, getVisibleStepIds } from './conditions';
 import { renderMarkdown } from './markdown';
 import { formDefJsonSchema, MAX_SECTION_DEPTH, parseFormDef, type FormDef, type FormItem } from './schema';
@@ -219,5 +220,98 @@ describe('steps in text and markdown', () => {
     const groups = groupTextEntries(entries);
     expect(groups[0]!.headings.map(({ title, level, step }) => [title, level, step?.id])).toEqual([['About you', 1, 'about']]);
     expect(groups[2]!.headings.map(({ title, level }) => [title, level])).toEqual([['Extras', 2]]);
+  });
+});
+
+describe('wizard layout', () => {
+  const wizard = (fields: FormItem[]): FormDef => ({ id: 'w', version: 1, layout: 'wizard', fields });
+  const step = (id: string, fields: FormItem[], showIf?: Record<string, unknown>): FormItem =>
+    ({ kind: 'step', id, title: id, ...(showIf ? { showIf } : {}), fields }) as FormItem;
+  const issuesOf = (def: FormDef) => {
+    const result = parseFormDef(def);
+    if (!result.success) throw new Error(JSON.stringify(result.issues));
+    return checkDefinition(result.data, coreRegistry).map(({ path, message, severity }) => ({ path, message, severity }));
+  };
+
+  it('parses layout wizard and standard, and rejects other values', () => {
+    expect(parseFormDef(wizard([step('a', [field('x')])])).success).toBe(true);
+    expect(parseFormDef({ ...wizard([]), layout: 'standard' }).success).toBe(true);
+    expect(parseFormDef({ ...wizard([]), layout: 'tabs' }).success).toBe(false);
+  });
+
+  it('lists layout in the JSON Schema', () => {
+    const properties = formDefJsonSchema().properties as Record<string, { enum?: string[] }>;
+    expect(properties.layout?.enum).toEqual(['standard', 'wizard']);
+  });
+
+  it('reports nothing for a valid wizard', () => {
+    const def = wizard([
+      step('one', [{ id: 'go', type: 'checkbox' }]),
+      step('two', [field('b'), { kind: 'section', id: 'sec', fields: [field('c')] }, { kind: 'repeat', id: 'rep', fields: [field('d')] }], { field: 'go', equals: true }),
+    ]);
+    expect(issuesOf(def)).toEqual([]);
+  });
+
+  it('reports a non-step at the top level of a wizard', () => {
+    const found = issuesOf(wizard([step('a', [field('x')]), field('loose'), { kind: 'section', id: 's', fields: [field('y')] }]));
+    expect(found.map(({ path, severity }) => [path, severity])).toEqual([
+      ['fields[1]', 'error'],
+      ['fields[2]', 'error'],
+    ]);
+  });
+
+  it('allows loose items at the top level of a standard form', () => {
+    expect(issuesOf({ id: 's', version: 1, fields: [field('loose'), step('a', [field('x')])] })).toEqual([]);
+  });
+
+  it('reports a step inside a step, section or repeating group', () => {
+    const inner = (id: string) => step(id, [field(`${id}f`)]);
+    const def: FormDef = {
+      id: 's',
+      version: 1,
+      fields: [
+        step('outer', [inner('inStep')]),
+        { kind: 'section', id: 'sec', fields: [inner('inSection')] },
+        { kind: 'repeat', id: 'rep', fields: [inner('inRepeat')] },
+      ],
+    };
+    expect(issuesOf(def).map(({ path, severity }) => [path, severity])).toEqual([
+      ['fields[0].fields[0]', 'error'],
+      ['fields[1].fields[0]', 'error'],
+      ['fields[2].fields[0]', 'error'],
+    ]);
+  });
+
+  it('names the step in the parse error for a duplicate step id', () => {
+    const result = parseFormDef(wizard([step('same', [field('a')]), step('same', [field('b')])]));
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.issues).toEqual([{ path: 'fields[1].id', message: 'Duplicate step id "same"', severity: 'error' }]);
+  });
+
+  it('reports a step showIf that reads a field in the same step', () => {
+    const found = issuesOf(wizard([step('a', [{ id: 'x', type: 'checkbox' }], { field: 'x', equals: true })]));
+    // The field also sits under the step it would decide, so a cycle is reported as well.
+    expect(found.filter((issue) => issue.message.includes('later'))).toEqual([]);
+    expect(found.filter((issue) => issue.message.includes('inside this step'))).toMatchObject([{ path: 'fields[0].showIf.field', severity: 'error' }]);
+  });
+
+  it('reports a step showIf that reads a field in a later step', () => {
+    const found = issuesOf(
+      wizard([
+        step('a', [field('x')], { all: [{ field: 'x2', equals: true }] }),
+        step('b', [{ id: 'x2', type: 'checkbox' }]),
+      ]),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ path: 'fields[0].showIf.all[0].field', severity: 'error' });
+  });
+
+  it('lets a step showIf read an earlier step, and still reports cycles through steps', () => {
+    const earlier = issuesOf(wizard([step('a', [{ id: 'x', type: 'checkbox' }]), step('b', [field('y')], { field: 'x', equals: true })]));
+    expect(earlier).toEqual([]);
+    const cyclic = issuesOf(
+      wizard([step('a', [{ id: 'x', type: 'checkbox' }], { field: 'y', equals: true }), step('b', [{ id: 'y', type: 'checkbox' }], { field: 'x', equals: true })]),
+    );
+    expect(cyclic.some((issue) => issue.message.toLowerCase().includes('cycle'))).toBe(true);
   });
 });
