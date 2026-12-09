@@ -19,6 +19,7 @@ import {
   type FormValues,
   type RepeatDef,
   type SectionDef,
+  type StepDef,
 } from '@loom-forms/core';
 import { Form, type FormComponents, type ReactFieldRegistry } from '@loom-forms/react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
@@ -99,6 +100,19 @@ function sectionPanel(m: BuilderMessages): FormDef {
   };
 }
 const SECTION_KEYS = ['id', 'title', 'description', 'columns'] as const;
+
+function stepPanel(m: BuilderMessages): FormDef {
+  return {
+    id: 'lf-builder-step',
+    version: 1,
+    fields: [
+      { id: 'id', type: 'text', label: m.id, required: true, validation: idRules(m) },
+      { id: 'title', type: 'text', label: m.title },
+      { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
+    ],
+  };
+}
+const STEP_KEYS = ['id', 'title', 'description'] as const;
 
 function repeatPanel(m: BuilderMessages): FormDef {
   return {
@@ -297,8 +311,7 @@ export function PropertyPanel(props: PropertyPanelProps) {
   const location = selectedId === null ? undefined : findItem(definition, selectedId);
   const key = `${props.selectionToken}:${props.epoch}`;
   if (!location) return <FormProperties key={key} {...props} />;
-  // Steps are not editable in the builder yet (a later item).
-  if (isStep(location.item)) return null;
+  if (isStep(location.item)) return <StepProperties key={key} {...props} step={location.item} />;
   if (isRepeat(location.item)) return <RepeatProperties key={key} {...props} repeat={location.item} />;
   return isSection(location.item) ? (
     <SectionProperties key={key} {...props} section={location.item} />
@@ -491,6 +504,41 @@ function SectionProperties(props: PropertyPanelProps & { section: SectionDef }) 
       {error && <p className="lf-builder-error" role="alert">{error}</p>}
       <ValuePathNotes definition={definition} item={section} renamedFrom={section.id} movedValues={props.movedValues} />
       <ShowIfEditor {...props} item={section} />
+    </div>
+  );
+}
+
+function StepProperties(props: PropertyPanelProps & { step: StepDef }) {
+  const { definition, step, panelRegistry, issues, commit, onRenamed, selectionToken } = props;
+  const { rename, error } = useRename(props, step);
+  const messages = useBuilderMessages();
+  const panel = useMemo(() => stepPanel(messages), [messages]);
+  return (
+    <div className="lf-builder-properties">
+      <h3>{messages.stepHeading(step.title ?? step.id)}</h3>
+      <IssueList issues={issues.get(step.id) ?? []} />
+      <PanelForm
+        label={messages.stepProperties}
+        definition={panel}
+        initialValues={pick(step, STEP_KEYS)}
+        keys={STEP_KEYS}
+        registry={panelRegistry}
+        onChanges={(changes) => {
+          const { id, ...rest } = changes;
+          let next: FormDef | undefined = definition;
+          let currentId = step.id;
+          if ('id' in changes) {
+            next = rename(definition, id);
+            if (!next) return;
+            currentId = id as string;
+          }
+          if (Object.keys(rest).length > 0) next = updateItem(next, currentId, rest);
+          commit(next, `${selectionToken}:${Object.keys(changes).join(',')}`);
+          if (currentId !== step.id) onRenamed(currentId);
+        }}
+      />
+      {error && <p className="lf-builder-error" role="alert">{error}</p>}
+      <ShowIfEditor {...props} item={step} />
     </div>
   );
 }

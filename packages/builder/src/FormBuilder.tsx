@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay } from '@dnd-kit/core';
-import { isContainer, isRepeat, parseFormDef, type FormDef } from '@loom-forms/core';
+import { isContainer, isRepeat, isStep, parseFormDef, type FormDef } from '@loom-forms/core';
 import { defaultRegistry, Form, useLoomFormsContext, type FormComponents, type ReactFieldRegistry } from '@loom-forms/react';
 import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Canvas, type CanvasAction } from './Canvas';
@@ -15,6 +15,7 @@ import {
   createField,
   createRepeat,
   createSection,
+  createStep,
   duplicateItem,
   findItem,
   insertItem,
@@ -27,7 +28,7 @@ import {
 import { itemName, parentName } from './names';
 import { PropertyPanel } from './PropertyPanel';
 
-/** What a palette entry adds: a field of a registered type, a section or a repeating group. */
+/** What a palette entry adds: a field of a registered type, a section, a step or a repeating group. */
 type NewItemSource = Exclude<DragSource, { kind: 'item' }>;
 
 export interface FormBuilderProps {
@@ -153,7 +154,9 @@ export function FormBuilder({
   const newItem = (source: NewItemSource) =>
     source.kind === 'new-section'
       ? createSection(definition, messages.section)
-      : source.kind === 'new-repeat'
+      : source.kind === 'new-step'
+        ? createStep(definition, messages.step)
+        : source.kind === 'new-repeat'
         ? createRepeat(definition, messages.repeat)
         : newField(source.type);
 
@@ -172,7 +175,12 @@ export function FormBuilder({
     const location = selectedId === null ? undefined : findItem(definition, selectedId);
     let parent: ParentId = null;
     let index = definition.fields.length;
-    if (location && isContainer(location.item)) {
+    if (isStep(item)) {
+      // Steps only go at the top level: after the selected item's top-level ancestor.
+      let top = location;
+      while (top && top.parent !== null) top = findItem(definition, top.parent);
+      if (top) index = top.index + 1;
+    } else if (location && isContainer(location.item)) {
       parent = location.item.id;
       index = location.item.fields.length;
     } else if (location) {
@@ -297,6 +305,9 @@ export function FormBuilder({
                   <PaletteEntry source={{ kind: 'new-section' }} label={messages.section} name={messages.newSection} onAdd={() => add({ kind: 'new-section' })} />
                 </li>
                 <li>
+                  <PaletteEntry source={{ kind: 'new-step' }} label={messages.step} name={messages.newStep} onAdd={() => add({ kind: 'new-step' })} />
+                </li>
+                <li>
                   <PaletteEntry source={{ kind: 'new-repeat' }} label={messages.repeat} name={messages.newRepeat} onAdd={() => add({ kind: 'new-repeat' })} />
                 </li>
               </ul>
@@ -305,6 +316,7 @@ export function FormBuilder({
                   const selected = selectedId === null ? undefined : findItem(definition, selectedId)!.item;
                   if (!selected) return messages.addHintForm;
                   if (isRepeat(selected)) return messages.addHintRepeat;
+                  if (isStep(selected)) return messages.addHintStep;
                   return isContainer(selected) ? messages.addHintSection : messages.addHintField;
                 })()}{' '}
                 {messages.dragHint}

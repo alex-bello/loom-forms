@@ -14,7 +14,7 @@ import { describeProblem, findItem, placementProblem, problemCode, type BuilderE
  * sections and repeating groups have their own kinds, so a custom field type
  * named "section" or "repeat" still adds a field.
  */
-export type DragSource = { kind: 'item'; id: string } | { kind: 'new-field'; type: string } | { kind: 'new-section' } | { kind: 'new-repeat' };
+export type DragSource = { kind: 'item'; id: string } | { kind: 'new-field'; type: string } | { kind: 'new-section' } | { kind: 'new-step' } | { kind: 'new-repeat' };
 
 /** What it is over: an item's row, or the end of a list (the root's, a section's or a repeating group's). */
 export type DropOver = { kind: 'item'; id: string } | { kind: 'end'; parent: ParentId };
@@ -51,14 +51,15 @@ export function placementFor(container: boolean, fraction: number): DropPlacemen
 const NEW_ITEMS: Record<Exclude<DragSource['kind'], 'item'>, FormItem> = {
   'new-field': { id: 'new', type: 'text' },
   'new-section': { kind: 'section', id: 'new', fields: [] },
+  'new-step': { kind: 'step', id: 'new', title: 'New', fields: [] },
   'new-repeat': { kind: 'repeat', id: 'new', fields: [] },
 };
 
 /**
  * Resolves a drop to `{ parent, index }`, or refuses it with a reason:
  * an unknown item or target, `inside` a field, a section or repeating group
- * into itself or anything inside it, a repeating group inside another one, or
- * nesting deeper than `MAX_SECTION_DEPTH`.
+ * into itself or anything inside it, a step anywhere but the top level, a
+ * repeating group inside another one, or nesting deeper than `MAX_SECTION_DEPTH`.
  */
 export function resolveDrop(
   def: Pick<FormDef, 'fields'>,

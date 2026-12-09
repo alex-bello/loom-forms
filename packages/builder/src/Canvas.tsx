@@ -45,7 +45,7 @@ function moveTargets(definition: FormDef, id: string, messages: BuilderMessages)
     if (!isContainer(item) || item.id === id || inside.has(item.id)) continue;
     if (placementProblem(definition, location.item, item.id)) continue;
     // Groups are named like the destination in announcements, so "Children" the group and "Children" a section differ.
-    const name = isRepeat(item) ? messages.inRepeat(itemName(item)) : itemName(item);
+    const name = isRepeat(item) ? messages.inRepeat(itemName(item)) : isStep(item) ? messages.inStep(itemName(item)) : itemName(item);
     targets.push({ parent: item.id, label: `${'  '.repeat(depth)}${name}` });
   }
   return targets;
@@ -130,14 +130,15 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
   const itemIssues = issues.get(item.id) ?? [];
   const errors = itemIssues.filter((issue) => issue.severity === 'error').length;
   const fieldType = isContainer(item) ? undefined : registry.get(item.type);
-  // Steps are not editable in the builder yet (a later item); show one like a section.
-  const kind = isSection(item) || isStep(item)
+  const kind = isSection(item)
     ? messages.section
-    : isRepeat(item)
-      ? messages.repeat
-      : fieldType
-        ? messages.typeLabel(fieldType.type, fieldType.label)
-        : messages.unknownType(item.type);
+    : isStep(item)
+      ? messages.step
+      : isRepeat(item)
+        ? messages.repeat
+        : fieldType
+          ? messages.typeLabel(fieldType.type, fieldType.label)
+          : messages.unknownType(item.type);
   const name = itemName(item);
 
   const dragData: DragData = { source: { kind: 'item', id: item.id }, name };
@@ -166,7 +167,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
   };
 
   return (
-    <li className="lf-builder-item" data-kind={isSection(item) ? 'section' : isRepeat(item) ? 'repeat' : 'field'} data-selected={selected || undefined} data-dragging={isDragging || undefined}>
+    <li className="lf-builder-item" data-kind={isSection(item) ? 'section' : isStep(item) ? 'step' : isRepeat(item) ? 'repeat' : 'field'} data-selected={selected || undefined} data-dragging={isDragging || undefined}>
       <div className="lf-builder-row" ref={rowRef} data-drop={here ? target.placement : undefined} data-drop-refused={(here && !target.result.ok) || undefined}>
         <button type="button" className="lf-builder-handle" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={messages.drag(name)}>
           <span aria-hidden="true">⠿</span>
@@ -217,7 +218,7 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
         (item.fields.length > 0 ? (
           <OutlineList items={item.fields} parent={item.id} ctx={ctx} />
         ) : (
-          <EndZone as="p" parent={item.id} label={isRepeat(item) ? messages.emptyRepeat : messages.emptySection} ctx={ctx} />
+          <EndZone as="p" parent={item.id} label={isRepeat(item) ? messages.emptyRepeat : isStep(item) ? messages.emptyStep : messages.emptySection} ctx={ctx} />
         ))}
     </li>
   );

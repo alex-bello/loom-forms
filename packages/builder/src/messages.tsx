@@ -27,11 +27,15 @@ export interface BuilderMessages {
   /** How a new field reads in announcements, e.g. "new Text field". */
   newField(typeLabel: string): string;
   newSection: string;
+  /** The palette entry and default title for a new step, and what one is called in the outline. */
+  step: string;
+  newStep: string;
   /** The palette entry and default title for a new repeating group, and what one is called in the outline. */
   repeat: string;
   newRepeat: string;
   addHintForm: string;
   addHintSection: string;
+  addHintStep: string;
   addHintRepeat: string;
   addHintField: string;
   dragHint: string;
@@ -56,12 +60,15 @@ export interface BuilderMessages {
   deleteItem(name: string): string;
   endOf(where: string): string;
   emptySection: string;
+  emptyStep: string;
   emptyRepeat: string;
   emptyForm: string;
   /** "the form", as the target of a move or drop. */
   theForm: string;
   /** "section Contact", as the target of a move or drop. */
   inSection(name: string): string;
+  /** "step Contact", as the target of a move or drop. */
+  inStep(name: string): string;
   /** "repeating group Children", as the target of a move or drop. */
   inRepeat(name: string): string;
 
@@ -102,6 +109,8 @@ export interface BuilderMessages {
   migrationsHint(count: number): string;
   sectionHeading(name: string): string;
   sectionProperties: string;
+  stepHeading(name: string): string;
+  stepProperties: string;
   repeatHeading(name: string): string;
   repeatProperties: string;
   itemLabel: string;
@@ -230,10 +239,13 @@ export const defaultBuilderMessages: BuilderMessages = {
   typeLabel: (_type, label) => label,
   newField: (typeLabel) => `new ${typeLabel} field`,
   newSection: 'new section',
+  step: 'Step',
+  newStep: 'new step',
   repeat: 'Repeating group',
   newRepeat: 'new repeating group',
   addHintForm: 'Adds to the end of the form.',
   addHintSection: 'Adds to the end of the selected section.',
+  addHintStep: 'Adds to the end of the selected step.',
   addHintRepeat: 'Adds to the end of the selected repeating group.',
   addHintField: 'Adds after the selected field.',
   dragHint: 'Or drag an entry onto the structure.',
@@ -256,10 +268,12 @@ export const defaultBuilderMessages: BuilderMessages = {
   deleteItem: (name) => `Delete ${name}`,
   endOf: (where) => `End of ${where}`,
   emptySection: 'Empty section: drag items here, or select it and add from the palette.',
+  emptyStep: 'Empty step: drag items here, or select it and add from the palette.',
   emptyRepeat: 'Empty repeating group: drag fields here, or select it and add from the palette.',
   emptyForm: 'No fields yet: drag one here from the palette, or click one to add it.',
   theForm: 'the form',
   inSection: (name) => `section ${name}`,
+  inStep: (name) => `step ${name}`,
   inRepeat: (name) => `repeating group ${name}`,
 
   added: (name, where) => `Added ${name} to ${where}.`,
@@ -295,6 +309,8 @@ export const defaultBuilderMessages: BuilderMessages = {
   migrationsHint: (count) => `${count} migration step(s); edit them in the JSON view.`,
   sectionHeading: (name) => `Section: ${name}`,
   sectionProperties: 'Section properties',
+  stepHeading: (name) => `Step: ${name}`,
+  stepProperties: 'Step properties',
   repeatHeading: (name) => `Repeating group: ${name}`,
   repeatProperties: 'Repeating group properties',
   itemLabel: 'Item label',

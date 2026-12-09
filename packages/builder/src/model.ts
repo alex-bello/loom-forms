@@ -16,6 +16,7 @@ import {
   type FormItem,
   type RepeatDef,
   type SectionDef,
+  type StepDef,
   setPath,
 } from '@loom-forms/core';
 
@@ -37,6 +38,7 @@ export type BuilderErrorCode =
   | 'into-itself'
   | 'too-deep'
   | 'repeat-in-repeat'
+  | 'step-not-top-level'
   | 'invalid-id'
   | 'duplicate-id';
 
@@ -58,6 +60,8 @@ export type BuilderProblem =
   | { kind: 'too-deep'; max: number }
   /** A repeating group inside another one, at any depth. */
   | { kind: 'repeat-in-repeat' }
+  /** A step anywhere but the top level of the form. */
+  | { kind: 'step-not-top-level' }
   | { kind: 'duplicate-id'; id: string }
   | { kind: 'id-format'; id: string }
   | { kind: 'id-reserved'; id: string }
@@ -74,6 +78,7 @@ const PROBLEM_CODES: Record<BuilderProblem['kind'], BuilderErrorCode> = {
   'into-own-tree': 'into-itself',
   'too-deep': 'too-deep',
   'repeat-in-repeat': 'repeat-in-repeat',
+  'step-not-top-level': 'step-not-top-level',
   'duplicate-id': 'duplicate-id',
   'id-format': 'invalid-id',
   'id-reserved': 'invalid-id',
@@ -102,6 +107,8 @@ export function describeProblem(problem: BuilderProblem): string {
       return `Sections and repeating groups may nest at most ${problem.max} levels deep`;
     case 'repeat-in-repeat':
       return 'A repeating group cannot go inside another repeating group';
+    case 'step-not-top-level':
+      return 'A step can only go at the top level of the form, not inside a step, section or repeating group';
     case 'duplicate-id':
       return `The id "${problem.id}" is already used`;
     case 'id-format':
@@ -144,6 +151,7 @@ export interface ItemLocation {
 export type FieldPatch = Partial<Omit<FieldDef, 'id'>>;
 export type SectionPatch = Partial<Omit<SectionDef, 'id' | 'kind' | 'fields'>>;
 export type RepeatPatch = Partial<Omit<RepeatDef, 'id' | 'kind' | 'fields'>>;
+export type StepPatch = Partial<Omit<StepDef, 'id' | 'kind' | 'fields'>>;
 export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description' | 'settings'>>;
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -204,10 +212,11 @@ export function inRepeat(def: Pick<FormDef, 'fields'>, parent: ParentId): boolea
 
 /**
  * Why `item` cannot be placed in `parent` because of its nesting, or
- * `undefined` if it can: a repeating group inside another one, or more than
- * `MAX_SECTION_DEPTH` levels of sections and repeating groups.
+ * `undefined` if it can: a step anywhere but the top level, a repeating group
+ * inside another one, or more than `MAX_SECTION_DEPTH` levels of containers.
  */
 export function placementProblem(def: Pick<FormDef, 'fields'>, item: FormItem, parent: ParentId): BuilderProblem | undefined {
+  if (isStep(item) && parent !== null) return { kind: 'step-not-top-level' };
   if (holdsRepeat(item) && inRepeat(def, parent)) return { kind: 'repeat-in-repeat' };
   const depth = parent === null ? 0 : (findItem(def, parent)?.depth ?? -1) + 1;
   if (depth + sectionHeight(item) > MAX_SECTION_DEPTH) return { kind: 'too-deep', max: MAX_SECTION_DEPTH };
@@ -333,10 +342,10 @@ export function duplicateItem(def: FormDef, id: string): { definition: FormDef; 
 }
 
 /**
- * Applies a shallow patch to a field, section or repeating group. A key set to
+ * Applies a shallow patch to a field, section, step or repeating group. A key set to
  * `undefined` is removed, so cleared properties do not linger as empty values.
  */
-export function updateItem(def: FormDef, id: string, patch: FieldPatch | SectionPatch | RepeatPatch): FormDef {
+export function updateItem(def: FormDef, id: string, patch: FieldPatch | SectionPatch | RepeatPatch | StepPatch): FormDef {
   const next = clone(def);
   const location = requireItem(next, id);
   const target = childrenOf(next, location.parent);
@@ -490,6 +499,11 @@ export function createField(
 /** A new, empty section with an unused ID, titled `title`. */
 export function createSection(def: Pick<FormDef, 'fields'>, title = 'Section'): SectionDef {
   return { kind: 'section', id: uniqueId(def, 'section'), title, fields: [] };
+}
+
+/** A new, empty step with an unused ID, titled `title`. */
+export function createStep(def: Pick<FormDef, 'fields'>, title = 'Step'): StepDef {
+  return { kind: 'step', id: uniqueId(def, 'step'), title, fields: [] };
 }
 
 /** A new, empty repeating group with an unused ID, titled `title`. */

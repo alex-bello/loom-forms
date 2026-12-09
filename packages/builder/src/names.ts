@@ -1,4 +1,4 @@
-import { isContainer, isRepeat, type FormDef, type FormItem } from '@loom-forms/core';
+import { isContainer, isRepeat, isStep, type FormDef, type FormItem } from '@loom-forms/core';
 import { defaultBuilderMessages, type BuilderMessages } from './messages';
 import { findItem, type ParentId } from './model';
 
@@ -7,14 +7,15 @@ export function itemName(item: FormItem): string {
   return (isContainer(item) ? item.title : item.label) || item.id;
 }
 
-/** "the form", "section Contact" or "repeating group Children", for announcements. */
+/** "the form", "section Contact", "step Contact" or "repeating group Children", for announcements. */
 export function parentName(
   definition: Pick<FormDef, 'fields'>,
   parent: ParentId,
-  messages: Pick<BuilderMessages, 'theForm' | 'inSection' | 'inRepeat'> = defaultBuilderMessages,
+  messages: Pick<BuilderMessages, 'theForm' | 'inSection' | 'inStep' | 'inRepeat'> = defaultBuilderMessages,
 ): string {
   if (parent === null) return messages.theForm;
   const location = findItem(definition, parent);
   if (!location) return messages.theForm;
-  return isRepeat(location.item) ? messages.inRepeat(itemName(location.item)) : messages.inSection(itemName(location.item));
+  if (isRepeat(location.item)) return messages.inRepeat(itemName(location.item));
+  return isStep(location.item) ? messages.inStep(itemName(location.item)) : messages.inSection(itemName(location.item));
 }

@@ -116,6 +116,7 @@
 }
 .lf-builder-form-row { margin-bottom: 8px; }
 .lf-builder-item[data-kind='section'] > .lf-builder-row .lf-builder-name,
+.lf-builder-item[data-kind='step'] > .lf-builder-row .lf-builder-name,
 .lf-builder-item[data-kind='repeat'] > .lf-builder-row .lf-builder-name { font-weight: 600; }
 /*
  * A repeating group's items are answered once per item: a double rule (a

@@ -32,6 +32,8 @@ const definition: FormDef = {
     { kind: 'section', id: 'extra', title: '§Extra', fields: [] },
     { kind: 'repeat', id: 'kids', title: '§Kids', itemLabel: '§Kid', minItems: 1, fields: [{ id: 'kidName', type: 'text', label: '§Kid name' }] },
     { kind: 'repeat', id: 'pets', title: '§Pets', fields: [] },
+    { kind: 'step', id: 'stepOne', title: '§Step one', fields: [{ id: 'stepField', type: 'text', label: '§Step field' }] },
+    { kind: 'step', id: 'stepEmpty', title: '§Empty step', fields: [] },
     { id: 'plan', type: 'select', label: '§Plan', props: { options: [{ value: 'a', label: '§A' }] } },
     { id: 'look', type: 'card', label: '§Look' },
     { id: 'sig', type: 'signature', label: '§Signature' },
@@ -71,6 +73,8 @@ describe('the builder in the pseudo-locale', () => {
     ['a repeating group', 'kids'],
     ['a field inside a repeating group', 'kidName'],
     ['an empty repeating group', 'pets'],
+    ['a step', 'stepOne'],
+    ['an empty step', 'stepEmpty'],
   ])('leaves no built-in text untranslated with %s selected', async (_name, id) => {
     const { select } = setup();
     await select(id);
@@ -128,6 +132,26 @@ describe('the builder in the pseudo-locale', () => {
 
     await user.click(palette.getByRole('button', { name: '⟦Repeating group⟧' }));
     expect(screen.getByRole('alert')).toHaveTextContent('⟦A repeating group cannot go inside another repeating group⟧');
+    expect(untranslated(document.body)).toEqual([]);
+  });
+
+  it('translates steps: new ones, moves into them and refusals', async () => {
+    const { user, select, status } = setup();
+    const palette = within(screen.getByRole('region', { name: '⟦Palette⟧' }));
+    await select('');
+    await user.click(palette.getByRole('button', { name: '⟦Step⟧' }));
+    expect(status()).toBe('⟦Added ⟦Step⟧ to ⟦the form⟧.⟧');
+    expect(screen.getByRole('heading', { name: '⟦Step: ⟦Step⟧⟧' })).toBeInTheDocument();
+    expect(untranslated(document.body)).toEqual([]);
+
+    await select('name');
+    await user.selectOptions(screen.getByLabelText('⟦Move §Name to⟧'), '⟦step §Step one⟧');
+    await user.click(screen.getByRole('button', { name: '⟦Move⟧' }));
+    expect(status()).toBe('⟦Moved §Name to position 2 in ⟦step §Step one⟧.⟧');
+
+    // A step cannot go inside a step: the palette's Step entry adds at the top level, so move one by hand.
+    await select('stepEmpty');
+    expect(screen.queryByRole('option', { name: '⟦step §Step one⟧' })).not.toBeInTheDocument();
     expect(untranslated(document.body)).toEqual([]);
   });
 

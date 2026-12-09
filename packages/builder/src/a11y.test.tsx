@@ -28,6 +28,8 @@ const definition: FormDef = {
     { kind: 'section', id: 'extra', title: 'Extra', fields: [] },
     { kind: 'repeat', id: 'kids', title: 'Children', itemLabel: 'Child', minItems: 1, fields: [{ id: 'kidName', type: 'text', label: 'Name of child' }] },
     { kind: 'repeat', id: 'pets', title: 'Pets', fields: [] },
+    { kind: 'step', id: 'stepOne', title: 'Step one', showIf: { field: 'name', isNotEmpty: true }, fields: [{ id: 'stepField', type: 'text', label: 'Step field' }] },
+    { kind: 'step', id: 'stepEmpty', title: 'Empty step', fields: [] },
     { id: 'plan', type: 'select', label: 'Plan', props: { options: [{ value: 'a', label: 'A' }] } },
     { id: 'look', type: 'card', label: 'Look' },
     { id: 'sig', type: 'signature', label: 'Signature' },
@@ -84,6 +86,9 @@ describe('accessibility of the builder (axe)', () => {
     ['a repeating group', 'kids'],
     ['a field inside a repeating group', 'kidName'],
     ['an empty repeating group', 'pets'],
+    ['a step', 'stepOne'],
+    ['an empty step', 'stepEmpty'],
+    ['a field inside a step', 'stepField'],
   ])('has no violations with %s selected', async (_name, id) => {
     const { view, select } = setup();
     await select(id);

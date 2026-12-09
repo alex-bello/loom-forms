@@ -1,6 +1,6 @@
 # @loom-forms/builder
 
-A visual editor for loom-forms definitions: a palette of field types, an outline of fields, sections and repeating groups with drag-and-drop, a property panel generated from each type's settings, a live preview, and JSON import and export. It is keyboard-operable throughout, including drag-and-drop, and moves are announced to screen readers.
+A visual editor for loom-forms definitions: a palette of field types, an outline of fields, sections, steps and repeating groups with drag-and-drop, a property panel generated from each type's settings, a live preview, and JSON import and export. It is keyboard-operable throughout, including drag-and-drop, and moves are announced to screen readers.
 
 ## Install
 
