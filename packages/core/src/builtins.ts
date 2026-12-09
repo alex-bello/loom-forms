@@ -316,16 +316,39 @@ const FILE_UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /**
+ * The scripts whose words are spelled with a zero-width non-joiner or joiner: Arabic (Persian, Urdu,
+ * Pashto), Syriac, the Indic scripts, Sinhala, Myanmar and Khmer. `Script`, not Script_Extensions, for
+ * the base letter: a few letters that are shared with Latin or Cyrillic (U+02BC, U+0640) would otherwise
+ * let a joiner follow them. The marks after the letter are matched by `\p{M}`.
+ */
+const JOINER_SCRIPTS = [
+  'Arabic', 'Syriac', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu',
+  'Kannada', 'Malayalam', 'Sinhala', 'Myanmar', 'Khmer',
+]
+  .map((script) => `\\p{Script=${script}}`)
+  .join('');
+
+/**
  * What a `name` may contain although it is invisible or a format character, because ordinary
- * names need it: the zero-width non-joiner and joiner after a non-Latin letter, a mark that does not follow a
- * Latin letter, or an emoji (Persian, Indic and other scripts spell words with them, and so do emoji such as a family
- * or a profession, with or without a skin tone), the Arabic, Syriac and Kaithi number signs, and the
- * three emoji flags written with tag characters (England, Scotland, Wales). Nothing else made of
- * tag characters is allowed, so they cannot carry hidden text, and no Latin text needs a joiner.
+ * names need it: the zero-width non-joiner and joiner after a letter of the scripts in
+ * `JOINER_SCRIPTS` (and the marks that follow it, such as a virama), wherever they come in the
+ * name, so `فایل\u200C.pdf` and a Malayalam chillu written with a final joiner are fine; and inside an
+ * emoji sequence (after an emoji, an emoji selector or a skin tone and before an emoji, such as a
+ * family or a profession). Never after Han, Cyrillic, Greek, Hebrew or Latin letters, nor after a digit
+ * or a symbol: no such text needs one, and each would carry a hidden bit. The one exception is the
+ * non-joiner (not the joiner) between a Latin letter, with or without marks, and an Arabic letter, as
+ * in `PDF\u200Cها.pdf`. Also allowed: the Arabic, Syriac and Kaithi number signs, and the three emoji
+ * flags written with tag characters (England, Scotland, Wales). Nothing else made of tag characters
+ * is allowed, so they cannot carry hidden text.
  */
 const FILE_NAME_ALLOWED = new RegExp(
   [
-    '(?<=[\\p{L}\\p{M}\\p{Extended_Pictographic}\\p{Emoji_Modifier}])(?<!\\p{Script=Latin}\\p{M}*)[\\u200C\\u200D](?=[\\p{L}\\p{M}\\p{Extended_Pictographic}])',
+    // After a letter of a joiner script and the marks on it (and never after Latin and marks).
+    `(?<!\\p{Script=Latin}\\p{M}*)(?<=(?=\\p{L})[${JOINER_SCRIPTS}]\\p{M}*)[\\u200C\\u200D]`,
+    // Inside an emoji sequence.
+    '(?<=\\p{Extended_Pictographic}\\uFE0F?|\\p{Emoji_Modifier})[\\u200C\\u200D](?=\\p{Extended_Pictographic})',
+    // A non-joiner between a Latin letter (and marks) and an Arabic letter: `PDF‌ها.pdf`.
+    '(?<=(?=\\p{L})\\p{Script=Latin}\\p{M}*)\\u200C(?=(?=\\p{L})\\p{Script=Arabic})',
     '[\\u0600-\\u0605\\u06DD\\u070F\\u08E2\\u{110BD}\\u{110CD}]',
     '\\u{1F3F4}\\u{E0067}\\u{E0062}(?:\\u{E0065}\\u{E006E}\\u{E0067}|\\u{E0073}\\u{E0063}\\u{E0074}|\\u{E0077}\\u{E006C}\\u{E0073})\\u{E007F}',
   ].join('|'),
@@ -426,7 +449,7 @@ export function fileRefProblem(value: unknown): string | undefined {
  * `name` within the length limits above, a `type` within its limit, and a size that is
  * a whole number of bytes. No text may hold a control, invisible format or text-direction
  * character or a broken surrogate; a `name` may hold the zero-width non-joiner and joiner
- * between letters, some number signs and three emoji flags (see `FILE_NAME_ALLOWED`), and
+ * only after a letter of an Arabic, Syriac, Indic, Sinhala, Myanmar or Khmer script or inside an emoji sequence (or a non-joiner between Latin and Arabic letters), some number signs and three emoji flags (see `FILE_NAME_ALLOWED`), and
  * must have a visible character. The limits keep a hand-built answer from flooding storage or output.
  *
  * This checks the shape only. `id` and `name` are still untrusted text: never use `name` as a

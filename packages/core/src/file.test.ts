@@ -114,6 +114,95 @@ describe('the file type', () => {
       expect(run(file(), value)).toBe('Upload a valid file');
     });
 
+    describe('joiners only where a script needs them', () => {
+      const ZWNJ = '\u200C';
+      const ZWJ = '\u200D';
+      const rejected: Array<[string, string]> = [
+        ['ZWNJ after a Han character', `\u6F22${ZWNJ}\u5B57.pdf`],
+        ['ZWJ after a Han character', `\u6F22${ZWJ}\u5B57.pdf`],
+        ['ZWNJ after a Han character at the end of the base name', `\u6F22${ZWNJ}.pdf`],
+        ['ZWJ after a Han character at the very end', `\u6F22\u5B57${ZWJ}`],
+        ['ZWNJ after Cyrillic', `\u043E\u0442${ZWNJ}\u0447\u0435\u0442.pdf`],
+        ['ZWJ after Cyrillic at the very end', `\u043E\u0442${ZWJ}`],
+        ['ZWNJ after Greek', `\u03B1${ZWNJ}\u03B2.pdf`],
+        ['ZWJ after Greek', `\u03B1${ZWJ}\u03B2.pdf`],
+        ['ZWNJ after Hebrew', `\u05E9${ZWNJ}\u05DC.pdf`],
+        ['ZWJ after Hebrew', `\u05E9${ZWJ}\u05DC.pdf`],
+        ['ZWNJ after Han and a mark', `\u6F22\u0301${ZWNJ}\u5B57.pdf`],
+        ['ZWJ after Cyrillic and a mark', `\u043E\u0301${ZWJ}\u0442.pdf`],
+        ['ZWNJ after Greek and a mark', `\u03B1\u0301${ZWNJ}\u03B2.pdf`],
+        ['ZWJ after Hebrew and a mark', `\u05E9\u05B8${ZWJ}\u05DC.pdf`],
+        ['ZWNJ after Han and an Arabic vowel mark', `\u6F22\u064B${ZWNJ}\u5B57.pdf`],
+        ['ZWNJ after Cyrillic and a Devanagari mark', `\u043E\u0951${ZWNJ}\u0442.pdf`],
+        ['ZWNJ after a Latin letter, not before an Arabic letter', `PDF${ZWNJ}abc.pdf`],
+        ['ZWNJ after a Latin letter at the end', `PDF${ZWNJ}`],
+        ['ZWNJ after a Latin letter before the dot', `PDF${ZWNJ}.pdf`],
+        ['ZWJ after a Latin letter before an Arabic letter', `PDF${ZWJ}\u0647\u0627.pdf`],
+        ['ZWNJ after a Latin letter before Han', `PDF${ZWNJ}\u6F22.pdf`],
+        ['ZWNJ after a Latin letter before a digit', `PDF${ZWNJ}1.pdf`],
+        ['ZWNJ after a Latin letter, accent and Devanagari mark before Latin', `a\u0301\u0951${ZWNJ}b.pdf`],
+        ['ZWNJ after an Arabic-Indic digit', `\u0663${ZWNJ}\u0647.pdf`],
+        ['ZWNJ after an Arabic comma', `\u060C${ZWNJ}\u0647.pdf`],
+        ['ZWNJ after a digit before an Arabic letter', `1${ZWNJ}\u0647.pdf`],
+        ['two joiners after an Arabic letter', `\u0647${ZWNJ}${ZWNJ}\u0627.pdf`],
+        ['ZWNJ then ZWJ after an Arabic letter', `\u0647${ZWNJ}${ZWJ}\u0627.pdf`],
+        ['ZWNJ after a modifier apostrophe shared with Latin (U+02BC)', `O\u02BC${ZWNJ}x.pdf`],
+        ['ZWJ after a modifier apostrophe on Cyrillic', `\u042F\u02BC${ZWJ}.pdf`],
+        ['ZWNJ after a tatweel on a Latin letter', `a\u0640${ZWNJ}.pdf`],
+        ['ZWNJ after a Latin letter before a tatweel', `a${ZWNJ}\u0640`],
+        ['ZWNJ after a Vedic letter on a Cyrillic letter', `\u044F\u1CE9${ZWNJ}x.pdf`],
+        ['a joiner after a Thaana letter', `\u0780${ZWNJ}\u0781.pdf`],
+        ['a joiner after a Mongolian letter', `\u1820${ZWJ}\u1821.pdf`],
+        ['a joiner after a symbol before an emoji', `+${ZWJ}\u{1F4BB}.png`],
+        ['a joiner after a Latin letter before an emoji', `a${ZWJ}\u{1F4BB}.png`],
+        ['a joiner after an emoji before a letter', `\u{1F469}${ZWJ}a.png`],
+        ['a joiner after an emoji at the very end', `\u{1F469}${ZWJ}`],
+        ['a joiner at the start before an emoji', `${ZWJ}\u{1F4BB}.png`],
+      ];
+      const accepted: Array<[string, string]> = [
+        ['a Persian word with a ZWNJ', 'می\u200Cخواهم.pdf'],
+        ['a Persian ZWNJ before the dot', 'فایل\u200C.pdf'],
+        ['a Persian ZWNJ after a vowel mark', 'ک\u064E\u200Cا.pdf'],
+        ['a ZWNJ between a Latin and an Arabic letter', 'PDF\u200Cها.pdf'],
+        ['a ZWNJ between a Latin letter with an accent and an Arabic letter', 'e\u0301\u200Cها.pdf'],
+        ['a Devanagari virama and ZWJ', 'क्\u200Dष.pdf'],
+        ['a Devanagari virama and ZWNJ', 'क्\u200Cष.pdf'],
+        ['a Devanagari word after Latin text', 'a क्\u200Dष.pdf'],
+        ['a Bengali ZWNJ', 'র\u09CD\u200Cক.pdf'],
+        ['a Bengali ra-phala with ZWJ', 'র\u09CD\u200Dয.pdf'],
+        ['a Gurmukhi ZWJ', 'ਕ\u0A4D\u200Dਖ.pdf'],
+        ['a Gujarati ZWNJ', 'ક\u0ACD\u200Cષ.pdf'],
+        ['an Oriya ZWJ', 'କ\u0B4D\u200Dଷ.pdf'],
+        ['a Tamil ZWNJ', 'க\u0BCD\u200Cஷ.pdf'],
+        ['a Telugu ZWJ', 'క\u0C4D\u200Dష.pdf'],
+        ['a Kannada ZWJ', 'ಕ\u0CCD\u200Dಷ.pdf'],
+        ['a Malayalam chillu ending in ZWJ', 'ന\u0D4D\u200D.pdf'],
+        ['a Malayalam chillu ending in ZWJ at the very end', 'ന\u0D4D\u200D'],
+        ['a Malayalam chillu in the middle of a word', 'ന\u0D4D\u200Dമ.pdf'],
+        ['a Sinhala ZWJ', 'ශ\u0DCA\u200Dර.pdf'],
+        ['a Myanmar ZWNJ', 'က\u1039\u200Cခ.pdf'],
+        ['a Khmer ZWNJ', 'ក\u17D2\u200Cខ.pdf'],
+        ['a Syriac ZWNJ', 'ܐ\u200Cܒ.pdf'],
+        ['an emoji family', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}.jpg'],
+        ['an emoji with a skin tone', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}.png'],
+        ['an emoji with a selector', '\u{1F3F3}\uFE0F\u200D\u{1F308}.png'],
+        ['an emoji with a skin tone and a selector', '\u{1F3C3}\u{1F3FB}\u200D\u2640\uFE0F.png'],
+        ['an emoji after a Latin letter', 'a \u{1F469}\u200D\u{1F4BB}.png'],
+      ];
+
+      it.each(rejected)('rejects %s through isFileRef, the file field and fileNameProblem', (_label, name) => {
+        expect(isFileRef(ref({ name }))).toBe(false);
+        expect(run(file(), ref({ name }))).toBe('Upload a valid file');
+        expect(fileNameProblem(name)).toBeDefined();
+      });
+
+      it.each(accepted)('accepts %s through isFileRef, the file field and fileNameProblem', (_label, name) => {
+        expect(isFileRef(ref({ name }))).toBe(true);
+        expect(run(file(), ref({ name }))).toBeUndefined();
+        expect(fileNameProblem(name)).toBeUndefined();
+      });
+    });
+
     it('judges a joiner after a Latin letter and marks by fileNameProblem too', () => {
       expect(fileNameProblem('\u00E9\u200Cb.pdf')).toBeDefined();
       expect(fileNameProblem('\u00E1\u200Db.pdf')).toBeDefined();
