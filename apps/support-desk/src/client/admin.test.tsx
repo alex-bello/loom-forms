@@ -48,6 +48,7 @@ describe('Forms list', () => {
       ['access-request', 'v1'],
       ['bug-report', 'v1'],
       ['refund-request', 'v2'],
+      ['refund-request-wizard', 'v1'],
       ['scan-request', 'v1'],
     ]);
     expect(within(rows[0]!).getByRole('rowheader')).toHaveTextContent('Access request');
@@ -61,7 +62,7 @@ describe('Forms list', () => {
     renderApp(desk, '/admin/forms', { role: 'admin' });
     const requestForms = await screen.findByRole('table', { name: 'Forms' });
     expect(within(requestForms).queryByText('access-request-review')).not.toBeInTheDocument();
-    expect(within(requestForms).getAllByRole('row').slice(1)).toHaveLength(4);
+    expect(within(requestForms).getAllByRole('row').slice(1)).toHaveLength(5);
     expect(screen.getByRole('heading', { level: 2, name: 'Review forms' })).toBeInTheDocument();
     const reviewForms = screen.getByRole('table', { name: 'Review forms' });
     const rows = within(reviewForms).getAllByRole('row').slice(1);

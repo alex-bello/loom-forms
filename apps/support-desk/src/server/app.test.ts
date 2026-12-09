@@ -34,13 +34,14 @@ const bugReport = (values: Record<string, unknown> = {}) => ({
 });
 
 describe('seeding', () => {
-  it('stores the four request forms, Refund request at version 2, the Access and Scan request review forms (the latter at version 3), and some valid tickets', async () => {
+  it('stores the five request forms, Refund request at version 2, the Access and Scan request review forms (the latter at version 3), and some valid tickets', async () => {
     const forms = await desk.store.list();
     expect(forms.map(({ id, latestVersion }) => [id, latestVersion])).toEqual([
       ['access-request', 1],
       ['access-request-review', 1],
       ['bug-report', 1],
       ['refund-request', 2],
+      ['refund-request-wizard', 1],
       ['scan-request', 1],
       ['scan-request-review', 3],
     ]);
@@ -588,6 +589,59 @@ describe('unknown routes', () => {
     const response = await send(desk, 'GET', '/api/nothing-here');
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: 'not-found' });
+  });
+});
+
+describe('refund request wizard', () => {
+  const wizard = (values: Record<string, unknown> = {}) => ({
+    formId: 'refund-request-wizard',
+    definitionVersion: 1,
+    values: { orderNumber: 'AB-123456', reason: 'late', resolution: 'refund', ...values },
+  });
+
+  it('is stored as a wizard with a conditional step, and served like any form', async () => {
+    const response = await send(desk, 'GET', '/api/forms/refund-request-wizard');
+    expect(response.status).toBe(200);
+    const definition = await response.json();
+    expect(definition).toMatchObject({ id: 'refund-request-wizard', version: 1, layout: 'wizard' });
+    const steps = definition.fields.filter((field: { kind?: string }) => field.kind === 'step');
+    expect(steps.map((step: { id: string }) => step.id)).toEqual(['order', 'damage', 'outcome']);
+    expect(steps[1]).toMatchObject({ showIf: { field: 'reason', equals: 'damaged' } });
+  });
+
+  it('never requires or stores the fields of a hidden step', async () => {
+    // The damage step is hidden unless the reason is "damaged": its required field is not asked for, and anything sent for it is dropped.
+    const without = await send(desk, 'POST', '/api/tickets', wizard());
+    expect(without.status).toBe(201);
+    expect(storedAnswers(desk, (await without.json()).id)).toEqual({ orderNumber: 'AB-123456', reason: 'late', resolution: 'refund' });
+
+    const smuggled = await send(desk, 'POST', '/api/tickets', wizard({ damageDescription: 'hidden', photosAvailable: true }));
+    expect(smuggled.status).toBe(201);
+    expect(storedAnswers(desk, (await smuggled.json()).id)).toEqual({ orderNumber: 'AB-123456', reason: 'late', resolution: 'refund' });
+  });
+
+  it('requires the fields of the step once its condition holds', async () => {
+    const before = ticketCount();
+    const response = await send(desk, 'POST', '/api/tickets', wizard({ reason: 'damaged' }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).fieldErrors).toHaveProperty('damageDescription');
+    expect(ticketCount()).toBe(before);
+
+    const filed = await send(desk, 'POST', '/api/tickets', wizard({ reason: 'damaged', damageDescription: 'The box was crushed', photosAvailable: true }));
+    expect(filed.status).toBe(201);
+    expect(storedAnswers(desk, (await filed.json()).id)).toEqual({
+      orderNumber: 'AB-123456',
+      reason: 'damaged',
+      damageDescription: 'The box was crushed',
+      photosAvailable: true,
+      resolution: 'refund',
+    });
+  });
+
+  it('still checks the fields of the visible steps', async () => {
+    const response = await send(desk, 'POST', '/api/tickets', wizard({ orderNumber: 'nope', resolution: undefined }));
+    expect(response.status).toBe(422);
+    expect(Object.keys((await response.json()).fieldErrors).sort()).toEqual(['orderNumber', 'resolution']);
   });
 });
 

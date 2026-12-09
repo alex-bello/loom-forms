@@ -3,6 +3,7 @@ import accessRequest from '../shared/seed/access-request.json';
 import accessRequestReview from '../shared/seed/access-request-review.json';
 import bugReport from '../shared/seed/bug-report.json';
 import refundRequest from '../shared/seed/refund-request.json';
+import refundRequestWizard from '../shared/seed/refund-request-wizard.json';
 import refundRequestV2 from '../shared/seed/refund-request.v2.json';
 import scanRequest from '../shared/seed/scan-request.json';
 import scanRequestReview from '../shared/seed/scan-request-review.json';
@@ -29,8 +30,9 @@ function definitionFrom(json: unknown): FormDef {
  * Scan request and its review form carry the cross-field rules, the slider and the gated option;
  * the review form's version 2 adds the searchable scan model and version 3 adds the user who approved a pass
  * (the sample ticket stays reviewed on version 1).
+ * Refund request (guided) is the same request as a wizard with a conditional step; it is appended last so the other forms and versions are unchanged.
  */
-export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview, scanRequest, scanRequestReview, scanRequestReviewV2, scanRequestReviewV3].map(definitionFrom);
+export const SEED_FORMS: readonly FormDef[] = [bugReport, refundRequest, accessRequest, refundRequestV2, accessRequestReview, scanRequest, scanRequestReview, scanRequestReviewV2, scanRequestReviewV3, refundRequestWizard].map(definitionFrom);
 
 /**
  * Sample tickets, oldest first. Some are already triaged, so the list shows each status.

@@ -1,0 +1,67 @@
+{
+  "id": "refund-request-wizard",
+  "version": 1,
+  "title": "Refund request (guided)",
+  "description": "The same request as a short wizard. If your order arrived damaged, one extra step asks about the damage.",
+  "layout": "wizard",
+  "fields": [
+    {
+      "kind": "step",
+      "id": "order",
+      "title": "Your order",
+      "fields": [
+        {
+          "id": "orderNumber",
+          "type": "text",
+          "label": "Order number",
+          "description": "Two letters, a dash and six digits, as on your receipt.",
+          "required": true,
+          "validation": { "pattern": "^[A-Z]{2}-[0-9]{6}$", "patternMessage": "Use the format AB-123456" }
+        },
+        {
+          "id": "reason",
+          "type": "select",
+          "label": "Reason",
+          "required": true,
+          "props": {
+            "options": [
+              { "value": "damaged", "label": "Arrived damaged" },
+              { "value": "late", "label": "Arrived late" },
+              { "value": "unwanted", "label": "No longer needed" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "step",
+      "id": "damage",
+      "title": "The damage",
+      "description": "Only asked when the order arrived damaged.",
+      "showIf": { "field": "reason", "equals": "damaged" },
+      "fields": [
+        { "id": "damageDescription", "type": "textarea", "label": "What was damaged?", "required": true },
+        { "id": "photosAvailable", "type": "checkbox", "label": "I can send photos of the damage" }
+      ]
+    },
+    {
+      "kind": "step",
+      "id": "outcome",
+      "title": "What you would like",
+      "fields": [
+        {
+          "id": "resolution",
+          "type": "select",
+          "label": "What would you like?",
+          "required": true,
+          "props": {
+            "options": [
+              { "value": "refund", "label": "A refund" },
+              { "value": "replacement", "label": "A replacement" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

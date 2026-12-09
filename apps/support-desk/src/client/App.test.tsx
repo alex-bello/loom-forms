@@ -42,7 +42,7 @@ describe('New request', () => {
     renderApp('/');
     const list = await screen.findByRole('list');
     const links = within(list).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual(['Access request', 'Bug report', 'Refund request', 'Application security scan request']);
+    expect(links.map((link) => link.textContent)).toEqual(['Access request', 'Bug report', 'Refund request', 'Refund request (guided)', 'Application security scan request']);
     expect(links[1]).toHaveAttribute('href', '/new/bug-report');
     expect(within(list).getByText('Get access to one of our internal systems.')).toBeInTheDocument();
     expect(await axeViolations()).toEqual([]);
