@@ -87,6 +87,18 @@ The stylesheets have no animations. Under `prefers-reduced-motion: reduce` they 
 
 Set `dir="rtl"` on the page or a container. The stylesheets use logical properties (`margin-inline-start`, `border-inline-start`, `text-align: start`), so labels, nested sections in the builder's outline, the selection marker and badges mirror. Drop lines are horizontal, so they work in either direction.
 
+## Wizard
+
+The wizard (`layout: "wizard"`) is styled by `@loom-forms/react/styles.css` and needs no new custom properties: it uses `--lf-gap`, `--lf-radius`, `--lf-text`, `--lf-muted`, `--lf-border`, `--lf-surface`, `--lf-accent`, `--lf-on-accent` and `--lf-danger` from the table above. Its classes are listed under [Class names](#class-names-and-data-attributes).
+
+- **Layout:** `.lf-steps` is a grid with `--lf-gap` between the indicator's step and the fields; the step is a container (`container-type: inline-size`), so its section grids collapse as in sections. The indicator wraps onto several lines. The nav row is flex, with the submit button pushed to the end of the row.
+- **Indicator:** a numbered circle (`--lf-border` outline) before each title. The current step (`data-state="current"`) gets bold `--lf-text` and a filled `--lf-accent` circle with `--lf-on-accent` text; other steps are `--lf-muted`. Completed steps are underlined buttons, at least 44 px high.
+- **Focus:** the step heading and the indicator and nav buttons get a 2px `--lf-accent` outline when focused with the keyboard. The failure message uses `--lf-danger`.
+- **Light and dark:** every colour comes from the properties above, so the wizard follows `color-scheme` and `data-lf-theme` like the rest of the form (see [Light and dark](#light-and-dark)).
+- **Forced colors:** the step circles get `ButtonText` borders and the current step's circle is `Highlight` with `HighlightText`; completed steps are `LinkText` (`GrayText` when disabled); Back gets a `ButtonText` border (`GrayText` when disabled); the failure message gets a dashed border; and the focus ring on the heading is `Highlight`. Next is the submit button, so it gets the submit button's border.
+- **Right to left:** the circle's margin is `margin-inline-end`, so the indicator and the nav mirror.
+- **Builder:** a step's outline row is bold like a section's (`.lf-builder-item[data-kind="step"]`). The layout selector uses the builder's normal form styles.
+
 ## Class names and data attributes
 
 These are stable, and you can style against them.
@@ -111,6 +123,15 @@ These are stable, and you can style against them.
 | `.lf-repeat-item-header`, `.lf-repeat-item-title`, `.lf-repeat-item-actions` | The item's header: its heading and its buttons |
 | `.lf-repeat-button` | Move up, Move down and Remove |
 | `.lf-repeat-add` | The Add button |
+| `.lf-steps` | The wizard's current step and its live region (the live region is `.lf-announcer`) |
+| `.lf-step` | The current step's `<section>`, with `data-step` (its ID) |
+| `.lf-step-title` | Its heading (an `h3`, focused after a step change) |
+| `.lf-step-indicator` | The step indicator's `<ol>` (only when more than one step is visible) |
+| `.lf-step-indicator-item` | One step in it, with `data-state` (`completed`, `current` or `upcoming`). Its number is drawn with a CSS counter |
+| `.lf-step-indicator-button`, `.lf-step-indicator-label` | A completed step (a button that jumps back) and any other step (plain text) |
+| `.lf-step-nav` | The row holding Back, and Next or Submit |
+| `.lf-step-back`, `.lf-step-next` | Back and Next (Next is also `.lf-submit`) |
+| `.lf-step-error` | The message shown when `onStepComplete` fails (`role="alert"`) |
 | `.lf-announcer` | The visually hidden status region for item announcements (hidden with inline styles, so it stays hidden without the stylesheet) |
 | `.lf-submit` | The submit button |
 
@@ -122,7 +143,7 @@ These are stable, and you can style against them.
 | `.lf-display-list` | A `<dl>` of consecutive fields |
 | `.lf-display-field` | One field, with `data-field-type` and `data-empty` |
 | `.lf-display-label`, `.lf-display-value` | Its `<dt>` and `<dd>` |
-| `.lf-display-section` | A section |
+| `.lf-display-section` | A section, or a step (a stepped form's steps are sections in the read-only view and in the standard layout, where edit mode uses `.lf-section`) |
 | `.lf-display-repeat` | A repeating group (also a `.lf-display-section`) |
 | `.lf-display-repeat-item` | One item, with `data-index`; its heading is `.lf-repeat-item-title` |
 | `.lf-repeat-more` | The "…and 3 more items" line past the cap |
@@ -133,7 +154,7 @@ These are stable, and you can style against them.
 | --- | --- |
 | `.lf-builder` | The builder |
 | `.lf-builder-palette`, `.lf-builder-structure`, `.lf-builder-panel`, `.lf-builder-output` | Its four areas |
-| `.lf-builder-item` | An outline item, with `data-kind` (`field`, `section` or `repeat`), `data-selected`, `data-dragging`. A group's items are in its nested `.lf-builder-outline`, or its `.lf-builder-empty` when it has none |
+| `.lf-builder-item` | An outline item, with `data-kind` (`field`, `section`, `step` or `repeat`), `data-selected`, `data-dragging`. A group's items are in its nested `.lf-builder-outline`, or its `.lf-builder-empty` when it has none |
 | `.lf-builder-row` | An item's row, with `data-drop` (`before`, `after` or `inside`) and `data-drop-refused` |
 | `.lf-builder-handle`, `.lf-builder-select`, `.lf-builder-row-actions` | Drag handle, select button, actions |
 | `.lf-builder-drop-end` | End-of-list drop area |

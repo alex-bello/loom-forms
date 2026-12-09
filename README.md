@@ -135,6 +135,89 @@ A `"kind": "repeat"` entry collects a list of answers with the same fields, such
 - Indexed paths are strict: `getPath`, `setPath` and `deletePath` accept `a[0].b`, but refuse leading zeros (`a[01]`) and `__proto__`-style segments, and `setPath` writes at most one past the end of an array. `deletePath` on an index removes that item.
 - `<FormBuilder>` builds repeating groups like sections: see [Building forms visually](#building-forms-visually).
 
+## Form wizard
+
+A definition can render as a **wizard**: one step at a time, each with a Next button that checks that step's answers, and Submit on the last visible step. Set `"layout": "wizard"` and make every top-level item a `"kind": "step"`:
+
+```json
+{ "id": "workshop-signup", "version": 1, "title": "Workshop sign-up", "layout": "wizard",
+  "fields": [
+    { "kind": "step", "id": "about", "title": "About you",
+      "fields": [
+        { "id": "name", "type": "text", "label": "Full name", "required": true },
+        { "id": "bringingGuest", "type": "checkbox", "label": "I am bringing a guest" }
+      ] },
+    { "kind": "step", "id": "guest", "title": "Your guest", "description": "Only shown when you are bringing a guest.",
+      "showIf": { "field": "bringingGuest", "equals": true },
+      "fields": [ { "id": "guestName", "type": "text", "label": "Guest name", "required": true } ] },
+    { "kind": "step", "id": "contact", "title": "Contact",
+      "fields": [ { "id": "email", "type": "text", "label": "Email", "required": true } ] }
+  ] }
+```
+
+The playground ([apps/playground/src/wizard-form.json](apps/playground/src/wizard-form.json)) and the support desk ([Refund request (guided)](apps/support-desk/src/shared/seed/refund-request-wizard.json)) each have a working conditional wizard.
+
+### The definition
+
+- **`layout`** is `"standard"` (the default, and what a definition without it means) or `"wizard"`. Only the wizard layout changes how the form looks to the user.
+- **A `step`** has `id`, `title`, optional `description` and `showIf`, and `fields`, which can hold fields, sections and repeating groups. A step holds no value: values stay keyed by field `id`, wherever the field sits. A step `id` must be unique among steps and must not equal a field, section or repeating group ID (`parseFormDef` refuses a duplicate, so a definition with one never reaches `checkDefinition`). A step counts as one of the 4 nesting levels.
+- **Steps are top-level only**, in both layouts: not inside another step, a section or a repeating group. With `layout: "wizard"`, the top level holds nothing but steps. `checkDefinition` reports both as errors.
+- **`showIf` on a step** uses the same conditions as everywhere else, and a hidden step hides everything inside it. It may only read fields in **earlier** steps, because the answer isn't known yet when the step is decided: `checkDefinition` reports a `showIf` that reads a field in the same step or a later one (in document order) as an error. A cycle through steps is reported like any other.
+- **Standard layout** renders each visible step as a titled section, so a stepped definition works without a wizard, and switching layout loses no content (this is about your own app, not older readers: see "Upgrading and rolling back" below). The same goes for the read-only view, `renderText` and `renderMarkdown` in either layout: they show visible steps as titled sections (display) or headings (text and markdown) with no wizard chrome, and leave out hidden steps.
+- **Hidden steps' values** stay in the form's state but never reach `onSubmit`, `onStepComplete` or the server: `getSubmittedValues` leaves out the fields of a hidden step, as it does for any hidden field. This is a client-side guarantee: a crafted request can still carry such values, so a server must itself call `getSubmittedValues` (or validate only the visible values) to drop them as well as to avoid requiring them, as the support desk does. `onChange` reports the full live values, hidden steps included, so do not persist drafts from it without the same filtering.
+- A step that is visible but has nothing visible inside it is skipped by the wizard, like a hidden one.
+- **Breaking:** `FormDef.fields` widens again, to fields, sections, repeating groups and steps. Use `formFields(def)` for the flat list of fields (inside steps too), `formSections(def)` and `formRepeats(def)` as before, and the new `formSteps(def)` for the steps with their enclosing containers and paths. Also new: `StepDef`, `isStep`, `getVisibleStepIds` and `FormVisibility.step(id)`. Code that walks `def.fields` itself and only handles fields, sections and groups needs a case for `kind: "step"`.
+- **Upgrading and rolling back:** a definition with `layout` or a step is not understood by a reader without this support: it fails to parse (the schemas are strict, so an unknown `layout` key or `kind: "step"` item is refused). Upgrade order: update every backend and reader that parses definitions, such as a server using an older `@loom-forms/core` (and any non-JS validator built from `formDefJsonSchema()`), first, then publish stepped definitions. Setting `layout` back to `"standard"`, or switching back in the builder, does not make a definition readable by older versions, because it keeps the `kind: "step"` items. To roll back, replace each step with a section holding the same fields, or unpublish the definition or revert its stored version, before reverting the library.
+
+### How the wizard behaves
+
+- Only the current step renders, with its title (an `h3`) and description. The step indicator and Back, Next and Submit sit around it.
+- **Next** checks the visible fields of the current step, and a repeating group's own error. If any fail, the user stays on the step and focus moves to the first error. A file still uploading blocks Next, as it blocks submit (the field says to wait). If all is valid, the answers are kept, [`onStepComplete`](#step-callbacks) runs, and the wizard moves to the next visible step. Enter in a field on any step but the last acts as Next.
+- **Back** goes to the previous visible step, keeps every value and runs no validation.
+- **The step indicator** is an ordered list of the visible steps, with the current one marked. Steps the user has passed with Next are buttons that jump back (keeping values, running no validation); a step not yet reached is plain text, because jumping forward is not supported. It is not shown when only one step is visible.
+- **Submit** replaces Next on the last visible step and checks the whole form. If an earlier step has errors, the wizard goes to the first step with an error and shows them.
+- **Changing an earlier answer** updates which steps are visible at once: the indicator, the "N of M" count and which step is last all follow. If the current step becomes hidden, the wizard moves to the next visible step, else the previous one. If no step is visible, only Submit shows.
+- After a step change, focus moves to the new step's heading and a polite live region announces "Step 2 of 4: Title"; see [docs/accessibility.md](docs/accessibility.md#wizard).
+
+### Step callbacks
+
+```tsx
+<Form
+  definition={def}
+  onStepComplete={async (stepId, values) => { await saveDraft(stepId, values); }}
+  onSubmit={save}
+/>
+```
+
+- **`onStepComplete(stepId, values)`** runs after a valid Next, with the step's ID and the answers so far (every visible field, including steps not reached yet, with hidden fields removed, as in `onSubmit`). It may be async. It is not called by Back, the indicator or Submit, and is ignored in a standard form.
+- **If it throws or rejects**, the user stays on the step and sees the fixed `stepCompleteFailed` message ("This step could not be completed. Please try again."), which takes focus. The error itself is never shown, so it can't leak server details: log it inside the callback.
+- **While it runs**, Back, Next, the indicator and the fields are disabled, so a second Next can't fire it twice. It runs again on every valid Next after going Back, so make it idempotent.
+- **Uploads:** Next while a `file` field is still uploading is refused with the same `uploadInProgress` message and focus as submit, and `onStepComplete` is not called.
+- `onSubmit` is unchanged: the server still receives one submission, and the library keeps no draft of its own. Save drafts from `onStepComplete` if you need them.
+
+### Replaceable components
+
+Like `Section`, the wizard's layout is replaceable through `components` (see [Using your own design system](#using-your-own-design-system)):
+
+| Component | Renders | Notes |
+| --- | --- | --- |
+| `Steps` | The current step (`step`, `title`, `description`, `children`) and the live region | Put `headingId` on the heading with `tabIndex={-1}`: it takes focus after a step change. Keep an element with `role="status"` mounted and render `announcement` in it. `step` is `undefined` when no step is visible. |
+| `StepIndicator` | The list of visible steps (`items`, `label`, `disabled`) | Each item has `state` (`completed`, `current` or `upcoming`) and an `onSelect` only for a completed step. It is rendered only when more than one step is visible. |
+| `StepNav` | Back, Next and Submit (`isFirst`, `isLast`, `onBack`, `backLabel`, `nextLabel`, `isSubmitting`, `disabled`, `submit`) | Next must be a `type="submit"` button, so Enter in a field works; render `submit` when `isLast`. |
+
+In a standard layout, steps render through `Section` (edit) and `DisplaySection` (display), and in display mode a wizard renders through `DisplaySection` too. Types: `StepsProps`, `StepIndicatorProps`, `StepIndicatorItem` and `StepNavProps`. The accessibility contract is in [docs/accessibility.md](docs/accessibility.md#wizard), the new messages (`next`, `back`, `stepsLabel`, `stepCompleteFailed`, `stepAnnouncement`) in [docs/i18n.md](docs/i18n.md#wizard-messages), and the styles in [docs/theming.md](docs/theming.md#wizard).
+
+### In the builder
+
+`<FormBuilder>` ([Building forms visually](#building-forms-visually)) edits wizards:
+
+- **Step** is in the palette. It is always added at the top level of the form: after the top-level item that contains the selection, or at the end. Fields added from the palette go into the selected step; in a wizard with nothing selected inside a step, they go to the end of the last step, and are refused when the form has no step.
+- **Steps are containers in the outline** that you can reorder (buttons, Alt+↑/↓, or drag, with keyboard drag announced), duplicate and delete, each as one undo step. "Move to…" offers only the form for a step.
+- **The step panel** has ID, title, description and `showIf` (as JSON). Problems, such as a `showIf` that reads a later step, show on the step that has them.
+- **The layout selector** on the form row switches between Standard and Wizard. Switching to a wizard wraps the loose top-level items in one new first step (as one undo step); switching back keeps the steps as sections and removes `layout` from the definition. The preview shows the wizard one step at a time.
+- **Refused edits:** in a wizard, a field or section can't be dropped or moved to the top level, and a step can't go inside a step, section or repeating group; the builder says why and changes nothing.
+- The model functions `createStep(def)` and `setLayout(def, layout)` are exported, with no React dependency. `createStep` returns an empty step with a unique ID; `setLayout` throws a `BuilderError` of kind `too-deep` if wrapping loose items into a step would nest them too deeply. The other edit functions and drops refuse a step anywhere but the top level (`step-not-top-level`) and a non-step at the top level of a wizard (`wizard-needs-step`).
+
 ## Dates and date ranges
 
 Three built-in types hold calendar dates as plain strings, with no timezone and no `Date` objects:
@@ -428,7 +511,7 @@ There are two override points, and both can be set once with `<LoomFormsProvider
    ```tsx
    const registry = defaultRegistry.with({ ...textField, Edit: MyTextInput }, ratingField);
    ```
-2. **Layout components**: `Root`, `FieldWrapper` (label, description, error; gets the field's `span`), `SubmitButton`, `UnknownField`, `Section` (a `<fieldset>` with a column grid), and `Repeat` and `RepeatItem` (a repeating group and one item, with its heading and buttons); for display mode `DisplayRoot`, `DisplaySection`, `DisplayRepeat`, `DisplayRepeatItem`, `DisplayList` (wraps each run of consecutive fields, a `<dl>` by default) and `DisplayField` (label and value). Replacement `Repeat` and `RepeatItem` components must keep the focus and naming contract in [docs/accessibility.md](docs/accessibility.md#repeating-groups). **Breaking:** `DisplayRoot` no longer renders the `<dl>` itself; `DisplayList` does, so `dt`/`dd` stay inside a `dl` next to sections.
+2. **Layout components**: `Root`, `FieldWrapper` (label, description, error; gets the field's `span`), `SubmitButton`, `UnknownField`, `Section` (a `<fieldset>` with a column grid), `Repeat` and `RepeatItem` (a repeating group and one item, with its heading and buttons), and `Steps`, `StepIndicator` and `StepNav` (the [wizard](#form-wizard)); for display mode `DisplayRoot`, `DisplaySection`, `DisplayRepeat`, `DisplayRepeatItem`, `DisplayList` (wraps each run of consecutive fields, a `<dl>` by default) and `DisplayField` (label and value). Replacement `Repeat` and `RepeatItem` components must keep the focus and naming contract in [docs/accessibility.md](docs/accessibility.md#repeating-groups). **Breaking:** `DisplayRoot` no longer renders the `<dl>` itself; `DisplayList` does, so `dt`/`dd` stay inside a `dl` next to sections.
 
 ```tsx
 <LoomFormsProvider registry={registry} components={{ FieldWrapper: MyField, SubmitButton: MyButton }}>

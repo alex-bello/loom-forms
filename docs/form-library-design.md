@@ -77,6 +77,7 @@ Each stage is independently useful and ends with something runnable.
 - Text outputs respect visibility.
 - Decide on repeating groups here if needed.
 - Added afterwards: conditions and validation rules that read other fields (`{ "field" }` and `{ "setting" }` operands, a form's `settings`, a select option's `enabledIf` and `disabledMessage`). See [Cross-field rules and form settings](../README.md#cross-field-rules-and-form-settings).
+- Added afterwards: a **form wizard** (`layout: "wizard"` with top-level `step` items, conditional steps, `onStepComplete`, a step indicator, and builder support). See [Form wizard](../README.md#form-wizard), [Wizard accessibility](accessibility.md#wizard), [Wizard messages](i18n.md#wizard-messages) and [Wizard theming](theming.md#wizard).
 
 ### Stage 6: Builder v1
 - Palette generated from registry; canvas with drag-and-drop (dnd-kit); reorder, delete, duplicate.
