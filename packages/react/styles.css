@@ -244,6 +244,8 @@
 }
 .lf-step-indicator-button:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 1px; }
 .lf-step-indicator-button:disabled { opacity: 0.6; cursor: not-allowed; }
+.lf-step-error { margin: 0 0 0.75rem; font-size: 0.9rem; color: var(--lf-danger); }
+.lf-step-error:focus-visible { outline: 2px solid var(--lf-danger); outline-offset: 2px; }
 .lf-step-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .lf-step-nav > .lf-submit { margin-inline-start: auto; }
 .lf-step-back {
@@ -269,6 +271,7 @@
   .lf-submit:disabled { color: GrayText; border-color: GrayText; }
   .lf-field[data-invalid] .lf-input { border-style: dashed; border-width: 2px; }
   .lf-unknown { border-color: CanvasText; }
+  .lf-step-error { border: 1px dashed CanvasText; padding: 0.4rem 0.6rem; }
   .lf-slider-input { accent-color: Highlight; }
   .lf-slider-clear { border-color: ButtonText; color: ButtonText; }
   .lf-slider-clear:disabled { color: GrayText; border-color: GrayText; }

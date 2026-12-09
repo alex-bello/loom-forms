@@ -18,6 +18,8 @@ export interface FormMessages extends CoreMessages {
   back: string;
   /** The accessible name of the wizard's step indicator (the list of steps). */
   stepsLabel: string;
+  /** Shown when `onStepComplete` threw or rejected: the user stays on the step. The error itself is never shown. */
+  stepCompleteFailed: string;
   /** Announced (and not shown) after a wizard changes step: `step` and `total` count visible steps, from 1. */
   stepAnnouncement(step: number, total: number, title: string): string;
   /** Shown in the read-only view for unanswered fields. `<Form emptyText>` wins over it. */
@@ -86,6 +88,7 @@ export const defaultFormMessages: FormMessages = {
   next: 'Next',
   back: 'Back',
   stepsLabel: 'Steps',
+  stepCompleteFailed: 'This step could not be completed. Please try again.',
   stepAnnouncement: (step, total, title) => `Step ${step} of ${total}: ${title}`,
   emptyValue: '—',
   selectPlaceholder: 'Select…',

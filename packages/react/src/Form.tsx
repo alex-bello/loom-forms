@@ -63,6 +63,20 @@ export interface EditFormProps extends CommonFormProps {
    * fields only (see `getSubmittedValues`). May return a promise.
    */
   onSubmit?(values: FormValues): void | Promise<void>;
+  /**
+   * Wizard only: called after a valid Next with the step's ID and the answers so
+   * far (hidden fields removed, as in `onSubmit`). It may return a promise. While
+   * it runs, navigation is disabled so Next cannot fire twice. If it throws or
+   * rejects, the user stays on the step and sees `messages.stepCompleteFailed`
+   * (the error itself is never shown). Not called by Back, the indicator or Submit.
+   *
+   * It ignores a form whose `layout` is not `"wizard"`. `values` holds every
+   * visible field, including steps not visited yet (with their defaults), and it
+   * is called again on every valid Next after going Back, so it must be
+   * idempotent. Fields are read-only while it runs. Errors are not reported: log
+   * them inside the callback.
+   */
+  onStepComplete?(stepId: string, values: FormValues): void | Promise<void>;
   /** The submit button's label; defaults to `messages.submit` ("Submit"). */
   submitLabel?: string;
   /** Disables every field and the submit button. */
@@ -89,6 +103,7 @@ export interface DisplayFormProps extends CommonFormProps {
   initialValues?: never;
   onChange?: never;
   onSubmit?: never;
+  onStepComplete?: never;
   submitLabel?: never;
   disabled?: never;
   upload?: never;
@@ -266,8 +281,9 @@ function EditForm({
   components: componentsProp,
   onChange,
   onSubmit,
+  onStepComplete,
   submitLabel,
-  disabled = false,
+  disabled: formDisabled = false,
   upload,
   onUploadError,
   messages: ownMessages,
@@ -279,7 +295,16 @@ function EditForm({
   // Hidden fields and sections are not rendered; field values stay in state (D15).
   const visibility = useMemo(() => getFormVisibility(definition, state.values, registry), [definition, state.values, registry]);
   const wizard = useWizard(definition, visibility);
+  // `onStepComplete` is running (`stepBusy` disables the buttons; the ref stops a second Next before that render), or it failed on this step.
+  const [stepBusy, setStepBusy] = useState(false);
+  const stepRunning = useRef(false);
+  const [stepFailed, setStepFailed] = useState(false);
   const idPrefix = useId();
+  const stepErrorId = `${idPrefix}-step-error`;
+  // While `onStepComplete` runs the fields are read-only too, so what it was given stays what the user sees and no upload can start.
+  const disabled = formDisabled || stepBusy;
+  const latestSteps = useRef(wizard.steps);
+  latestSteps.current = wizard.steps;
   const stepHeadingId = (step: StepDef) => `${idPrefix}-step-${step.id}-heading`;
   const controlId = (field: FieldDef, scope: ItemScope | undefined) =>
     scope ? `${idPrefix}-${scope.repeat.id}-${scope.key}-${field.id}` : `${idPrefix}-${field.id}`;
@@ -340,6 +365,7 @@ function EditForm({
 
   /** Shows a step and moves focus to its heading, announcing "Step N of M: Title". */
   function showStep(step: StepDef) {
+    setStepFailed(false);
     const position = wizard.steps.indexOf(step);
     wizard.goTo(step);
     pendingFocus.current = { kind: 'element', id: stepHeadingId(step), fallback: '' };
@@ -347,7 +373,9 @@ function EditForm({
   }
 
   /** Next: validates the current step's values (and its groups), then advances, or stays and focuses the first error. */
-  function goNext(step: StepDef) {
+  async function goNext(step: StepDef) {
+    if (stepRunning.current) return;
+    if (refuseWhileUploading()) return;
     const paths = new Set([
       ...locateValues(definition, state.values).filter((location) => location.steps.some((s) => s.id === step.id)).map((location) => location.path),
       ...formRepeats(step).map(({ repeat }) => repeat.id),
@@ -359,8 +387,41 @@ function EditForm({
       focusPath(firstInvalid);
       return;
     }
+    let next = wizard.steps[wizard.index + 1]!;
+    if (onStepComplete) {
+      stepRunning.current = true;
+      setStepBusy(true);
+      setStepFailed(false);
+      try {
+        await onStepComplete(step.id, getSubmittedValues(definition, state.values, registry));
+      } catch {
+        // The error may name servers or tokens, so only the fixed message is shown.
+        setStepFailed(true);
+        pendingFocus.current = { kind: 'element', id: stepErrorId, fallback: '' };
+        return;
+      } finally {
+        stepRunning.current = false;
+        setStepBusy(false);
+      }
+    }
+    // Look the next step up again: the visible steps may have changed (for example by the app) while the callback ran.
+    const steps = latestSteps.current;
+    const at = steps.findIndex((candidate) => candidate.id === step.id);
+    if (at < 0) return;
+    next = steps[at + 1] ?? next;
     wizard.complete(step);
-    showStep(wizard.steps[wizard.index + 1]!);
+    showStep(next);
+  }
+
+  /** A file still uploading is not part of the values yet: tells the user to wait, focuses the topmost uploading field and returns true. */
+  function refuseWhileUploading(): boolean {
+    if (uploads.size === 0) return false;
+    for (const refuse of [...uploads.values()]) refuse();
+    // Focus the topmost of the uploading fields, not the one whose upload started first.
+    const controls = [...uploads.keys()].map((id) => document.getElementById(id)).filter((element) => element !== null);
+    controls.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    controls[0]?.focus();
+    return true;
   }
 
   /** The visible step a value path belongs to, if any. */
@@ -373,30 +434,23 @@ function EditForm({
 
   /** The indicator's jump back to a completed step: no validation, values kept. */
   function goBackTo(step: StepDef) {
-    if (!state.isSubmitting && !disabled) showStep(step);
+    if (!state.isSubmitting && !stepRunning.current && !disabled) showStep(step);
   }
 
   function goBack() {
-    if (!state.isSubmitting && wizard.index > 0) showStep(wizard.steps[wizard.index - 1]!);
+    if (!state.isSubmitting && !stepRunning.current && wizard.index > 0) showStep(wizard.steps[wizard.index - 1]!);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (state.isSubmitting) return;
+    if (state.isSubmitting || stepRunning.current) return;
     // In a wizard a submit from any step but the last (Next, or Enter in a field) is Next.
     if (wizard.enabled && wizard.current && !wizard.isLast) {
-      goNext(wizard.current);
+      await goNext(wizard.current);
       return;
     }
     // A file still uploading is not part of the values yet, so submitting now would silently drop it.
-    if (uploads.size > 0) {
-      for (const refuse of [...uploads.values()]) refuse();
-      // Focus the topmost of the uploading fields, not the one whose upload started first.
-      const controls = [...uploads.keys()].map((id) => document.getElementById(id)).filter((element) => element !== null);
-      controls.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-      controls[0]?.focus();
-      return;
-    }
+    if (refuseWhileUploading()) return;
     const { values, errors } = state.attemptSubmit();
     // Errors come in page order (see `validateForm`).
     const firstInvalid = Object.keys(errors)[0];
@@ -589,7 +643,7 @@ function EditForm({
                   };
                 })}
                 label={messages.stepsLabel}
-                disabled={disabled || state.isSubmitting}
+                disabled={disabled || state.isSubmitting || stepBusy}
               />
             )}
             <Steps
@@ -603,13 +657,18 @@ function EditForm({
             >
               {current && renderItems(current.fields, 1, 2, undefined)}
             </Steps>
+            {stepFailed && (
+              <div id={stepErrorId} className="lf-step-error" role="alert" tabIndex={-1}>
+                {messages.stepCompleteFailed}
+              </div>
+            )}
             <StepNav
               isFirst={wizard.isFirst}
               isLast={wizard.isLast}
               onBack={goBack}
               backLabel={messages.back}
               nextLabel={messages.next}
-              isSubmitting={state.isSubmitting}
+              isSubmitting={state.isSubmitting || stepBusy}
               disabled={disabled}
               submit={submitButton}
             />
