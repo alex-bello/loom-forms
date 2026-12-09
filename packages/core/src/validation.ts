@@ -3,7 +3,7 @@ import { getPath } from './paths';
 import { fieldTypeContext, type CoreMessages, type FieldFormContext, type MessageOverrides } from './messages';
 import type { FieldRegistry } from './registry';
 import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormItem, type FormValues, type RepeatDef } from './schema';
-import { isRepeat, isSection, itemFieldPath, repeatItems } from './tree';
+import { isRepeat, isSection, isStep, itemFieldPath, repeatItems } from './tree';
 
 /**
  * Value path → error message, for values that currently fail validation:
@@ -88,7 +88,7 @@ export function validateForm(
   // a group's own error before its items', items one after another.
   const visit = (items: readonly FormItem[], item: { repeat: RepeatDef; index: number } | undefined) => {
     for (const entry of items) {
-      if (isSection(entry)) {
+      if (isSection(entry) || isStep(entry)) {
         visit(entry.fields, item);
       } else if (isRepeat(entry)) {
         // Nested repeats are rejected by the schema; a hidden group hides its items.

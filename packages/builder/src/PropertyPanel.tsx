@@ -10,6 +10,7 @@ import {
   isFieldEmpty,
   isRepeat,
   isSection,
+  isStep,
   MAX_REPEAT_ITEMS,
   resolveFieldProps,
   type FieldDef,
@@ -296,6 +297,8 @@ export function PropertyPanel(props: PropertyPanelProps) {
   const location = selectedId === null ? undefined : findItem(definition, selectedId);
   const key = `${props.selectionToken}:${props.epoch}`;
   if (!location) return <FormProperties key={key} {...props} />;
+  // Steps are not editable in the builder yet (a later item).
+  if (isStep(location.item)) return null;
   if (isRepeat(location.item)) return <RepeatProperties key={key} {...props} repeat={location.item} />;
   return isSection(location.item) ? (
     <SectionProperties key={key} {...props} section={location.item} />

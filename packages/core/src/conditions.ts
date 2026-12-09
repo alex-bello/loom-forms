@@ -6,7 +6,9 @@ import { conditionSchema, formatIssuePath, type Condition, type ConditionOperand
 import {
   formRepeats,
   formSections,
+  formSteps,
   isRepeat,
+  isStep,
   itemFieldPath,
   locateFields,
   locateValues,
@@ -15,6 +17,7 @@ import {
   type FieldLocation,
   type RepeatLocation,
   type SectionLocation,
+  type StepLocation,
   type ValueLocation,
 } from './tree';
 
@@ -80,9 +83,10 @@ function sign<T extends number | string>(a: T, b: T): -1 | 0 | 1 {
  * live in separate ID namespaces. Nodes inside a repeating group are
  * evaluated once per item, so their key carries the item index (`field:name@2`).
  */
-type NodeKey = `${'field' | 'section' | 'repeat'}:${string}`;
+type NodeKey = `${'field' | 'section' | 'step' | 'repeat'}:${string}`;
 const fieldKey = (id: string, index?: number): NodeKey => `field:${id}${index === undefined ? '' : `@${index}`}`;
 const sectionKey = (id: string, index?: number): NodeKey => `section:${id}${index === undefined ? '' : `@${index}`}`;
+const stepKey = (id: string, index?: number): NodeKey => `step:${id}${index === undefined ? '' : `@${index}`}`;
 const repeatKey = (id: string): NodeKey => `repeat:${id}`;
 
 /** The item a condition is evaluated for: references to the same group's fields read this item. */
@@ -100,6 +104,7 @@ type Scope = { repeat: RepeatDef; index: number } | undefined;
 class Visibility {
   private readonly fields = new Map<string, FieldLocation>();
   private readonly sections = new Map<string, SectionLocation>();
+  private readonly steps = new Map<string, StepLocation>();
   private readonly repeats = new Map<string, RepeatLocation>();
   private readonly memo = new Map<NodeKey, boolean>();
   /** Nodes currently being evaluated, outermost first. */
@@ -116,6 +121,7 @@ class Visibility {
     this.settings = def.settings;
     for (const location of locateFields(def)) this.fields.set(location.field.id, location);
     for (const location of formSections(def)) this.sections.set(location.section.id, location);
+    for (const location of formSteps(def)) this.steps.set(location.step.id, location);
     for (const location of formRepeats(def)) this.repeats.set(location.repeat.id, location);
   }
 
@@ -143,6 +149,15 @@ class Visibility {
     return this.node(sectionKey(id, scope?.index), location.section.showIf, location.parent, scope);
   }
 
+  /** Whether a step is visible; for a step inside a repeating group, in the item at `index`. */
+  isStepVisible(id: string, index?: number): boolean {
+    const location = this.steps.get(id);
+    if (!location) return false;
+    const scope = this.scope(location.repeat, index);
+    if (scope === null) return false;
+    return this.node(stepKey(id, scope?.index), location.step.showIf, location.parent, scope);
+  }
+
   /** Whether a repeating group is visible: when it is hidden, all its items are. */
   isRepeatVisible(id: string): boolean {
     const location = this.repeats.get(id);
@@ -162,7 +177,12 @@ class Visibility {
     }
     this.path.push(key);
     const parentVisible =
-      parent === undefined || (isRepeat(parent) ? this.isRepeatVisible(parent.id) : this.isSectionVisible(parent.id, scope?.index));
+      parent === undefined ||
+      (isRepeat(parent)
+        ? this.isRepeatVisible(parent.id)
+        : isStep(parent)
+          ? this.isStepVisible(parent.id, scope?.index)
+          : this.isSectionVisible(parent.id, scope?.index));
     const holds = parentVisible && (showIf === undefined || this.evaluate(showIf, scope));
     this.path.pop();
     const visible = holds && !this.cyclic.has(key);
@@ -249,6 +269,8 @@ export interface FormVisibility {
   field(id: string, index?: number): boolean;
   /** Whether a section is visible; for a section inside a repeating group, pass the item's index. */
   section(id: string, index?: number): boolean;
+  /** Whether a step is visible; for a step inside a repeating group, pass the item's index. */
+  step(id: string, index?: number): boolean;
   /** Whether a repeating group is visible. A hidden group hides all its items. */
   repeat(id: string): boolean;
   /** Whether a value location (see `locateValues`) is visible. */
@@ -263,6 +285,7 @@ export function getFormVisibility(def: FormDef, values: FormValues, registry: Fi
     setting: (name) => visibility.setting(name),
     field: (id, index) => visibility.isVisible(id, index),
     section: (id, index) => visibility.isSectionVisible(id, index),
+    step: (id, index) => visibility.isStepVisible(id, index),
     repeat: (id) => visibility.isRepeatVisible(id),
     location: ({ field, repeat }) => visibility.isVisible(field.id, repeat?.index),
   };
@@ -292,6 +315,19 @@ export function getVisibleSectionIds(def: FormDef, values: FormValues, registry:
     formSections(def)
       .filter(({ section, repeat }) => !repeat && visibility.isSectionVisible(section.id))
       .map(({ section }) => section.id),
+  );
+}
+
+/**
+ * IDs of the visible steps outside repeating groups. A visible step may still
+ * have no visible fields; renderers skip steps with nothing to show.
+ */
+export function getVisibleStepIds(def: FormDef, values: FormValues, registry: FieldRegistry): ReadonlySet<string> {
+  const visibility = new Visibility(def, values, registry);
+  return new Set(
+    formSteps(def)
+      .filter(({ step, repeat }) => !repeat && visibility.isStepVisible(step.id))
+      .map(({ step }) => step.id),
   );
 }
 
@@ -431,7 +467,7 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
   const repeatsById = new Map(formRepeats(def).map((location) => [location.repeat.id, location] as const));
   const settings = def.settings;
   const nodes = new Map<NodeKey, GraphNode>();
-  const containerKey = (container: ContainerDef): NodeKey => (isRepeat(container) ? repeatKey(container.id) : sectionKey(container.id));
+  const containerKey = (container: ContainerDef): NodeKey => (isRepeat(container) ? repeatKey(container.id) : isStep(container) ? stepKey(container.id) : sectionKey(container.id));
 
   /**
    * Checks the references in one condition. `edges` collects what a `showIf`
@@ -539,6 +575,9 @@ export function checkConditions(def: FormDef, registry: FieldRegistry): Definiti
 
   for (const { section, path, parent, repeat } of formSections(def)) {
     addNode(sectionKey(section.id), `section "${section.id}"`, path, section.showIf, parent, repeat, undefined);
+  }
+  for (const { step, path, parent, repeat } of formSteps(def)) {
+    addNode(stepKey(step.id), `step "${step.id}"`, path, step.showIf, parent, repeat, undefined);
   }
   for (const { repeat, path, parent, within } of repeatsById.values()) {
     addNode(repeatKey(repeat.id), `repeating group "${repeat.id}"`, path, repeat.showIf, parent, within, repeat.id);

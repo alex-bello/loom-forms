@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { formRepeats, formSections, locateFields } from './tree';
+import { formRepeats, formSections, formSteps, locateFields } from './tree';
 
 /**
  * Field IDs are the keys used in the values object, so they must be stable and
@@ -218,6 +218,24 @@ export const sectionDefSchema = z.strictObject({
   },
 });
 
+/**
+ * A step of the form: a titled group of fields, sections and repeating groups
+ * that counts as one level toward `MAX_SECTION_DEPTH`. Like a section it holds
+ * no value of its own, its `id` is unique among steps and must differ from
+ * every field, section and repeating group ID, and a hidden step (`showIf`)
+ * hides everything inside it. In a standard form it renders as a titled section.
+ */
+export const stepDefSchema = z.strictObject({
+  kind: z.literal('step'),
+  id: fieldIdSchema,
+  title: z.string(),
+  description: z.string().optional(),
+  showIf: conditionSchema.optional(),
+  get fields(): z.ZodArray<typeof formItemSchema> {
+    return z.array(formItemSchema);
+  },
+});
+
 /** The most items a repeating group may hold; also its default `maxItems`. */
 export const MAX_REPEAT_ITEMS = 100;
 
@@ -290,10 +308,11 @@ export const migrationStepSchema = z.discriminatedUnion('op', [
 
 export type MigrationStep = z.infer<typeof migrationStepSchema>;
 
-/** An entry in a `fields` array: a field, or a section holding more entries. */
-export const formItemSchema: z.ZodUnion<[typeof sectionDefSchema, typeof repeatDefSchema, typeof fieldDefSchema]> = z.union([
+/** An entry in a `fields` array: a field, or a section, repeating group or step holding more entries. */
+export const formItemSchema: z.ZodUnion<[typeof sectionDefSchema, typeof repeatDefSchema, typeof stepDefSchema, typeof fieldDefSchema]> = z.union([
   sectionDefSchema,
   repeatDefSchema,
+  stepDefSchema,
   fieldDefSchema,
 ]);
 
@@ -414,11 +433,32 @@ export const formDefSchema = z
         ctx.addIssue({ code: 'custom', path, message: `Sections and repeating groups may nest at most ${MAX_SECTION_DEPTH} levels deep` });
       }
     }
+
+    const stepIds = new Set<string>();
+    const otherIds = new Set([...sectionIds, ...repeats.map(({ repeat }) => repeat.id)]);
+    for (const { step, path, containers } of formSteps(def)) {
+      if (stepIds.has(step.id)) {
+        ctx.addIssue({ code: 'custom', path: [...path, 'id'], message: `Duplicate step id "${step.id}"` });
+      }
+      stepIds.add(step.id);
+      if (seen.has(step.id) || otherIds.has(step.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'id'],
+          message: `Step id "${step.id}" is also a field, section or repeating group id; step ids must differ from them`,
+        });
+      }
+      if (containers.length + 1 > MAX_SECTION_DEPTH) {
+        ctx.addIssue({ code: 'custom', path, message: `Steps may nest at most ${MAX_SECTION_DEPTH} levels deep` });
+      }
+      if (tooDeep(step.showIf)) ctx.addIssue({ code: 'custom', path: [...path, 'showIf'], message: depthMessage });
+    }
   });
 
 export type ValidationRules = z.infer<typeof validationRulesSchema>;
 export type FieldDef = z.infer<typeof fieldDefSchema>;
 export type SectionDef = z.infer<typeof sectionDefSchema>;
+export type StepDef = z.infer<typeof stepDefSchema>;
 export type RepeatDef = z.infer<typeof repeatDefSchema>;
 export type FormItem = z.infer<typeof formItemSchema>;
 export type FormDef = z.infer<typeof formDefSchema>;
@@ -507,12 +547,12 @@ function expandItemUnionIssues(issues: readonly ParseIssue[], base: PropertyKey[
   return issues.flatMap((issue) => {
     const path = [...base, ...issue.path];
     const isItemUnion =
-      issue.code === 'invalid_union' && issue.errors.length === 3 && path.at(-2) === 'fields' && typeof path.at(-1) === 'number';
+      issue.code === 'invalid_union' && issue.errors.length === 4 && path.at(-2) === 'fields' && typeof path.at(-1) === 'number';
     if (!isItemUnion) return [{ path, message: issue.message }];
     const value = valueAt(input, path);
     const kind = typeof value === 'object' && value !== null && Object.hasOwn(value, 'kind') ? (value as { kind: unknown }).kind : undefined;
-    // `kind: "repeat"` means a repeating group, any other `kind` a section, none a field.
-    const branch = kind === 'repeat' ? 1 : kind !== undefined ? 0 : 2;
+    // `kind: "repeat"` means a repeating group, `"step"` a step, any other `kind` a section, none a field.
+    const branch = kind === 'repeat' ? 1 : kind === 'step' ? 2 : kind !== undefined ? 0 : 3;
     return expandItemUnionIssues(issue.errors[branch]!, path, input);
   });
 }

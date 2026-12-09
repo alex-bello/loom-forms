@@ -8,6 +8,7 @@ import {
   getTextEntries,
   isRepeat,
   isSection,
+  isStep,
   itemFieldPath,
   locateFields,
   locateValues,
@@ -203,7 +204,7 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
         );
         continue;
       }
-      if (!isSection(item)) {
+      if (!isSection(item) && !isStep(item)) {
         const entry = entries.get(pathOf(item.id, scope));
         if (entry) run.push(entry);
         continue;
@@ -211,7 +212,7 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
       if (!formFields(item).some((field) => entries.has(pathOf(field.id, scope)))) continue;
       flush();
       out.push(
-        <DisplaySection key={`section-${item.id}`} section={item} title={item.title} description={item.description} depth={depth}>
+        <DisplaySection key={`${item.kind}-${item.id}`} section={item} title={item.title} description={item.description} depth={depth}>
           {renderItems(item.fields, depth + 1, scope)}
         </DisplaySection>,
       );
@@ -432,6 +433,15 @@ function EditForm({
         // Repeats cannot nest (the schema rejects it); a hidden group hides all its items.
         if (scope || !visibility.repeat(item.id)) return null;
         return renderRepeat(item, columns, depth);
+      }
+      if (isStep(item)) {
+        const hasContent = locateFields(item).some(({ field }) => visibility.field(field.id, scope?.index));
+        if (!visibility.step(item.id, scope?.index) || !hasContent) return null;
+        return (
+          <components.Section key={`step-${item.id}`} section={item} title={item.title} description={item.description} columns={1} depth={depth}>
+            {renderItems(item.fields, 1, depth + 1, scope)}
+          </components.Section>
+        );
       }
       if (isSection(item)) {
         const hasContent = locateFields(item).some(({ field }) => visibility.field(field.id, scope?.index));

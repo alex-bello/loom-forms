@@ -3,6 +3,7 @@ import {
   formatIssuePath,
   formRepeats,
   formSections,
+  formSteps,
   locateFields,
   parseFormDef,
   type DefinitionIssue,
@@ -31,6 +32,7 @@ export function issuesByItem(def: FormDef, registry: FieldRegistry): Map<string,
   const items = [
     ...locateFields(def).map(({ field, path }) => ({ id: field.id, path: formatIssuePath(path) })),
     ...formSections(def).map(({ section, path }) => ({ id: section.id, path: formatIssuePath(path) })),
+    ...formSteps(def).map(({ step, path }) => ({ id: step.id, path: formatIssuePath(path) })),
     ...formRepeats(def).map(({ repeat, path }) => ({ id: repeat.id, path: formatIssuePath(path) })),
   ].sort((a, b) => b.path.length - a.path.length);
 

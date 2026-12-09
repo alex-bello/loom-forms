@@ -81,6 +81,45 @@ describe('accessibility of the edit form (axe)', () => {
   });
 });
 
+const stepped: FormDef = {
+  id: 'stepped',
+  version: 1,
+  title: 'Stepped form',
+  fields: [
+    {
+      kind: 'step',
+      id: 'about',
+      title: 'About you',
+      description: 'Who you are.',
+      fields: [
+        { id: 'name', type: 'text', label: 'Name', required: true },
+        { id: 'hasPet', type: 'checkbox', label: 'Pet owner' },
+      ],
+    },
+    {
+      kind: 'step',
+      id: 'pets',
+      title: 'Your pets',
+      showIf: { field: 'hasPet', equals: true },
+      fields: [{ kind: 'section', id: 'petExtras', title: 'Extras', fields: [{ id: 'petName', type: 'text', label: 'Pet name' }] }],
+    },
+  ],
+};
+
+describe('accessibility of a stepped form (axe)', () => {
+  it('has no violations in edit mode, with a step shown by a condition and with errors', async () => {
+    const { container } = render(<Form definition={stepped} initialValues={{ hasPet: true }} />);
+    expect(await axeViolations(container)).toEqual([]);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('has no violations in the read-only view', async () => {
+    const { container } = render(<Form mode="display" definition={stepped} values={{ name: 'Ada', hasPet: true, petName: 'Rex' }} />);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
 describe('accessibility of the read-only view (axe)', () => {
   it('has no violations with answers, empty fields and sections', async () => {
     const values = {

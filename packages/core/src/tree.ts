@@ -1,5 +1,5 @@
 import { getPath } from './paths';
-import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormItem, type FormValues, type RepeatDef, type SectionDef } from './schema';
+import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormItem, type FormValues, type RepeatDef, type SectionDef, type StepDef } from './schema';
 
 /** Whether an entry in a `fields` array is a section rather than a field. */
 export function isSection(item: FormItem): item is SectionDef {
@@ -11,12 +11,17 @@ export function isRepeat(item: FormItem): item is RepeatDef {
   return 'kind' in item && item.kind === 'repeat';
 }
 
-/** An entry that holds other entries: a section or a repeating group. */
-export type ContainerDef = SectionDef | RepeatDef;
+/** Whether an entry in a `fields` array is a step. */
+export function isStep(item: FormItem): item is StepDef {
+  return 'kind' in item && item.kind === 'step';
+}
 
-/** Whether an entry holds other entries (a section or a repeating group) rather than being a field. */
+/** An entry that holds other entries: a section, a repeating group or a step. */
+export type ContainerDef = SectionDef | RepeatDef | StepDef;
+
+/** Whether an entry holds other entries (a section, a repeating group or a step) rather than being a field. */
 export function isContainer(item: FormItem): item is ContainerDef {
-  return isSection(item) || isRepeat(item);
+  return isSection(item) || isRepeat(item) || isStep(item);
 }
 
 interface LocationBase {
@@ -24,9 +29,11 @@ interface LocationBase {
   path: Array<string | number>;
   /** Enclosing sections, outermost first (repeating groups are not included). */
   sections: readonly SectionDef[];
-  /** Enclosing sections and repeating groups, outermost first. */
+  /** Enclosing steps, outermost first. */
+  steps: readonly StepDef[];
+  /** Enclosing sections, repeating groups and steps, outermost first. */
   containers: readonly ContainerDef[];
-  /** The nearest enclosing section or repeating group. */
+  /** The nearest enclosing section, repeating group or step. */
   parent: ContainerDef | undefined;
 }
 
@@ -44,6 +51,13 @@ export interface SectionLocation extends LocationBase {
   repeat: RepeatDef | undefined;
 }
 
+/** A step with where it sits in the definition. */
+export interface StepLocation extends LocationBase {
+  step: StepDef;
+  /** The repeating group the step is inside, if any. */
+  repeat: RepeatDef | undefined;
+}
+
 /** A repeating group with where it sits in the definition. */
 export interface RepeatLocation extends LocationBase {
   repeat: RepeatDef;
@@ -55,17 +69,22 @@ interface Visitor {
   field?(location: FieldLocation): void;
   section?(location: SectionLocation): void;
   repeat?(location: RepeatLocation): void;
+  step?(location: StepLocation): void;
 }
 
 function walk(items: readonly FormItem[], path: Array<string | number>, containers: readonly ContainerDef[], visitor: Visitor): void {
   const sections = containers.filter(isSection);
+  const steps = containers.filter(isStep);
   const repeat = [...containers].reverse().find(isRepeat);
   const parent = containers.at(-1);
   items.forEach((item, index) => {
     const itemPath = [...path, 'fields', index];
-    const base = { path: itemPath, sections, containers, parent };
+    const base = { path: itemPath, sections, steps, containers, parent };
     if (isSection(item)) {
       visitor.section?.({ ...base, section: item, repeat });
+      walk(item.fields, itemPath, [...containers, item], visitor);
+    } else if (isStep(item)) {
+      visitor.step?.({ ...base, step: item, repeat });
       walk(item.fields, itemPath, [...containers, item], visitor);
     } else if (isRepeat(item)) {
       visitor.repeat?.({ ...base, repeat: item, within: repeat });
@@ -90,6 +109,13 @@ export function formSections(def: Pick<FormDef, 'fields'>): SectionLocation[] {
   return out;
 }
 
+/** Every step with its path and enclosing sections, depth-first in definition order. */
+export function formSteps(def: Pick<FormDef, 'fields'>): StepLocation[] {
+  const out: StepLocation[] = [];
+  walk(def.fields, [], [], { step: (location) => out.push(location) });
+  return out;
+}
+
 /** Every repeating group with its path and enclosing sections, depth-first in definition order. */
 export function formRepeats(def: Pick<FormDef, 'fields'>): RepeatLocation[] {
   const out: RepeatLocation[] = [];
@@ -99,7 +125,7 @@ export function formRepeats(def: Pick<FormDef, 'fields'>): RepeatLocation[] {
 
 /**
  * The definition's fields as a flat list, depth-first in definition order,
- * with sections and repeating groups removed (their fields are included).
+ * with sections, steps and repeating groups removed (their fields are included).
  * Use it for definition-level work such as ID checks. To read values, use
  * `locateValues`: a field inside a repeating group has one value per item.
  */
@@ -128,7 +154,9 @@ export interface ValueLocation {
   path: string;
   /** Enclosing sections, outermost first. */
   sections: readonly SectionDef[];
-  /** Enclosing sections and repeating groups, outermost first. */
+  /** Enclosing steps, outermost first. */
+  steps: readonly StepDef[];
+  /** Enclosing sections, repeating groups and steps, outermost first. */
   containers: readonly ContainerDef[];
   /** The repeating group and item this value belongs to. */
   repeat: { repeat: RepeatDef; index: number } | undefined;
@@ -144,9 +172,9 @@ export function locateValues(def: Pick<FormDef, 'fields'>, values: FormValues): 
   const fields = locateFields(def);
   const out: ValueLocation[] = [];
   for (let i = 0; i < fields.length; ) {
-    const { field, sections, containers, repeat } = fields[i]!;
+    const { field, sections, steps, containers, repeat } = fields[i]!;
     if (!repeat) {
-      out.push({ field, path: field.id, sections, containers, repeat: undefined });
+      out.push({ field, path: field.id, sections, steps, containers, repeat: undefined });
       i += 1;
       continue;
     }
@@ -161,6 +189,7 @@ export function locateValues(def: Pick<FormDef, 'fields'>, values: FormValues): 
           field: location.field,
           path: itemFieldPath(repeat, index, location.field.id),
           sections: location.sections,
+          steps: location.steps,
           containers: location.containers,
           repeat: { repeat, index },
         });

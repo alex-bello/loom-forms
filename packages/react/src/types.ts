@@ -1,4 +1,4 @@
-import type { FieldDef, FieldFormContext, FileRef, FieldRegistry, FieldTypeCore, FormDef, RepeatDef, SectionDef } from '@loom-forms/core';
+import type { FieldDef, FieldFormContext, FileRef, FieldRegistry, FieldTypeCore, FormDef, RepeatDef, SectionDef, StepDef } from '@loom-forms/core';
 import type { ComponentType, FormEvent, ReactNode } from 'react';
 
 /**
@@ -116,7 +116,8 @@ export interface UnknownFieldProps {
 
 /** Edit mode: a section of the form, laying its children out in `columns`. */
 export interface SectionProps {
-  section: SectionDef;
+  /** The section, or the step when a standard (non-wizard) form shows a step as a titled section. */
+  section: SectionDef | StepDef;
   title: string | undefined;
   description: string | undefined;
   /** The section's `columns`, 1–4 (default 1). Children carry their own `span`. */
@@ -129,7 +130,8 @@ export interface SectionProps {
 
 /** Display mode: a section of the read-only view. */
 export interface DisplaySectionProps {
-  section: SectionDef;
+  /** The section, or the step when a standard (non-wizard) form shows a step as a titled section. */
+  section: SectionDef | StepDef;
   title: string | undefined;
   description: string | undefined;
   /** Nesting level: 1 for a top-level section. */

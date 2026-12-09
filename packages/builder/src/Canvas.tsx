@@ -1,5 +1,5 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { isContainer, isRepeat, isSection, type FormDef, type FormItem } from '@loom-forms/core';
+import { isContainer, isRepeat, isSection, isStep, type FormDef, type FormItem } from '@loom-forms/core';
 import type { ReactFieldRegistry } from '@loom-forms/react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEventHandler } from 'react';
 import type { DragData, DragState, DropData } from './dnd';
@@ -130,7 +130,8 @@ function OutlineItem({ item, parent, index, count, ctx }: { item: FormItem; pare
   const itemIssues = issues.get(item.id) ?? [];
   const errors = itemIssues.filter((issue) => issue.severity === 'error').length;
   const fieldType = isContainer(item) ? undefined : registry.get(item.type);
-  const kind = isSection(item)
+  // Steps are not editable in the builder yet (a later item); show one like a section.
+  const kind = isSection(item) || isStep(item)
     ? messages.section
     : isRepeat(item)
       ? messages.repeat

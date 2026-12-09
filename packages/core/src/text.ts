@@ -3,8 +3,8 @@ import { getFormVisibility } from './conditions';
 import { getPath } from './paths';
 import { defaultCoreMessages, fieldTypeContext, type CoreMessages, type FieldTypeContext, type MessageOverrides } from './messages';
 import type { FieldRegistry } from './registry';
-import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormValues, type RepeatDef, type SectionDef } from './schema';
-import { isRepeat, locateValues, repeatItems, type ContainerDef } from './tree';
+import { MAX_REPEAT_ITEMS, type FieldDef, type FormDef, type FormValues, type RepeatDef, type SectionDef, type StepDef } from './schema';
+import { isRepeat, isStep, locateValues, repeatItems, type ContainerDef } from './tree';
 
 /** Options shared by the text outputs. */
 export interface TextOptions {
@@ -23,9 +23,11 @@ export interface TextEntry {
   empty: boolean;
   /** Enclosing sections, outermost first; empty for top-level fields. */
   sections: readonly SectionDef[];
+  /** Enclosing steps, outermost first; empty outside steps. */
+  steps: readonly StepDef[];
   /** Where the value is stored: the field ID, or e.g. `children[1].name` inside an item. */
   path: string;
-  /** Enclosing sections and repeating groups, outermost first. */
+  /** Enclosing sections, repeating groups and steps, outermost first. */
   containers: readonly ContainerDef[];
   /**
    * For a field inside a repeating group: the group, the item's index, and how
@@ -55,7 +57,7 @@ export function getTextEntries(
   const context = fieldTypeContext(options.messages);
   return locateValues(def, values)
     .filter((location) => visibility.location(location))
-    .map(({ field, path, sections, containers, repeat }) => {
+    .map(({ field, path, sections, steps, containers, repeat }) => {
       const value = getPath(values, path);
       const fieldType = registry.get(field.type);
       const text = fieldType ? fieldType.toText(value, field, context) : valueToText(value);
@@ -65,6 +67,7 @@ export function getTextEntries(
         text,
         empty: text === '',
         sections,
+        steps,
         path,
         containers,
         repeat: repeat && { ...repeat, count: repeatItems(values, repeat.repeat).length },
@@ -74,7 +77,7 @@ export function getTextEntries(
 
 /**
  * A heading a formatter prints before a run of entries: a titled section, a
- * titled repeating group, or one item of a repeating group ("Child 2").
+ * step, a titled repeating group, or one item of a repeating group ("Child 2").
  */
 export interface TextHeading {
   /** The heading's text, unescaped. */
@@ -83,6 +86,8 @@ export interface TextHeading {
   level: number;
   /** Set for a section's heading. */
   section?: SectionDef;
+  /** Set for a step's heading. */
+  step?: StepDef;
   /** Set for a repeating group's heading and its items' headings. */
   repeat?: RepeatDef;
   /** Set for an item's heading: the item's index in the values (counting from 0). */
@@ -108,7 +113,7 @@ export interface TextEntryGroup {
 
 /** One step of an entry's heading chain; equal steps share a heading. */
 interface ChainStep {
-  def: SectionDef | RepeatDef;
+  def: SectionDef | RepeatDef | StepDef;
   /** The item index, for an item heading. */
   index: number | undefined;
   title: string;
@@ -117,6 +122,10 @@ interface ChainStep {
 function headingChain(entry: TextEntry, messages: CoreMessages): ChainStep[] {
   const chain: ChainStep[] = [];
   for (const container of entry.containers) {
+    if (isStep(container)) {
+      chain.push({ def: container, index: undefined, title: container.title });
+      continue;
+    }
     if (!isRepeat(container)) {
       // Untitled sections group fields for layout only.
       if (container.title) chain.push({ def: container, index: undefined, title: container.title });
@@ -152,7 +161,11 @@ export function groupTextEntries(entries: readonly TextEntry[], messages: CoreMe
         headings: chain.slice(shared).map((step, index) => ({
           title: step.title,
           level: shared + index + 1,
-          ...(isRepeat(step.def) ? { repeat: step.def, ...(step.index === undefined ? {} : { index: step.index }) } : { section: step.def }),
+          ...(isRepeat(step.def)
+            ? { repeat: step.def, ...(step.index === undefined ? {} : { index: step.index }) }
+            : isStep(step.def)
+              ? { step: step.def }
+              : { section: step.def }),
         })),
         entries: [],
       });

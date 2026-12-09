@@ -6,6 +6,7 @@ import {
   isContainer,
   isRepeat,
   isSection,
+  isStep,
   MAX_SECTION_DEPTH,
   type AnyFieldTypeCore,
   type Condition,
@@ -191,7 +192,7 @@ export function sectionHeight(item: FormItem): number {
 
 /** Whether an item is a repeating group or holds one. */
 export function holdsRepeat(item: FormItem): boolean {
-  return isRepeat(item) || (isSection(item) && item.fields.some(holdsRepeat));
+  return isRepeat(item) || ((isSection(item) || isStep(item)) && item.fields.some(holdsRepeat));
 }
 
 /** Whether items placed in `parent` would be inside a repeating group: `parent` is one, or is inside one. */
@@ -315,7 +316,7 @@ export function duplicateItem(def: FormDef, id: string): { definition: FormDef; 
   const renames = new Map<string, string>();
   const copy = (item: FormItem): FormItem => {
     const id = fresh(item.id);
-    if (!isSection(item)) renames.set(item.id, id);
+    if (!isSection(item) && !isStep(item)) renames.set(item.id, id);
     return isContainer(item) ? { ...clone(item), id, fields: item.fields.map(copy) } : { ...clone(item), id };
   };
   // Conditions inside a duplicated section or group that refer to its own fields (or the group) follow the copies.
@@ -323,7 +324,7 @@ export function duplicateItem(def: FormDef, id: string): { definition: FormDef; 
     let showIf = item.showIf;
     if (showIf) for (const [from, to] of renames) showIf = renameInCondition(showIf, from, to);
     let out = { ...item, ...(showIf ? { showIf } : {}) } as FormItem;
-    if (!isSection(out) && !isRepeat(out)) for (const [from, to] of renames) out = renameInRules(out, from, to);
+    if (!isSection(out) && !isRepeat(out) && !isStep(out)) for (const [from, to] of renames) out = renameInRules(out, from, to);
     return isContainer(out) ? { ...out, fields: out.fields.map(remap) } : out;
   };
   const duplicate = copy(location.item);
@@ -444,11 +445,11 @@ export function renameItem(def: FormDef, id: string, newId: string): FormDef {
   const next = clone(def);
   const renamed = findItem(next, id)!;
   childrenOf(next, renamed.parent)[renamed.index] = { ...renamed.item, id: newId } as FormItem;
-  if (!isSection(location.item)) {
+  if (!isSection(location.item) && !isStep(location.item)) {
     for (const { item, parent, index } of listItems(next)) {
       let updated: FormItem = item;
       if (updated.showIf) updated = { ...updated, showIf: renameInCondition(updated.showIf, id, newId) } as FormItem;
-      if (!isSection(updated) && !isRepeat(updated)) updated = renameInRules(updated, id, newId);
+      if (!isSection(updated) && !isRepeat(updated) && !isStep(updated)) updated = renameInRules(updated, id, newId);
       if (updated !== item) childrenOf(next, parent)[index] = updated;
     }
     if (location.repeat !== undefined) {
@@ -504,7 +505,7 @@ export function createRepeat(def: Pick<FormDef, 'fields'>, title = 'Repeating gr
  */
 export function valuePath(def: Pick<FormDef, 'fields'>, id: string): string | undefined {
   const location = findItem(def, id);
-  if (!location || isSection(location.item)) return undefined;
+  if (!location || isSection(location.item) || isStep(location.item)) return undefined;
   return location.repeat === undefined ? id : `${location.repeat}[].${id}`;
 }
 
@@ -524,7 +525,7 @@ export interface ValuePathChange {
 export function valuePathChanges(before: Pick<FormDef, 'fields'>, after: Pick<FormDef, 'fields'>): ValuePathChange[] {
   const changes: ValuePathChange[] = [];
   for (const { item } of listItems(after)) {
-    if (isSection(item)) continue;
+    if (isSection(item) || isStep(item)) continue;
     const from = valuePath(before, item.id);
     const to = valuePath(after, item.id)!;
     if (from !== undefined && from !== to) changes.push({ id: item.id, from, to });
