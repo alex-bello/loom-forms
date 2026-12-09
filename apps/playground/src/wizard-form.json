@@ -1,0 +1,46 @@
+{
+  "id": "workshop-signup",
+  "version": 1,
+  "title": "Workshop sign-up",
+  "description": "Three short steps; the guest step only appears if you are bringing someone.",
+  "layout": "wizard",
+  "fields": [
+    {
+      "kind": "step",
+      "id": "about",
+      "title": "About you",
+      "fields": [
+        { "id": "name", "type": "text", "label": "Full name", "required": true },
+        { "id": "bringingGuest", "type": "checkbox", "label": "I am bringing a guest" }
+      ]
+    },
+    {
+      "kind": "step",
+      "id": "guest",
+      "title": "Your guest",
+      "description": "Only shown when you are bringing a guest.",
+      "showIf": { "field": "bringingGuest", "equals": true },
+      "fields": [
+        { "id": "guestName", "type": "text", "label": "Guest name", "required": true }
+      ]
+    },
+    {
+      "kind": "step",
+      "id": "contact",
+      "title": "Contact",
+      "fields": [
+        {
+          "id": "email",
+          "type": "text",
+          "label": "Email",
+          "required": true,
+          "props": { "inputType": "email" },
+          "validation": {
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "patternMessage": "Enter a valid email address"
+          }
+        }
+      ]
+    }
+  ]
+}

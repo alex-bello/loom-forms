@@ -100,7 +100,8 @@ body {
 .form-surface { padding: 20px; border: 1px solid var(--border); border-radius: 8px; }
 .output-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 @media (max-width: 600px) { .output-grid { grid-template-columns: minmax(0, 1fr); } }
-.output-grid pre {
+.output-grid pre,
+.step-log {
   margin: 0;
   padding: 10px;
   min-height: 80px;

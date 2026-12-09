@@ -26,6 +26,7 @@ import { registries } from './registries';
 import sampleForm from './sample-form.json';
 import { StoragePanel } from './StoragePanel';
 import { SubmissionView } from './SubmissionView';
+import wizardForm from './wizard-form.json';
 
 type Backend = 'local' | 'http';
 
@@ -54,11 +55,16 @@ const pseudoFormMessages = pseudo({ ...defaultFormMessages, ...defaultAddressMes
 const pseudoBuilderMessages = pseudo(defaultBuilderMessages);
 type View = 'edit' | 'display' | 'text' | 'markdown';
 type Editor = 'json' | 'builder';
+type Sample = 'event' | 'wizard';
+
+/** The bundled definitions the playground can start from. */
+const samples: Record<Sample, unknown> = { event: sampleForm, wizard: wizardForm };
 
 /** Demonstrates precedence: this beats any `defaultValue` in the definition. */
 const initialValues: FormValues = { contact: { email: 'ada@example.com' } };
 
-const initialJson = JSON.stringify(sampleForm, null, 2);
+const sampleJson = (sample: Sample) => JSON.stringify(samples[sample], null, 2);
+const initialJson = sampleJson('event');
 
 function parseOrThrow(json: string): FormDef {
   const result = parseFormDefJson(json);
@@ -105,6 +111,9 @@ export function App() {
   const [latestStored, setLatestStored] = useState<number | null>(null);
   const [backend, setBackend] = useState<Backend>('local');
   const [editor, setEditor] = useState<Editor>('json');
+  const [sample, setSample] = useState<Sample>('event');
+  /** The steps `onStepComplete` has reported, in order, for the wizard sample. */
+  const [completedSteps, setCompletedSteps] = useState<Array<{ stepId: string; values: FormValues }>>([]);
   const [theme, setTheme] = useState<Theme>('system');
   const [direction, setDirection] = useState<Direction>('ltr');
   const [locale, setLocale] = useState<Locale>('en');
@@ -136,7 +145,14 @@ export function App() {
     if (result.success) {
       setPreview((current) => ({ definition: result.data, revision: current.revision + 1 }));
       setValues(null);
+      setCompletedSteps([]);
     }
+  }
+
+  function handleSampleChange(next: Sample) {
+    setSample(next);
+    handleJsonChange(sampleJson(next));
+    setSubmitted(null);
   }
 
   /** The builder emits definitions directly; keeping its exact object avoids re-mounting its panels. */
@@ -145,6 +161,7 @@ export function App() {
     setParseIssues([]);
     setPreview((current) => ({ definition: next, revision: current.revision + 1 }));
     setValues(null);
+    setCompletedSteps([]);
   }
 
   async function handleSubmit(next: FormValues) {
@@ -161,10 +178,11 @@ export function App() {
         // A new key remounts the form, resetting its state for the new definition.
         key={`${renderer}-${preview.revision}`}
         definition={preview.definition}
-        initialValues={values ?? initialValues}
+        initialValues={values ?? (sample === 'event' ? initialValues : undefined)}
         onChange={setValues}
         onSubmit={handleSubmit}
-        submitLabel="Register"
+        onStepComplete={(stepId, stepValues) => setCompletedSteps((steps) => [...steps, { stepId, values: stepValues }])}
+        submitLabel={sample === 'event' ? 'Register' : undefined}
       />
     ) : view === 'display' ? (
       <Form mode="display" definition={preview.definition} values={currentValues} />
@@ -241,6 +259,15 @@ export function App() {
           <section className="panel">
             <div className="panel-header">
               <h2>Definition</h2>
+              <Segmented<Sample>
+                label="Sample"
+                options={[
+                  ['event', 'Event registration'],
+                  ['wizard', 'Conditional wizard'],
+                ]}
+                value={sample}
+                onChange={handleSampleChange}
+              />
               <Segmented<Editor>
                 label="Editor"
                 options={[
@@ -331,6 +358,16 @@ export function App() {
                 <SubmissionView store={store} registry={registry} submission={submitted} latestVersion={latestStored} />
               </div>
             </div>
+            {sample === 'wizard' && (
+              <div>
+                <h3>Completed steps (onStepComplete)</h3>
+                <pre className="step-log" aria-label="Completed steps">
+                  {completedSteps.length > 0
+                    ? completedSteps.map((step) => `${step.stepId}: ${JSON.stringify(step.values)}`).join('\n')
+                    : 'Press Next to complete a step.'}
+                </pre>
+              </div>
+            )}
           </section>
         </main>
       </LoomFormsProvider>
