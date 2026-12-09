@@ -540,3 +540,73 @@ describe('fileNameProblemCode', () => {
     expect(fileNameProblem(name)).toBeUndefined();
   });
 });
+
+describe('accepted limits and by-design rules (documented in the core README)', () => {
+  const accepted: Array<[string, string]> = [
+    ['a base with eight combining marks', `a${'\u0301'.repeat(8)}.pdf`],
+    ['a long Thai name with many marks and no total cap', `${'\u0E01\u0E31\u0E49'.repeat(80)}.pdf`],
+    ['a digit with one variation selector', '1\uFE0E.pdf'],
+    ['an emoji with one variation selector', '\u{1F600}\uFE0F.png'],
+    ['a Han character with one variation selector', '\u6F22\uFE00.pdf'],
+    ['a decomposed accented letter in a name', 'cafe\u0301.pdf'],
+    ['eight different marks on one base (each can be any mark)', 'a\u0300\u0301\u0302\u0303\u0304\u0305\u0306\u0307.pdf'],
+  ];
+  const rejected: Array<[string, string]> = [
+    ['a base with nine combining marks', `a${'\u0301'.repeat(9)}.pdf`],
+    ['a digit with two variation selectors', '1\uFE0E\uFE0E.pdf'],
+    ['an emoji with two variation selectors', '\u{1F600}\uFE0F\uFE0F.png'],
+    ['a Han character with two variation selectors', '\u6F22\uFE00\uFE00.pdf'],
+  ];
+
+  it.each(accepted)('accepts %s', (_label, name) => {
+    expect(fileNameProblem(name)).toBeUndefined();
+    expect(isFileRef(ref({ name }))).toBe(true);
+  });
+
+  it.each(rejected)('rejects %s', (_label, name) => {
+    expect(fileNameProblemCode(name)).toBe('stray-mark');
+    expect(isFileRef(ref({ name }))).toBe(false);
+  });
+
+  it('rejects a decomposed accented letter in an id or a type, and accepts the precomposed letter', () => {
+    expect(fileRefProblem(ref({ id: 'cafe\u0301' }))).toMatch(/combining mark/);
+    expect(fileRefProblem(ref({ type: 'text/cafe\u0301' }))).toMatch(/combining mark/);
+    expect(isFileRef(ref({ id: 'caf\u00E9', type: 'text/caf\u00E9' }))).toBe(true);
+  });
+
+  it('reads a stored reference that breaks the rules as no file', () => {
+    const stored = ref({ name: 'a\u2003b.pdf' });
+    expect(isFileRef(stored)).toBe(false);
+    expect(fileRefProblem(stored)).toBeDefined();
+    expect(run(file(), stored)).toBe('Upload a valid file');
+  });
+});
+
+// These document what the filter does today, including holes. They are not endorsements: update
+// them when #122 and #123 are fixed. U+2065 is unassigned (Cn) and default-ignorable, permanently
+// reserved for that, so a Unicode upgrade does not flip the result.
+describe('known limits (open issues #122, #123)', () => {
+  it('accepts unassigned default-ignorable code points anywhere, in any number, in a name, id and type (#123)', () => {
+    const hidden = '\u2065';
+    expect(/\p{Cn}/u.test(hidden)).toBe(true);
+    expect(fileNameProblem(`a${hidden}.pdf`)).toBeUndefined();
+    expect(fileNameProblem(`a${hidden.repeat(100)}.pdf`)).toBeUndefined();
+    expect(isFileRef(ref({ id: `up${hidden}load`, type: `text/${hidden}plain` }))).toBe(true);
+    expect(isFileRef(ref({ name: `${hidden}a.pdf` }))).toBe(true);
+  });
+
+  it('accepts private-use and noncharacter code points anywhere, in any number, in a name, id and type (#123 and private use)', () => {
+    for (const hidden of ['\uE000', '\uFFFF', '\u{F0000}']) {
+      expect(fileNameProblem(`a${hidden.repeat(50)}.pdf`)).toBeUndefined();
+      expect(isFileRef(ref({ id: `up${hidden}load`, type: `text/${hidden}plain` }))).toBe(true);
+    }
+  });
+
+  it('accepts a selector after a U+302A mark (#123)', () => {
+    expect(fileNameProblem('\u3042\u302A\uFE00.pdf')).toBeUndefined();
+  });
+
+  it('accepts a repeated archaic filler syllable with no cap on repetition (#122)', () => {
+    expect(fileNameProblem('\u115F\u1161'.repeat(50))).toBeUndefined();
+  });
+});

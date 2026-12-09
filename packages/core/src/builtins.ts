@@ -404,7 +404,8 @@ const FILE_STRAY_MARK = /(?<![\p{L}\p{N}\p{P}\p{S}\p{M} \u00A0\u202F\u3000])\p{M
  *
  * Known limits, accepted for now (#123): U+3001-303F also holds the combining marks U+302A-302F, so
  * one selector after such a mark (`あ〪︀`) passes; and an unassigned code point after Han, such as
- * U+E01F0, is not a selector, so no rule here rejects it.
+ * U+E01F0, is not a selector, so no rule here rejects it. More widely, no rule rejects any `\p{Cn}` or
+ * `\p{Co}` code point, in a name, id or type.
  */
 const FILE_STRAY_SELECTOR = /(?<![\p{Extended_Pictographic}\d#*\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3001-\u303F]|(?=\P{ASCII})\p{Sm})[\uFE00-\uFE0F]|(?<!\p{Script=Han})[\u{E0100}-\u{E01EF}]/u;
 
@@ -476,10 +477,13 @@ function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' |
 /**
  * Why a file name cannot be used in a reference, or `undefined` when it can: empty, too long,
  * made of invisible characters, holding control, format, text-direction or blank-filler characters
- * (Hangul fillers are fine inside an archaic syllable), a combining mark at the start of the name or
- * a variation selector with nothing to attach to, a leading or trailing space,
- * a space other than U+0020, U+00A0, U+202F and U+3000, or more than four of those in a row.
- * Use it to ask the user to rename a file before uploading it.
+ * (a Hangul filler is fine inside an archaic syllable), a combining mark at the start of the name
+ * (or more than eight in a row), a variation selector with nothing to attach to or a second one on
+ * the same base, a leading or trailing space, a space other than U+0020, U+00A0, U+202F and
+ * U+3000, or more than four of those in a row. A zero-width joiner or non-joiner is allowed only
+ * after a letter of Arabic, Syriac, an Indic script, Sinhala, Myanmar or Khmer (with its marks),
+ * inside an emoji sequence, or as a non-joiner between a Latin and an Arabic letter. Any allowed
+ * space may stand inside the name. Use it to ask the user to rename a file before uploading it.
  */
 export function fileNameProblem(name: string): string | undefined {
   return fileTextProblem('The name', name, MAX_FILE_NAME_LENGTH, 'name');
@@ -518,10 +522,30 @@ export function fileRefProblem(value: unknown): string | undefined {
 /**
  * A strict `{ id, name, size, type }`: exactly those own keys, a non-empty `id` and
  * `name` within the length limits above, a `type` within its limit, and a size that is
- * a whole number of bytes. No text may hold a control, invisible format or text-direction
- * character or a broken surrogate; a `name` may hold the zero-width non-joiner and joiner
- * only after a letter of an Arabic, Syriac, Indic, Sinhala, Myanmar or Khmer script or inside an emoji sequence (or a non-joiner between Latin and Arabic letters), some number signs and three emoji flags (see `FILE_NAME_ALLOWED`), and
- * must have a visible character. The limits keep a hand-built answer from flooding storage or output.
+ * a whole number of bytes. No text may hold a control, invisible format, text-direction or
+ * blank-filler character or a broken surrogate (a `name` may hold a Hangul filler inside an archaic
+ * syllable, see below; unassigned and private-use code points are not checked, #123). An `id` or `type` also allows no combining mark
+ * and no space but U+0020. A `name`:
+ *
+ * - may hold a zero-width non-joiner or joiner only after a letter (and its marks) of Arabic,
+ *   Syriac, an Indic script, Sinhala, Myanmar or Khmer, or inside an emoji sequence; never after
+ *   Han, Cyrillic, Greek, Hebrew or Latin text, with one exception: a non-joiner between a Latin
+ *   and an Arabic letter. It also allows some number signs, three emoji flags and a Hangul filler
+ *   inside an archaic syllable (see `FILE_NAME_ALLOWED`, `FILE_HANGUL_FILLER_SYLLABLE`);
+ * - may hold a variation selector only once per base, after an emoji, a digit, `#` or `*`, a Han,
+ *   kana or Hangul character, CJK punctuation or a non-ASCII math symbol (after Han alone, also one
+ *   of U+E0100 to U+E01EF), and each combining mark
+ *   needs something to follow (at most eight in a row);
+ * - may hold only four kinds of space (U+0020, U+00A0, U+202F and U+3000), at most four in a row,
+ *   anywhere inside the name but not at either end, and must have a visible character.
+ *
+ * This is not a covert-channel defence. Up to eight marks per base, each one of hundreds of marks, and
+ * one selector per base can carry about 100 bits per base (\p{M} has about 2,500 code points, 11 bits each)
+ * and thousands of bits (hundreds of bytes) per name by design (a total cap would reject long Thai and Indic
+ * names; only the length limit bounds it). Every unassigned (\p{Cn}, some of which a later Unicode version
+ * assigns), private-use (\p{Co}) and noncharacter code point passes anywhere, in any number, in a name, id
+ * and type (#123 tracks the unassigned ones). The limits keep a hand-built answer from flooding storage or output.
+ * A server must call this on every reference it receives: the client check is not enforcement.
  *
  * This checks the shape only. `id` and `name` are still untrusted text: never use `name` as a
  * file system path or `id` as a URL without validating it, and check `size` and `type` against

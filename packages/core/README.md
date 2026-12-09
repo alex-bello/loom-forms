@@ -52,6 +52,36 @@ A definition is JSON:
 - **Storage:** the `StorageAdapter` interface, in-memory, `localStorage` and HTTP stores, submission records and `migrateValues`.
 - **Messages:** `defaultCoreMessages`, the English text of validation errors, which can be overridden for translations.
 
+## File names: accepted limits and notes on stored references
+
+`isFileRef`, `fileRefProblem`, `fileNameProblem` (and `fileNameProblemCode` for a stable code) and `isSafeFileName` share one rule set. Their JSDoc lists the rules; these notes cover what the rules accept on purpose, what they do not catch, and what to do about stored references.
+
+**The client check is not enforcement.** A server must call `isFileRef` or `fileRefProblem` on every reference it receives or reads back, in addition to checking `size` and `type` against the stored file.
+
+- **This filter is not a covert-channel defence.** A name, `id` or `type` that passes can still carry hidden data, and any hidden data can reach logs, UIs and downstream parsers. The filter removes some of the cheapest channels (invisible format characters, odd spaces, long space runs); it does not remove them all. Marks and selectors are accepted on purpose: a name may hold up to eight combining marks per base, and each can be any of about 2,500 marks (`\p{M}` has 2,543 code points in Unicode 17, about 11 bits each), so one base carries about 100 bits and a 255-unit name made mostly of marks carries on the order of 2,500 bits (over 300 bytes), before counting the order and number of marks. One variation selector per digit, emoji or Han character (also after kana, Hangul, CJK punctuation and non-ASCII math symbols) adds a bit or more each. A total cap was rejected because it would refuse long Thai and Indic names, which stack marks legitimately; the length limit is the only bound.
+- **Open hole: unassigned, noncharacter and private-use code points (#123).** The invisible-character check covers `\p{Cc}`, `\p{Cf}`, `\p{Zl}` and `\p{Zp}`. Every other code point is accepted anywhere, in any number, in a name and also in an `id` or `type`: all of `\p{Cn}` (unassigned and noncharacters such as U+FFFF; a later Unicode version assigns some of them), including the default-ignorable ones that render as nothing (U+2065, U+FFF0, U+E01F0 to U+E0FFF), and all of `\p{Co}` (private use, such as U+E000). #123 tracks the unassigned ones; private use is not yet named there. Also open: one selector after the combining marks U+302A to U+302F passes.
+- **Hangul fillers (#122).** A name may hold the fillers U+115F and U+1160 only in archaic syllable sequences: U+115F, a vowel jamo and optional final jamo; U+115F U+1160 and final jamo; or an initial jamo, U+1160 and optional final jamo. Names only (an `id` or `type` never may), no table of real syllables, and repetition is uncapped (#122), so a long run of such syllables is accepted.
+- **A decomposed accented letter in an `id` or `type` is rejected.** An `id` or `type` allows no combining mark, so `cafe` + U+0301 fails while the precomposed `é` passes. A name accepts both. If your uploader echoes the original file name into the `id`, normalize it first (`name.normalize('NFC')` fixes most decomposed letters; letters with no precomposed form still fail, so prefer a generated id).
+- **Stored references that break the rules read as no file.** The field shows nothing and `validate` says "Upload a valid file". Nothing rewrites them for you, and `migrateValues` cannot: it runs a definition's `migrations` steps (rename, drop, map, set a default), not changes to a reference's `id` or `name`. If you have stored references from pre-release builds, run a one-off script that reads each reference and rewrites it, or sets it to `null`, then writes it back:
+
+  ```ts
+  import { fileRefProblem } from '@loom-forms/core';
+
+  for (const row of await loadRows()) {
+    const ref = row.values.scan; // the file field's value: a reference or null
+    if (ref === null || ref === undefined || fileRefProblem(ref) === undefined) continue;
+    console.warn(row.id, fileRefProblem(ref)); // which rule it breaks
+    // file fields inside repeating groups are not covered here; a required field becomes empty once set to null
+    // rewrite the reference (for a decomposed id: { ...ref, id: ref.id.normalize('NFC') }) or set it to null
+    await saveRow(row.id, { ...row.values, scan: null });
+  }
+  ```
+
+  NFC fixes only the decomposed-id case. Odd spaces, runs of five or more spaces, stray joiners and repeated selectors are not fixable by NFC: rename the file in the reference or drop it.
+- **Unicode versions.** The rules use `\p{Cf}` and other Unicode property classes, which follow the JavaScript runtime's Unicode version. A character assigned in a newer version can pass one runtime and fail another. The server is authoritative: run `isFileRef` or `fileRefProblem` on every submitted and stored reference there, and expect a server refusal after a successful client check when the client's runtime is older.
+- **Refusal codes.** `fileNameProblemCode` covers a name only. An `id` or `type` refused for a combining mark or a space other than U+0020 is reported by `fileRefProblem` text, not by a code.
+- **Messages.** In `@loom-forms/react`, `FormMessages` gained required `fileNameNotAllowed` and `fileNameTooLong` keys with the file field (a type-level change for an app that builds a full messages object), and optional `fileNameOddSpace`, `fileNameTooManySpaces` and `fileNameJoiner` (see [Translating built-in text](../../docs/i18n.md)).
+
 ## Documentation
 
 The repository's [README](../../README.md) is the guide. These pages cover the rest:
@@ -59,7 +89,7 @@ The repository's [README](../../README.md) is the guide. These pages cover the r
 - [Cross-field rules and form settings](../../README.md#cross-field-rules-and-form-settings), and [the `file` field](../../README.md#usage) (see "File props")
 - [Custom field types](../../docs/custom-field-types.md), including a values-aware `validate`
 - [Storage HTTP contract](../../docs/storage-http-contract.md)
-- [Translations](../../docs/i18n.md)
+- [Translating built-in text](../../docs/i18n.md)
 - [Design](../../docs/form-library-design.md)
 
 ## Licence
