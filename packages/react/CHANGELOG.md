@@ -8,6 +8,7 @@ The first release.
 
 ### Added
 
+- The file field says why a file name was refused: new optional `FormMessages` keys `fileNameOddSpace` (a space that is not allowed), `fileNameTooManySpaces` (more than four spaces in a row) and `fileNameJoiner` (a stray zero-width joiner or non-joiner). Each falls back to `fileNameNotAllowed`, which still covers every other refusal, so an app that builds a complete messages object still compiles. An app that replaces `fileNameNotAllowed` but not these keys shows its own message for all refusals rather than our English text.
 - `<Form>` in edit mode (validation on blur and submit, with a blur caused by a pointer press holding its error until the press ends so the click on Submit is not lost, conditional fields, sections and columns) and display mode (stored values, read-only).
 - `<LoomFormsProvider>` for the registry, layout components and messages of every form below it.
 - Unstyled built-in fields, and `defineFieldType` and `createFieldRegistry` for custom field types.

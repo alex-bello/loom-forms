@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Form } from './Form';
 import { LoomFormsProvider } from './context';
+import { defaultFormMessages, type FormMessages } from './messages';
 import { axeViolations } from './test/axe';
 import type { UploadFunction } from './types';
 
@@ -367,6 +368,91 @@ describe('the file field', () => {
     expect(status()).toHaveTextContent('Rename the file and try again');
     expect(status()).toHaveAttribute('data-error');
     expect(button('Choose file (Scan)')).toBeEnabled();
+  });
+
+  describe('says why a file name was refused', () => {
+    const refused: Array<[string, string, RegExp]> = [
+      ['an odd space', 'a\u2003b.pdf', /a space that cannot be used/],
+      ['a run of too many spaces', 'a     b.pdf', /too many spaces in a row/],
+      ['a stray joiner', 'a\u200Db.pdf', /invisible joiner/],
+    ];
+    it.each(refused)('names the cause for %s', async (_label, name, text) => {
+      const up = deferred();
+      render(<Form definition={def()} upload={up.upload} />);
+      await user().upload(picker(), pdf(name));
+      expect(up.calls).toHaveLength(0);
+      expect(status()).toHaveTextContent(text);
+      expect(status()).not.toHaveTextContent('has characters that cannot be used');
+      expect(status()).toHaveAttribute('data-error');
+    });
+
+    it.each([
+      ['a soft hyphen', 're\u00ADport.pdf'],
+      ['a leading space', ' report.pdf'],
+      ['a mark with nothing to attach to', '\u0301report.pdf'],
+    ])('shows the generic message for %s', async (_label, name) => {
+      render(<Form definition={def()} upload={deferred().upload} />);
+      await user().upload(picker(), pdf(name));
+      expect(status()).toHaveTextContent('its name has characters that cannot be used');
+    });
+
+    it('starts uploading names with four spaces in a row or an Arabic joiner', async () => {
+      const up = deferred();
+      render(<Form definition={def()} upload={up.upload} />);
+      await user().upload(picker(), pdf('a    b.pdf'));
+      expect(up.calls).toHaveLength(1);
+    });
+
+    it('falls back to the generic message when an app gives only the old keys', async () => {
+      const { fileNameOddSpace: _a, fileNameTooManySpaces: _b, fileNameJoiner: _c, ...old } = defaultFormMessages;
+      const complete: FormMessages = { ...old, fileNameNotAllowed: 'Nom de fichier refusé' };
+      for (const name of ['a\u2003b.pdf', 'a     b.pdf', 'a\u200Db.pdf']) {
+        const { unmount } = render(<Form definition={def()} upload={deferred().upload} messages={complete} />);
+        await user().upload(picker(), pdf(name));
+        expect(status()).toHaveTextContent('Nom de fichier refusé');
+        unmount();
+      }
+    });
+
+    it('uses an app message for a specific cause when it gives one', async () => {
+      render(<Form definition={def()} upload={deferred().upload} messages={{ fileNameOddSpace: 'Espace interdit' }} />);
+      await user().upload(picker(), pdf('a\u2003b.pdf'));
+      expect(status()).toHaveTextContent('Espace interdit');
+    });
+    it('keeps only the specific messages an app gave when it replaces the generic one', async () => {
+      const cases: Array<[string, string, string]> = [
+        ['a\u2003b.pdf', 'Espace interdit', 'Espace interdit'],
+        ['a     b.pdf', 'Espace interdit', 'Nom de fichier refusé'],
+        ['a\u200Db.pdf', 'Espace interdit', 'Nom de fichier refusé'],
+      ];
+      for (const [name, , expected] of cases) {
+        const { unmount } = render(
+          <Form
+            definition={def()}
+            upload={deferred().upload}
+            messages={{ fileNameNotAllowed: 'Nom de fichier refusé', fileNameOddSpace: 'Espace interdit' }}
+          />,
+        );
+        await user().upload(picker(), pdf(name));
+        expect(status()).toHaveTextContent(expected);
+        expect(status()).not.toHaveTextContent('too many spaces in a row');
+        unmount();
+      }
+    });
+
+    it('combines a provider message with a form message across the two sources', async () => {
+      render(
+        <LoomFormsProvider messages={{ fileNameNotAllowed: 'Nom refusé', fileNameJoiner: 'Joiner interdit' }}>
+          <Form definition={def()} upload={deferred().upload} messages={{ fileNameOddSpace: 'Espace interdit' }} />
+        </LoomFormsProvider>,
+      );
+      await user().upload(picker(), pdf('a\u2003b.pdf'));
+      expect(status()).toHaveTextContent('Espace interdit');
+      await user().upload(picker(), pdf('a\u200Db.pdf'));
+      expect(status()).toHaveTextContent('Joiner interdit');
+      await user().upload(picker(), pdf('a     b.pdf'));
+      expect(status()).toHaveTextContent('Nom refusé');
+    });
   });
 
   it('says when a file name is too long', async () => {

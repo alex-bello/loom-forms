@@ -46,6 +46,12 @@ export interface FormMessages extends CoreMessages {
   retryUpload: string;
   /** Shown when the chosen file's name has characters a file reference cannot hold (control, invisible or text-direction characters, odd spaces, a leading or trailing space, or nothing visible). */
   fileNameNotAllowed: string;
+  /** Optional. Shown when the chosen file's name has a space that is not allowed (en, em, thin and other odd spaces). Falls back to `fileNameNotAllowed`. */
+  fileNameOddSpace?: string;
+  /** Optional. Shown when the chosen file's name has more than four spaces in a row. Falls back to `fileNameNotAllowed`. */
+  fileNameTooManySpaces?: string;
+  /** Optional. Shown when the chosen file's name has a zero-width joiner or non-joiner where a name may not have one. Falls back to `fileNameNotAllowed`. */
+  fileNameJoiner?: string;
   /** Shown when the chosen file's name is longer than a file reference can hold; `max` is the limit in characters. */
   fileNameTooLong(max: number): string;
   /** Shown instead of a file control when no `upload` function was given. */
@@ -102,6 +108,9 @@ export const defaultFormMessages: FormMessages = {
   cancelUpload: 'Cancel',
   retryUpload: 'Retry',
   fileNameNotAllowed: 'Rename the file and try again: its name has characters that cannot be used.',
+  fileNameOddSpace: 'Rename the file and try again: its name has a space that cannot be used. Replace unusual spaces with plain ones.',
+  fileNameTooManySpaces: 'Rename the file and try again: its name has too many spaces in a row.',
+  fileNameJoiner: 'Rename the file and try again: its name has an invisible joiner character in a place where it cannot be used.',
   fileNameTooLong: (max) => `Rename the file and try again: its name is longer than ${max} characters.`,
   uploadsUnavailable: 'File uploads are not available.',
   uploading: (name, fraction) => (fraction === undefined ? `Uploading ${name}…` : `Uploading ${name}… ${Math.round(fraction * 100)}%`),
@@ -126,8 +135,19 @@ const FormMessagesContext = createContext<FormMessages | undefined>(undefined);
 /** The defaults, then the providers' overrides, then a form's own. */
 export function useResolvedMessages(own?: MessageOverrides<FormMessages>): FormMessages {
   const providers = useLoomFormsContext().messages;
-  return useMemo(() => mergeMessages(mergeMessages(defaultFormMessages, providers), own), [providers, own]);
+  return useMemo(() => {
+    const merged = mergeMessages(mergeMessages(defaultFormMessages, providers), own);
+    // An app that replaces the generic file-name message but not the specific ones would otherwise show
+    // our English text for them: leave them out so the field falls back to the app's own message.
+    const given = (key: string) => (providers as Record<string, unknown> | undefined)?.[key] ?? (own as Record<string, unknown> | undefined)?.[key];
+    if (given('fileNameNotAllowed') === undefined) return merged;
+    const trimmed: FormMessages = { ...merged };
+    for (const key of SPECIFIC_FILE_NAME_KEYS) if (given(key) === undefined) delete trimmed[key];
+    return trimmed;
+  }, [providers, own]);
 }
+
+const SPECIFIC_FILE_NAME_KEYS = ['fileNameOddSpace', 'fileNameTooManySpaces', 'fileNameJoiner'] as const;
 
 /** Makes a form's catalog available to its components (see `useFormMessages`). */
 export function FormMessagesProvider({ messages, children }: { messages: FormMessages; children: ReactNode }) {

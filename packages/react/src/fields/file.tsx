@@ -1,4 +1,4 @@
-import { MAX_FILE_NAME_LENGTH, fileFieldType, fileRefProblem, formatFileSize, getFileConstraints, isFileAccepted, isFileRef, isSafeFileName, type FileRef } from '@loom-forms/core';
+import { MAX_FILE_NAME_LENGTH, fileFieldType, fileNameProblemCode, fileRefProblem, formatFileSize, getFileConstraints, isFileAccepted, isFileRef, isSafeFileName, type FileRef } from '@loom-forms/core';
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useFormMessages, type FormMessages } from '../messages';
 import { defineFieldType, type FieldDisplayProps, type FieldEditProps } from '../types';
@@ -153,7 +153,9 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
       setActivity({ kind: 'idle', message: messages.fileNameTooLong(MAX_FILE_NAME_LENGTH), error: true });
     } else if (!isSafeFileName(file.name)) {
       // Names pasted or synced from other systems sometimes hold invisible characters; the reference could not hold this one.
-      setActivity({ kind: 'idle', message: messages.fileNameNotAllowed, error: true });
+      const code = fileNameProblemCode(file.name);
+      const specific = code === 'odd-space' ? messages.fileNameOddSpace : code === 'too-many-spaces' ? messages.fileNameTooManySpaces : code === 'joiner' ? messages.fileNameJoiner : undefined;
+      setActivity({ kind: 'idle', message: specific ?? messages.fileNameNotAllowed, error: true });
     } else if (maxSizeBytes !== undefined && file.size > maxSizeBytes) {
       setActivity({ kind: 'idle', message: messages.fileTooLarge(formatFileSize(maxSizeBytes), p.field), error: true });
     } else if (!isFileAccepted({ name: file.name, type: file.type }, accept)) {

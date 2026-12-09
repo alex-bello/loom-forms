@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coreRegistry, fileFieldType, fileNameProblem, fileRefProblem, formatFileSize, isFileAccepted, isFileRef, isSafeFileName, type FileRef } from './builtins';
+import { coreRegistry, fileFieldType, fileNameProblem, fileNameProblemCode, fileRefProblem, formatFileSize, isFileAccepted, isFileRef, isSafeFileName, type FileNameProblem, type FileRef } from './builtins';
 import { renderMarkdown } from './markdown';
 import { checkDefinition } from './registry';
 import { parseFormDef, type FieldDef } from './schema';
@@ -485,5 +485,58 @@ describe('the file type', () => {
     const def = parse({ version: 1, id: 'f', title: 'F', fields: [file({ maxSizeBytes: 10 })] });
     expect(validateForm(def, { scan: ref({ size: 11 }) }, coreRegistry)).toHaveProperty('scan');
     expect(validateForm(def, { scan: ref({ size: 10 }) }, coreRegistry)).toEqual({});
+  });
+});
+
+describe('fileNameProblemCode', () => {
+  const N = 'The name';
+  const cases: Array<[string, string, FileNameProblem, string]> = [
+    ['an empty name', '', 'empty', `${N} is empty`],
+    ['a name over 255 characters', `${'x'.repeat(256)}.pdf`, 'too-long', `${N} is longer than 255 characters`],
+    ['a lone surrogate', 'a\uD800.pdf', 'broken-character', `${N} has a broken character`],
+    ['a soft hyphen', 're\u00ADport.pdf', 'invisible', `${N} contains a control, invisible or text-direction character`],
+    ['a right-to-left override', 'evil\u202Egpj.exe', 'invisible', `${N} contains a control, invisible or text-direction character`],
+    ['a control character', 'a\u0007.pdf', 'invisible', `${N} contains a control, invisible or text-direction character`],
+    ['a Hangul filler on its own', 'a\u3164.pdf', 'invisible', `${N} contains a control, invisible or text-direction character`],
+    ['a joiner and a control character', 'a\u200D\u0007.pdf', 'invisible', `${N} contains a control, invisible or text-direction character`],
+    ['a joiner after a Latin letter', 'a\u200Db.pdf', 'joiner', `${N} contains a control, invisible or text-direction character`],
+    ['a joiner after Han text', '\u6587\u200C\u4EF6.pdf', 'joiner', `${N} contains a control, invisible or text-direction character`],
+    ['a non-joiner at the start', '\u200Ca.pdf', 'joiner', `${N} contains a control, invisible or text-direction character`],
+    ['a mark at the very start', '\u0301a.pdf', 'stray-mark', `${N} has a combining mark or variation selector with nothing to attach to, or too many`],
+    ['a selector after a Latin letter', 'a\uFE00.pdf', 'stray-mark', `${N} has a combining mark or variation selector with nothing to attach to, or too many`],
+    ['an en space', 'a\u2002b.pdf', 'odd-space', `${N} contains a control, invisible or text-direction character`],
+    ['a thin space', 'a\u2009b.pdf', 'odd-space', `${N} contains a control, invisible or text-direction character`],
+    ['five plain spaces', 'a     b.pdf', 'too-many-spaces', `${N} contains a control, invisible or text-direction character`],
+    ['five mixed allowed spaces', 'a \u00A0\u202F\u3000 b.pdf', 'too-many-spaces', `${N} contains a control, invisible or text-direction character`],
+    ['a leading space', ' a.pdf', 'edge-space', `${N} starts or ends with a space`],
+    ['a trailing space', 'a.pdf ', 'edge-space', `${N} starts or ends with a space`],
+    ['only an ideographic space', '\u3000', 'edge-space', `${N} starts or ends with a space`],
+    ['only a private-use character', '\uE000', 'no-visible-character', `${N} has no visible character`],
+  ];
+
+  it.each(cases)('gives the code for %s and leaves the text of fileNameProblem unchanged', (_label, name, code, text) => {
+    expect(fileNameProblemCode(name)).toBe(code);
+    expect(fileNameProblem(name)).toBe(text);
+  });
+
+  it('is not text for a value that is not a string, as fileNameProblem says', () => {
+    expect(fileNameProblemCode(5 as unknown as string)).toBe('not-text');
+    expect(fileNameProblem(5 as unknown as string)).toBe('The name is not text');
+  });
+
+  const accepted: Array<[string, string]> = [
+    ['a plain name', 'report.pdf'],
+    ['four plain spaces', 'a    b.pdf'],
+    ['a no-break space', 'a\u00A0b.pdf'],
+    ['a narrow no-break space', 'Screenshot 9.41.00\u202FAM.png'],
+    ['an ideographic space', '\u6587\u3000\u4EF6.pdf'],
+    ['a joiner after an Arabic letter', '\u0645\u0646\u200D.pdf'],
+    ['an emoji sequence', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}.jpg'],
+    ['a name of 255 characters', `${'x'.repeat(251)}.pdf`],
+  ];
+
+  it.each(accepted)('returns undefined for %s, as fileNameProblem does', (_label, name) => {
+    expect(fileNameProblemCode(name)).toBeUndefined();
+    expect(fileNameProblem(name)).toBeUndefined();
   });
 });

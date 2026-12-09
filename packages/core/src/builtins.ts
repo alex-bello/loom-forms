@@ -413,26 +413,64 @@ export const MAX_FILE_ID_LENGTH = 256;
 export const MAX_FILE_NAME_LENGTH = 255;
 export const MAX_FILE_TYPE_LENGTH = 255;
 
-function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' | 'name' | 'type'): string | undefined {
-  if (typeof text !== 'string') return `${label} is not text`;
-  if (text === '' && kind !== 'type') return `${label} is empty`;
-  if (text.length > max) return `${label} is longer than ${max} characters`;
-  if (LONE_SURROGATE.test(text)) return `${label} has a broken character`;
+/**
+ * A stable code for each reason a file name (or id or type) is refused. The codes never change
+ * meaning, so an app can map them to its own messages; the text of `fileNameProblem` is separate.
+ * `invisible` is a control, format, text-direction or blank-filler character; `joiner` is a
+ * zero-width joiner or non-joiner where a name may not have one (and nothing else is wrong with the
+ * characters); `odd-space` a space that is not allowed; `too-many-spaces` a run of more than four
+ * allowed spaces; `stray-mark` a combining mark or variation selector with nothing to attach to, or too many.
+ * A name with several problems gets the first code in this order: `not-text`, `empty`, `too-long`, `broken-character`,
+ * then `joiner` or `invisible`, `stray-mark`, `odd-space`, `too-many-spaces`, `edge-space`, `no-visible-character`.
+ */
+export type FileNameProblem =
+  | 'not-text'
+  | 'empty'
+  | 'too-long'
+  | 'broken-character'
+  | 'invisible'
+  | 'joiner'
+  | 'stray-mark'
+  | 'odd-space'
+  | 'too-many-spaces'
+  | 'edge-space'
+  | 'no-visible-character';
+
+interface FileTextReason {
+  code: FileNameProblem;
+  text: string;
+}
+
+function fileTextReason(label: string, text: unknown, max: number, kind: 'id' | 'name' | 'type'): FileTextReason | undefined {
+  if (typeof text !== 'string') return { code: 'not-text', text: `${label} is not text` };
+  if (text === '' && kind !== 'type') return { code: 'empty', text: `${label} is empty` };
+  if (text.length > max) return { code: 'too-long', text: `${label} is longer than ${max} characters` };
+  if (LONE_SURROGATE.test(text)) return { code: 'broken-character', text: `${label} has a broken character` };
   // Only a name may hold the few format characters real names need.
   const checked = kind === 'name' ? text.replace(FILE_NAME_ALLOWED, '') : text;
   const unfilled = kind === 'name' ? text.replace(FILE_HANGUL_FILLER_SYLLABLE, '') : text;
-  if (FILE_UNSAFE_CHARACTER.test(checked) || FILE_BLANK.test(unfilled)) return `${label} contains a control, invisible or text-direction character`;
+  const invisible = `${label} contains a control, invisible or text-direction character`;
+  if (FILE_UNSAFE_CHARACTER.test(checked) || FILE_BLANK.test(unfilled)) {
+    // A joiner is the only offender when nothing else in the name is unsafe or blank.
+    const onlyJoiner = !FILE_UNSAFE_CHARACTER.test(checked.replace(/[\u200C\u200D]/g, '')) && !FILE_BLANK.test(unfilled);
+    return { code: onlyJoiner ? 'joiner' : 'invisible', text: invisible };
+  }
   // A MIME type and an id never need a combining mark; a name needs each one to have a base.
   if (kind !== 'name' ? /\p{M}/u.test(text) : FILE_STRAY_MARK.test(checked) || FILE_STRAY_SELECTOR.test(checked)) {
-    return `${label} has a combining mark or variation selector with nothing to attach to, or too many`;
+    return { code: 'stray-mark', text: `${label} has a combining mark or variation selector with nothing to attach to, or too many` };
   }
-  if (kind !== 'name' && FILE_ODD_SPACE.test(text)) return `${label} contains a space other than a plain space`;
+  if (kind !== 'name' && FILE_ODD_SPACE.test(text)) return { code: 'odd-space', text: `${label} contains a space other than a plain space` };
   if (kind === 'name') {
-    if (FILE_NAME_ODD_SPACE.test(text) || FILE_NAME_SPACE_RUN.test(text)) return `${label} contains a control, invisible or text-direction character`;
-    if (text !== text.trim()) return `${label} starts or ends with a space`;
-    if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(text)) return `${label} has no visible character`;
+    if (FILE_NAME_ODD_SPACE.test(text)) return { code: 'odd-space', text: invisible };
+    if (FILE_NAME_SPACE_RUN.test(text)) return { code: 'too-many-spaces', text: invisible };
+    if (text !== text.trim()) return { code: 'edge-space', text: `${label} starts or ends with a space` };
+    if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(text)) return { code: 'no-visible-character', text: `${label} has no visible character` };
   }
   return undefined;
+}
+
+function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' | 'name' | 'type'): string | undefined {
+  return fileTextReason(label, text, max, kind)?.text;
 }
 
 /**
@@ -445,6 +483,14 @@ function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' |
  */
 export function fileNameProblem(name: string): string | undefined {
   return fileTextProblem('The name', name, MAX_FILE_NAME_LENGTH, 'name');
+}
+
+/**
+ * The stable code for why a file name cannot be used (the same rules as `fileNameProblem`), or
+ * `undefined` when it can. Map it to your own message; `fileNameProblem` gives the English text.
+ */
+export function fileNameProblemCode(name: string): FileNameProblem | undefined {
+  return fileTextReason('The name', name, MAX_FILE_NAME_LENGTH, 'name')?.code;
 }
 
 /** Whether `name` can be the name in a file reference (see `fileNameProblem`). */
