@@ -377,9 +377,18 @@ export type UploadFunction = (file: File, options: { signal: AbortSignal; onProg
 
 /**
  * Told when an upload fails: the error the uploader rejected or threw with (or a
- * `TypeError` when it resolved with a malformed reference) and the file. It is for
- * logging and metrics: the user is never shown the error's text, and neither should
- * you forward it to the browser or a UI. Not called when the user cancels. Anything
- * it throws, and the rejection of a promise it returns, is ignored.
+ * `TypeError` when it resolved with a malformed reference) and the file. For a
+ * malformed reference the file is already stored but nothing refers to it (an orphan),
+ * and the `TypeError`'s `cause` is that reference as the uploader returned it. It is
+ * untrusted: check it before use, and redact it before logging or forwarding, since it
+ * may hold personal data (the file name), a storage key or URL (the `id`) or other
+ * fields the uploader added, or be a non-plain object that does not serialize safely
+ * (never `JSON.stringify` it blindly; log only what you have checked, such as a
+ * validated `id`). A handler can use it to delete the orphaned file, which the library
+ * cannot do. The error's own message is fixed text naming the broken rule and never
+ * contains the reference, so it is safe to log. The handler is for logging and
+ * metrics: the user is never shown the error's text, and neither should you forward it
+ * to the browser or a UI. Not called when the user cancels. Anything it throws, and the
+ * rejection of a promise it returns, is ignored.
  */
 export type UploadErrorHandler = (error: unknown, file: File) => void;

@@ -1,5 +1,5 @@
 import type { FileRef, FormDef } from '@loom-forms/core';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -335,6 +335,67 @@ describe('the file field', () => {
     await act(async () => up.last().resolve(ref()));
     await u.click(screen.getByRole('button', { name: 'Submit' }));
     expect(onSubmit).toHaveBeenCalledWith({ scan: ref() });
+  });
+
+  it('refuses a submit fired in the same tick as the upload start, and releases the guard afterwards', async () => {
+    const onSubmit = vi.fn();
+    const up = deferred();
+    // The uploader is called inside `start()`, before React has rendered or run an effect, so a
+    // submit fired from it is the earliest one that can follow the start.
+    const upload: UploadFunction = (file, options) => {
+      if (up.calls.length === 0) fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      return up.upload(file, options);
+    };
+    render(<Form definition={def()} upload={upload} onSubmit={onSubmit} />);
+    act(() => {
+      fireEvent.change(picker(), { target: { files: [pdf()] } });
+    });
+    expect(up.calls).toHaveLength(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(status()).toHaveTextContent('Wait for report.pdf to finish uploading');
+
+    await act(async () => up.last().resolve(ref()));
+    await user().click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledWith({ scan: ref() });
+  });
+
+  it('releases the guard when an upload fails, is cancelled, is replaced or the field unmounts', async () => {
+    const onSubmit = vi.fn();
+    const up = deferred();
+    const u = user();
+    const { rerender } = render(<Form definition={def()} upload={up.upload} onSubmit={onSubmit} />);
+    await u.upload(picker(), pdf());
+    await act(async () => up.last().reject(new Error('x')));
+    await u.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    await u.click(button('Retry (Scan)'));
+    await u.click(button('Cancel (Scan)'));
+    await u.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+
+    await u.upload(picker(), pdf('a.pdf'));
+    await u.upload(picker(), pdf('b.pdf'));
+    await u.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(status()).toHaveTextContent('Wait for b.pdf');
+    // The replaced run settling late, even with a well-formed reference, does not clear the newer run's guard.
+    await act(async () => up.calls[up.calls.length - 2]!.resolve(ref({ name: 'a.pdf' })));
+    await u.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(status()).toHaveTextContent('Wait for b.pdf');
+    expect(status()).not.toHaveTextContent('a.pdf');
+    expect(screen.queryByRole('button', { name: /remove/i })).toBeNull();
+    await act(async () => up.last().resolve(ref({ name: 'b.pdf' })));
+    await u.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledTimes(3);
+    // The late result of the replaced run was dropped: the submitted value is b.pdf's, not a.pdf's.
+    expect(onSubmit).toHaveBeenLastCalledWith({ scan: ref({ name: 'b.pdf' }) });
+
+    await u.upload(picker(), pdf('c.pdf'));
+    rerender(<Form definition={{ ...def(), fields: [] }} upload={up.upload} onSubmit={onSubmit} />);
+    await u.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledTimes(4);
   });
 
   describe('re-announcing a refused submit', () => {
@@ -681,6 +742,38 @@ describe('the file field', () => {
       await u.click(button('Cancel (Scan)'));
       await act(async () => up.last().reject(new Error('aborted')));
       expect(onUploadError).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the malformed reference as the error’s cause, so a handler can delete the orphaned file', async () => {
+      const onUploadError = vi.fn();
+      const up = deferred();
+      render(<Form definition={def()} upload={up.upload} onUploadError={onUploadError} />);
+      await user().upload(picker(), pdf());
+      const malformed = { id: 'stored-1', name: 're\u200Bport.pdf', size: 12595, type: 'application/pdf' } as FileRef;
+      await act(async () => up.last().resolve(malformed));
+      const error = onUploadError.mock.calls[0]![0] as TypeError;
+      expect(error).toBeInstanceOf(TypeError);
+      expect(error.cause).toBe(malformed);
+    });
+
+    it('does not give an uploader’s own rejection a cause of its own making', async () => {
+      const onUploadError = vi.fn();
+      const up = deferred();
+      render(<Form definition={def()} upload={up.upload} onUploadError={onUploadError} />);
+      await user().upload(picker(), pdf());
+      const failure = new Error('boom');
+      await act(async () => up.last().reject(failure));
+      expect(onUploadError.mock.calls[0]![0]).toBe(failure);
+      expect(failure.cause).toBeUndefined();
+    });
+
+    it('does not report a well-formed reference', async () => {
+      const onUploadError = vi.fn();
+      const up = deferred();
+      render(<Form definition={def()} upload={up.upload} onUploadError={onUploadError} />);
+      await user().upload(picker(), pdf());
+      await act(async () => up.last().resolve(ref()));
+      expect(onUploadError).not.toHaveBeenCalled();
     });
 
     it('says which rule a malformed reference broke', async () => {

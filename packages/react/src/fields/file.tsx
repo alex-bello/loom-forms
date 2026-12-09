@@ -47,7 +47,7 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
   const errorRef = useRef(onUploadError);
   const picker = useRef<HTMLInputElement>(null);
   const group = useRef<HTMLDivElement>(null);
-  const run = useRef<{ id: number; abort: AbortController } | undefined>(undefined);
+  const run = useRef<{ id: number; abort: AbortController; release: () => void } | undefined>(undefined);
   const runs = useRef(0);
   const refocus = useRef(false);
   const [activity, setActivity] = useState<Activity>(IDLE);
@@ -57,11 +57,12 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
     messagesRef.current = messages;
     errorRef.current = onUploadError;
   });
-  // An upload still running when the field goes away is stopped, and its result, if the uploader
-  // ignores the signal and settles anyway, is dropped: `current()` is false once `run.current` is cleared.
+  // An upload still running when the field goes away is stopped and its submit guard released, and its
+  // result, if the uploader ignores the signal and settles anyway, is dropped: `current()` is false once `run.current` is cleared.
   useEffect(
     () => () => {
       run.current?.abort.abort();
+      run.current?.release();
       run.current = undefined;
     },
     [],
@@ -74,31 +75,28 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
     if (active === null || active === document.body || group.current?.contains(active)) document.getElementById(p.id)?.focus();
   });
 
-  // While uploading, the form can ask the field to say why a submit was refused.
-  const uploadingFile = activity.kind === 'uploading' ? activity.file : undefined;
-  const { id: controlId } = p;
-  useEffect(() => {
-    if (!tracker || !uploadingFile) return;
-    tracker.set(controlId, () =>
-      setActivity((now) => (now.kind === 'uploading' ? uploadingActivity(now.file, now.fraction, now.refusals + 1, messagesRef.current) : now)),
-    );
-    return () => {
-      tracker.delete(controlId);
-    };
-  }, [tracker, uploadingFile, controlId]);
-
   const value = isFileRef(p.value) ? p.value : null;
   const { accept, maxSizeBytes } = getFileConstraints(p.props);
   const label = p.field.label ?? p.field.id;
   const statusId = `${p.id}-status`;
   const uploading = activity.kind === 'uploading';
+  const { id: controlId } = p;
 
   const start = (file: File) => {
     if (!upload) return;
     run.current?.abort.abort();
+    run.current?.release();
     const abort = new AbortController();
     const id = ++runs.current;
-    run.current = { id, abort };
+    // The form's submit guard is registered here, not in an effect, so a submit fired before React has
+    // rendered the uploading state is refused too. While uploading, the form asks the field to say why.
+    const refuse = () =>
+      setActivity((now) => (now.kind === 'uploading' ? uploadingActivity(now.file, now.fraction, now.refusals + 1, messagesRef.current) : now));
+    tracker?.set(controlId, refuse);
+    const release = () => {
+      if (tracker?.get(controlId) === refuse) tracker.delete(controlId);
+    };
+    run.current = { id, abort, release };
     const current = () => run.current?.id === id;
     setActivity(uploadingActivity(file, undefined, 0, messagesRef.current));
     let lastPercent = -1;
@@ -131,15 +129,18 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
     result.then(
       (ref) => {
         if (!current()) return;
+        release();
         run.current = undefined;
         // Stored data is untrusted and so is an app's uploader: only a well-formed reference becomes the value.
-        if (!isFileRef(ref)) return fail(new TypeError(`The uploader resolved with a malformed file reference: ${fileRefProblem(ref)}`));
+        // The reference is the error's `cause`: the file is stored but orphaned, and a handler can delete it.
+        if (!isFileRef(ref)) return fail(new TypeError(`The uploader resolved with a malformed file reference: ${fileRefProblem(ref)}`, { cause: ref }));
         latest.current(ref);
         refocus.current = true;
         setActivity({ kind: 'idle', message: messagesRef.current.uploaded(ref.name, formatFileSize(ref.size)), error: false });
       },
       (error: unknown) => {
         if (!current()) return;
+        release();
         run.current = undefined;
         fail(error);
       },
@@ -171,6 +172,7 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
   const cancel = () => {
     if (activity.kind !== 'uploading') return;
     run.current?.abort.abort();
+    run.current?.release();
     run.current = undefined;
     refocus.current = true;
     setActivity({ kind: 'idle', message: messages.uploadCancelled(activity.file.name), error: false });
