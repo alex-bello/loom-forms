@@ -16,14 +16,15 @@ import {
   repeatItems,
   type FormItem,
   type RepeatDef,
+  type StepDef,
   type TextEntry,
   resolveFieldProps,
   type FieldDef,
   type FormDef,
   type FormValues,
 } from '@loom-forms/core';
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { defaultComponents } from './components';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { defaultComponents, visuallyHidden } from './components';
 import { useLoomFormsContext } from './context';
 import { defaultRegistry } from './fields/builtins';
 import type { MessageOverrides } from '@loom-forms/core';
@@ -118,19 +119,6 @@ function useFormConfig(registryProp: ReactFieldRegistry | undefined, componentsP
   const components: FormComponents = { ...defaultComponents, ...context.components, ...componentsProp };
   return { registry, components };
 }
-
-/** Visually hidden but read by screen readers; inline so it works without the stylesheet. */
-const visuallyHidden: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  padding: 0,
-  margin: -1,
-  overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap',
-  border: 0,
-};
 
 /** The item a part of the form is rendered for, inside a repeating group. */
 interface ItemScope {
@@ -232,7 +220,44 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
 type PendingFocus =
   | { kind: 'first-control'; repeat: RepeatDef; key: string }
   | { kind: 'after-remove'; repeat: RepeatDef; index: number }
-  | { kind: 'element'; id: string; fallback: string };
+  | { kind: 'element'; id: string; fallback: string }
+  | { kind: 'path'; path: string };
+
+/**
+ * Wizard state: the visible top-level steps in order, the current one and the
+ * ones completed (Next passed). The current step is kept by ID and resolved on
+ * every render, so one that becomes hidden gives way to the nearest visible
+ * step (the next, else the previous) without any effect. With no visible step
+ * `current` is `undefined` and only Submit shows.
+ */
+function useWizard(definition: FormDef, visibility: FormVisibility) {
+  const enabled = definition.layout === 'wizard';
+  const [currentId, setCurrentId] = useState<string | undefined>(undefined);
+  const [completed, setCompleted] = useState<ReadonlySet<string>>(() => new Set());
+  const all = useMemo(() => (enabled ? definition.fields.filter(isStep) : []), [enabled, definition]);
+  // A visible step with nothing visible in it (no field, no group) has nothing to show, so it is skipped like a hidden one.
+  const isShown = (step: StepDef) =>
+    visibility.step(step.id) && locateFields(step).some(({ field, repeat }) => (repeat ? visibility.repeat(repeat.id) : visibility.field(field.id)));
+  const steps = all.filter(isShown);
+  let current = steps.find((step) => step.id === currentId);
+  if (!current && steps.length > 0) {
+    const at = all.findIndex((step) => step.id === currentId);
+    current = at < 0 ? steps[0] : (all.slice(at + 1).find(isShown) ?? all.slice(0, at).reverse().find(isShown));
+  }
+  const index = current ? steps.indexOf(current) : -1;
+  return {
+    enabled,
+    steps,
+    current,
+    /** 0-based position of the current step among the visible ones, or -1. */
+    index,
+    isFirst: index <= 0,
+    isLast: index === -1 || index === steps.length - 1,
+    completed,
+    goTo: (step: StepDef) => setCurrentId(step.id),
+    complete: (step: StepDef) => setCompleted((previous) => (previous.has(step.id) ? previous : new Set(previous).add(step.id))),
+  };
+}
 
 function EditForm({
   definition,
@@ -253,7 +278,9 @@ function EditForm({
   const state = useFormState(definition, registry, initialValues, onChange, messages);
   // Hidden fields and sections are not rendered; field values stay in state (D15).
   const visibility = useMemo(() => getFormVisibility(definition, state.values, registry), [definition, state.values, registry]);
+  const wizard = useWizard(definition, visibility);
   const idPrefix = useId();
+  const stepHeadingId = (step: StepDef) => `${idPrefix}-step-${step.id}-heading`;
   const controlId = (field: FieldDef, scope: ItemScope | undefined) =>
     scope ? `${idPrefix}-${scope.repeat.id}-${scope.key}-${field.id}` : `${idPrefix}-${field.id}`;
   const itemIds = (repeat: RepeatDef, key: string) => {
@@ -301,6 +328,9 @@ function EditForm({
       const keys = state.itemKeys(pending.repeat.id);
       const key = keys[pending.index] ?? keys[pending.index - 1];
       target = byId(key ? itemIds(pending.repeat, key).heading : undefined) ?? byId(repeatIds(pending.repeat).add);
+    } else if (pending.kind === 'path') {
+      focusPath(pending.path);
+      return;
     } else {
       const element = byId(pending.id);
       target = element && !(element as HTMLButtonElement).disabled ? element : byId(pending.fallback);
@@ -308,9 +338,51 @@ function EditForm({
     target?.focus();
   });
 
+  /** Shows a step and moves focus to its heading, announcing "Step N of M: Title". */
+  function showStep(step: StepDef) {
+    const position = wizard.steps.indexOf(step);
+    wizard.goTo(step);
+    pendingFocus.current = { kind: 'element', id: stepHeadingId(step), fallback: '' };
+    announce(messages.stepAnnouncement(position + 1, wizard.steps.length, step.title));
+  }
+
+  /** Next: validates the current step's values (and its groups), then advances, or stays and focuses the first error. */
+  function goNext(step: StepDef) {
+    const paths = new Set([
+      ...locateValues(definition, state.values).filter((location) => location.steps.some((s) => s.id === step.id)).map((location) => location.path),
+      ...formRepeats(step).map(({ repeat }) => repeat.id),
+    ]);
+    state.touch([...paths]);
+    // Errors come in page order (see `validateForm`).
+    const firstInvalid = Object.keys(state.errors).find((path) => paths.has(path));
+    if (firstInvalid !== undefined) {
+      focusPath(firstInvalid);
+      return;
+    }
+    wizard.complete(step);
+    showStep(wizard.steps[wizard.index + 1]!);
+  }
+
+  /** The visible step a value path belongs to, if any. */
+  function stepOfPath(path: string): StepDef | undefined {
+    const stepId =
+      formRepeats(definition).find(({ repeat }) => repeat.id === path)?.steps[0]?.id ??
+      locateValues(definition, state.values).find((location) => location.path === path)?.steps[0]?.id;
+    return wizard.steps.find((step) => step.id === stepId);
+  }
+
+  function goBack() {
+    if (!state.isSubmitting && wizard.index > 0) showStep(wizard.steps[wizard.index - 1]!);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state.isSubmitting) return;
+    // In a wizard a submit from any step but the last (Next, or Enter in a field) is Next.
+    if (wizard.enabled && wizard.current && !wizard.isLast) {
+      goNext(wizard.current);
+      return;
+    }
     // A file still uploading is not part of the values yet, so submitting now would silently drop it.
     if (uploads.size > 0) {
       for (const refuse of [...uploads.values()]) refuse();
@@ -324,7 +396,16 @@ function EditForm({
     // Errors come in page order (see `validateForm`).
     const firstInvalid = Object.keys(errors)[0];
     if (firstInvalid !== undefined) {
-      focusPath(firstInvalid);
+      const step = wizard.enabled ? stepOfPath(firstInvalid) : undefined;
+      if (step && step !== wizard.current) {
+        // The control is not in the DOM yet: show its step, then focus it after that render.
+        const position = wizard.steps.indexOf(step);
+        wizard.goTo(step);
+        pendingFocus.current = { kind: 'path', path: firstInvalid };
+        announce(messages.stepAnnouncement(position + 1, wizard.steps.length, step.title));
+      } else {
+        focusPath(firstInvalid);
+      }
       return;
     }
     if (!onSubmit) return;
@@ -480,6 +561,44 @@ function EditForm({
 
   const { Root, SubmitButton } = components;
   const hasRepeats = formRepeats(definition).length > 0;
+  const { Steps, StepNav } = components;
+  const submitButton = (
+    <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
+      {submitLabel ?? messages.submit}
+    </SubmitButton>
+  );
+  if (wizard.enabled) {
+    const { current } = wizard;
+    return (
+      <FormMessagesProvider messages={messages}>
+        <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
+          <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
+            <Steps
+              step={current}
+              title={current?.title}
+              description={current?.description}
+              headingId={current ? stepHeadingId(current) : ''}
+              index={wizard.index + 1}
+              count={wizard.steps.length}
+              announcement={announcement}
+            >
+              {current && renderItems(current.fields, 1, 2, undefined)}
+            </Steps>
+            <StepNav
+              isFirst={wizard.isFirst}
+              isLast={wizard.isLast}
+              onBack={goBack}
+              backLabel={messages.back}
+              nextLabel={messages.next}
+              isSubmitting={state.isSubmitting}
+              disabled={disabled}
+              submit={submitButton}
+            />
+          </Root>
+        </UploadProvider>
+      </FormMessagesProvider>
+    );
+  }
   return (
     <FormMessagesProvider messages={messages}>
       <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
@@ -490,9 +609,7 @@ function EditForm({
             {announcement}
           </div>
         )}
-        <SubmitButton isSubmitting={state.isSubmitting} disabled={disabled}>
-          {submitLabel ?? messages.submit}
-        </SubmitButton>
+        {submitButton}
       </Root>
       </UploadProvider>
     </FormMessagesProvider>

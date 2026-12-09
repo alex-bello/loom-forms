@@ -128,6 +128,41 @@ export interface SectionProps {
   children: ReactNode;
 }
 
+/** Edit mode, wizard layout: the current step, with the live region that announces step changes. */
+export interface StepsProps {
+  /** The current step, or `undefined` when no step is visible (then render only the live region). */
+  step: StepDef | undefined;
+  title: string | undefined;
+  description: string | undefined;
+  /** Put this id on the step heading; it takes focus (`tabIndex={-1}`) after a step change. */
+  headingId: string;
+  /** 1-based position of the step among the visible steps. */
+  index: number;
+  /** How many steps are visible. */
+  count: number;
+  /** The text for a polite live region (`role="status"`); keep that element mounted. */
+  announcement: string;
+  /** The step's visible fields, sections and groups. */
+  children: ReactNode;
+}
+
+/** Edit mode, wizard layout: Back, Next and Submit. */
+export interface StepNavProps {
+  /** True on the first visible step (or when none is visible): no Back. */
+  isFirst: boolean;
+  /** True on the last visible step (or when none is visible): Submit instead of Next. */
+  isLast: boolean;
+  /** Goes to the previous visible step without validating. */
+  onBack(): void;
+  backLabel: string;
+  /** Next is a submit button: the form's submit handler validates the step and advances (so Enter in a field works too). */
+  nextLabel: string;
+  isSubmitting: boolean;
+  disabled: boolean;
+  /** The form's `SubmitButton`, to render when `isLast`. */
+  submit: ReactNode;
+}
+
 /** Display mode: a section of the read-only view. */
 export interface DisplaySectionProps {
   /** The section, or the step when a standard (non-wizard) form shows a step as a titled section. */
@@ -288,6 +323,10 @@ export interface FormComponents {
   UnknownField: ComponentType<UnknownFieldProps>;
   /** Edit mode: a section (`<fieldset>` with a column grid by default). */
   Section: ComponentType<SectionProps>;
+  /** Edit mode, wizard layout: the current step and the live region. */
+  Steps: ComponentType<StepsProps>;
+  /** Edit mode, wizard layout: Back, Next and Submit. */
+  StepNav: ComponentType<StepNavProps>;
   /** Display mode: the container of the read-only view. */
   DisplayRoot: ComponentType<DisplayRootProps>;
   /** Display mode: a run of consecutive fields (`<dl>` by default). */

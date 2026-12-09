@@ -70,6 +70,8 @@ export interface FormState {
    * from under the pointer and lose the click (see `pointerPress.ts`).
    */
   blur(path: string): void;
+  /** Marks value paths as left straight away (a wizard's Next), so their errors show. */
+  touch(paths: readonly string[]): void;
   /** Stable keys for a repeating group's items, in item order; they follow items when others are removed or moved. */
   itemKeys(repeatId: string): readonly string[];
   /** Appends a new item (with its fields' defaults) and returns its key. */
@@ -254,6 +256,8 @@ export function useFormState(
     [applyHeld],
   );
 
+  const touch = useCallback((ids: readonly string[]) => dispatch({ type: 'blurMany', ids }), []);
+
   const attemptSubmit = useCallback(() => {
     dispatch({ type: 'submitAttempt' });
     const values = valuesRef.current;
@@ -275,6 +279,7 @@ export function useFormState(
     visibleError,
     setValue,
     blur,
+    touch,
     itemKeys,
     addItem,
     removeItem,

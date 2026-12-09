@@ -209,6 +209,30 @@
 .lf-display-repeat-item { display: grid; gap: 0.5rem; }
 
 /*
+ * Wizard layout (layout: "wizard"): one step at a time. The step heading takes
+ * focus after a step change, so it gets a visible focus ring. Logical
+ * properties and flex keep the buttons in reading order in right-to-left pages.
+ */
+.lf-steps { display: grid; gap: var(--lf-gap); }
+.lf-step { display: grid; gap: 0.5rem; min-width: 0; container-type: inline-size; }
+.lf-steps .lf-step-title { margin: 0; font-size: 1.1rem; font-weight: 600; }
+.lf-steps .lf-step-title:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 2px; border-radius: 2px; }
+.lf-step-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.lf-step-nav > .lf-submit { margin-inline-start: auto; }
+.lf-step-back {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font: inherit;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  cursor: pointer;
+}
+.lf-step-back:focus-visible, .lf-step-next:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 1px; }
+.lf-step-back:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/*
  * Forced colors (Windows High Contrast and similar): the system replaces the
  * colours above, so anything drawn only with a background or colour gets a
  * border or outline in a system colour instead.
@@ -228,6 +252,9 @@
   .lf-repeat-button, .lf-repeat-add { border-color: ButtonText; color: ButtonText; }
   .lf-repeat-button:disabled, .lf-repeat-add:disabled { color: GrayText; border-color: GrayText; }
   .lf-repeat[data-invalid] > .lf-repeat-add { border-style: dashed; border-width: 2px; }
+  .lf-step-back { border-color: ButtonText; color: ButtonText; }
+  .lf-step-back:disabled { color: GrayText; border-color: GrayText; }
+  .lf-steps .lf-step-title:focus-visible { outline-color: Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {

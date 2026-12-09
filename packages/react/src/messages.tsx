@@ -12,6 +12,12 @@ export interface FormMessages extends CoreMessages {
   submit: string;
   /** For submit buttons that show progress while `onSubmit` is pending. */
   submitting: string;
+  /** The wizard button that goes to the next step (and validates the current one). */
+  next: string;
+  /** The wizard button that goes back to the previous step. */
+  back: string;
+  /** Announced (and not shown) after a wizard changes step: `step` and `total` count visible steps, from 1. */
+  stepAnnouncement(step: number, total: number, title: string): string;
   /** Shown in the read-only view for unanswered fields. `<Form emptyText>` wins over it. */
   emptyValue: string;
   /** The empty first option of a dropdown without its own `placeholder`. */
@@ -75,6 +81,9 @@ export const defaultFormMessages: FormMessages = {
   ...defaultCoreMessages,
   submit: 'Submit',
   submitting: 'Submitting…',
+  next: 'Next',
+  back: 'Back',
+  stepAnnouncement: (step, total, title) => `Step ${step} of ${total}: ${title}`,
   emptyValue: '—',
   selectPlaceholder: 'Select…',
   notSet: 'Not set',

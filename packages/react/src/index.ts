@@ -39,6 +39,8 @@ export {
   type RepeatItemProps,
   type RepeatProps,
   type SectionProps,
+  type StepNavProps,
+  type StepsProps,
   type SubmitButtonProps,
   type UnknownFieldProps,
   type UploadErrorHandler,

@@ -12,10 +12,25 @@ import type {
   RepeatItemProps,
   RepeatProps,
   SectionProps,
+  StepNavProps,
+  StepsProps,
   SubmitButtonProps,
   UnknownFieldProps,
 } from './types';
 import { useFormMessages } from './messages';
+
+/** Visually hidden but read by screen readers; inline so it works without the stylesheet. */
+export const visuallyHidden: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
 
 /** Exposes a grid span to stylesheets as `--lf-span`; nothing for the default of 1. */
 const spanStyle = (span: number): CSSProperties | undefined =>
@@ -146,6 +161,51 @@ function DefaultSection({ section, title, description, columns, children }: Sect
       {description && <p className="lf-section-description">{description}</p>}
       {body}
     </fieldset>
+  );
+}
+
+/**
+ * The wizard's current step: a region named by its heading (an `h3`, under the
+ * form title's `h2`), which takes focus after a step change, and the polite
+ * live region that announces "Step N of M: Title". The live region stays
+ * mounted so changes to it are announced.
+ */
+function DefaultSteps({ step, title, description, headingId, announcement, children }: StepsProps) {
+  return (
+    <div className="lf-steps">
+      <div role="status" className="lf-announcer" style={visuallyHidden}>
+        {announcement}
+      </div>
+      {step && (
+        <section className="lf-step" data-step={step.id} aria-labelledby={headingId}>
+          <h3 id={headingId} className="lf-step-title" tabIndex={-1}>
+            {title}
+          </h3>
+          {description && <p className="lf-section-description">{description}</p>}
+          <div className="lf-section-body">{children}</div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Back (not a submit), then Next (a submit, so Enter in a field acts as Next) or, on the last step, the form's submit button. */
+function DefaultStepNav({ isFirst, isLast, onBack, backLabel, nextLabel, isSubmitting, disabled, submit }: StepNavProps) {
+  return (
+    <div className="lf-step-nav">
+      {!isFirst && (
+        <button type="button" className="lf-step-back" onClick={onBack} disabled={disabled || isSubmitting}>
+          {backLabel}
+        </button>
+      )}
+      {isLast ? (
+        submit
+      ) : (
+        <button type="submit" className="lf-submit lf-step-next" disabled={disabled || isSubmitting}>
+          {nextLabel}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -320,6 +380,8 @@ export const defaultComponents: FormComponents = {
   SubmitButton: DefaultSubmitButton,
   UnknownField: DefaultUnknownField,
   Section: DefaultSection,
+  Steps: DefaultSteps,
+  StepNav: DefaultStepNav,
   DisplayRoot: DefaultDisplayRoot,
   DisplayList: DefaultDisplayList,
   DisplayField: DefaultDisplayField,
