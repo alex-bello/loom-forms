@@ -98,6 +98,14 @@ describe('the file type', () => {
       ['a name with a trailing space', ref({ name: 'a.pdf ' })],
       ['an id with a space', ref({ id: 'a\u00A0b' })],
       ['a type with an ideographic space', ref({ type: 'text/plain\u3000' })],
+      ['a name with an em space between characters', ref({ name: 'a\u2003b.pdf' })],
+      ['a name with a thin space between characters', ref({ name: 'a\u2009b.pdf' })],
+      ['a name with an ogham space mark', ref({ name: 'a\u1680b.pdf' })],
+      ['a name with a medium mathematical space', ref({ name: 'a\u205Fb.pdf' })],
+      ['invoice.pdf, 200 spaces and .exe', ref({ name: `invoice.pdf${' '.repeat(200)}.exe` })],
+      ['a name with a run of 5 spaces', ref({ name: `a${' '.repeat(5)}b.pdf` })],
+      ['a name with a run of 5 mixing the four kinds', ref({ name: 'a \u00A0\u202F\u3000 b.pdf' })],
+      ['a name with a run of 5 no-break spaces', ref({ name: `a${'\u00A0'.repeat(5)}b.pdf` })],
       ['an id with a number sign', ref({ id: 'a\u0600b' })],
       ['a name with a joiner between a letter and a digit', ref({ name: '1\u200D2.pdf' })],
       ['an id with a control character', ref({ id: 'up\tload' })],
@@ -150,6 +158,36 @@ describe('the file type', () => {
         '.pdf', // dotfiles and bare extensions have visible characters
       ]) {
         expect(isFileRef(ref({ name })), name).toBe(true);
+      }
+    });
+
+    it('accepts a macOS screenshot name and runs of up to 4 spaces through every entry point', () => {
+      for (const name of [
+        'Screenshot 2026-12-09 at 5.26.37\u202FPM.png',
+        `a${' '.repeat(4)}b.pdf`,
+        `a${'\u00A0'.repeat(4)}b.pdf`,
+        `a${'\u3000'.repeat(4)}b.pdf`,
+        'a \u00A0\u202F\u3000b.pdf', // four of the allowed kinds
+        'a  b  c.pdf', // two runs of 2 are separate runs
+      ]) {
+        expect(isFileRef(ref({ name })), name).toBe(true);
+        expect(run(file(), ref({ name })), name).toBeUndefined();
+        expect(fileNameProblem(name), name).toBeUndefined();
+      }
+    });
+
+    it('judges other spaces and long runs by fileNameProblem and fileRefProblem too', () => {
+      for (const name of ['a\u2003b.pdf', 'a\u2009b.pdf', `invoice.pdf${' '.repeat(200)}.exe`, `a${' '.repeat(5)}b.pdf`, 'a \u00A0\u202F\u3000 b.pdf']) {
+        expect(fileNameProblem(name), name).toBeDefined();
+        expect(fileRefProblem(ref({ name })), name).toBeDefined();
+        expect(isFileRef(ref({ name })), name).toBe(false);
+      }
+    });
+
+    it('leaves the id and type rules as they were: a plain space only, no cap on runs', () => {
+      expect(isFileRef(ref({ id: 'a b', type: 'text/x a' }))).toBe(true);
+      for (const over of [{ id: 'a\u202Fb' }, { id: 'a\u2003b' }, { type: 'a\u00A0b' }, { type: 'a\u2009b' }]) {
+        expect(fileRefProblem(ref(over))).toMatch(/space other than a plain space/);
       }
     });
 

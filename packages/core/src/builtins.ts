@@ -339,8 +339,18 @@ const FILE_NAME_ALLOWED = new RegExp(
  */
 const FILE_BLANK = /[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180D\u2800\u3164\uFFA0]/;
 
-/** A space other than the plain one (no-break, ideographic, thin ...). Fine inside a name (macOS puts U+202F before AM and PM), not in an id or type. */
+/** A space other than the plain one (no-break, ideographic, thin ...). Not allowed in an id or type. */
 const FILE_ODD_SPACE = /(?! )\p{Zs}/u;
+
+/**
+ * A space in a name that is not one of the four allowed kinds (plain, no-break U+00A0, narrow
+ * no-break U+202F, which macOS puts before AM and PM, and ideographic U+3000): en and em spaces,
+ * thin and hair spaces and the like cannot carry a hidden choice of 17 code points per space.
+ */
+const FILE_NAME_ODD_SPACE = /[^ \u00A0\u202F\u3000\P{Zs}]/u;
+
+/** More than four allowed spaces in a row (of any mix of the four kinds): `invoice.pdf` + 200 spaces + `.exe` reads as `invoice.pdf`. */
+const FILE_NAME_SPACE_RUN = /[ \u00A0\u202F\u3000]{5}/;
 
 /** A combining mark with nothing to attach to, and more than eight in a row. */
 const FILE_STRAY_MARK = /(?<![\p{L}\p{N}\p{P}\p{S}\p{M}])\p{M}|\p{M}{9,}/u;
@@ -371,6 +381,7 @@ function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' |
   }
   if (kind !== 'name' && FILE_ODD_SPACE.test(text)) return `${label} contains a space other than a plain space`;
   if (kind === 'name') {
+    if (FILE_NAME_ODD_SPACE.test(text) || FILE_NAME_SPACE_RUN.test(text)) return `${label} contains a control, invisible or text-direction character`;
     if (text !== text.trim()) return `${label} starts or ends with a space`;
     if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(text)) return `${label} has no visible character`;
   }
@@ -380,8 +391,8 @@ function fileTextProblem(label: string, text: unknown, max: number, kind: 'id' |
 /**
  * Why a file name cannot be used in a reference, or `undefined` when it can: empty, too long,
  * made of invisible characters, holding control, format, text-direction or blank-filler characters,
- * a combining mark or variation selector with nothing to attach to, or a leading or trailing space.
- * Spaces of any kind inside a name are fine.
+ * a combining mark or variation selector with nothing to attach to, a leading or trailing space,
+ * a space other than U+0020, U+00A0, U+202F and U+3000, or more than four of those in a row.
  * Use it to ask the user to rename a file before uploading it.
  */
 export function fileNameProblem(name: string): string | undefined {
