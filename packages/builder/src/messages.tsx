@@ -145,6 +145,7 @@ export interface BuilderMessages {
   disabled: string;
   span: string;
   spanDescription: string;
+  spanNoEffect: string;
   columns: string;
   columnsDescription: string;
   validation: string;
@@ -351,6 +352,7 @@ export const defaultBuilderMessages: BuilderMessages = {
   disabled: 'Disabled',
   span: 'Column span',
   spanDescription: 'Columns this field spans in its section (1–4).',
+  spanNoEffect: 'No effect yet: the span only applies once the container has more than one column.',
   columns: 'Columns',
   columnsDescription: 'Grid columns for this section (1–4).',
   validation: 'Validation',

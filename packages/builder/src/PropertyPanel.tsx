@@ -63,7 +63,7 @@ function rulesSection(m: BuilderMessages): SectionDef {
  * fixed-width date string. Their bounds are `props.min` and `props.max`, under
  * the type's own settings.
  */
-function fieldPanel(m: BuilderMessages, withRules: boolean): FormDef {
+function fieldPanel(m: BuilderMessages, withRules: boolean, spanHasEffect: boolean): FormDef {
   return {
     id: 'lf-builder-field',
     version: 1,
@@ -74,11 +74,21 @@ function fieldPanel(m: BuilderMessages, withRules: boolean): FormDef {
       { id: 'placeholder', type: 'text', label: m.placeholder },
       { id: 'required', type: 'checkbox', label: m.required },
       { id: 'disabled', type: 'checkbox', label: m.disabled },
-      { id: 'span', type: 'number', label: m.span, description: m.spanDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },
+      { id: 'span', type: 'number', label: m.span, description: spanHasEffect ? m.spanDescription : m.spanNoEffect, validation: { min: 1, max: 4 }, props: { step: 1 } },
       ...(withRules ? [rulesSection(m)] : []),
     ],
   };
 }
+/**
+ * The columns a field's span is clamped to: the form's, a section's or a
+ * repeating group's `columns`, or 1 for a step (and for anything unset).
+ */
+function containerColumns(definition: FormDef, parent: string | null): number {
+  if (parent === null) return definition.columns ?? 1;
+  const container = findItem(definition, parent)?.item;
+  return container && (isSection(container) || isRepeat(container)) ? (container.columns ?? 1) : 1;
+}
+
 const FIELD_KEYS = ['id', 'label', 'description', 'placeholder', 'required', 'disabled', 'span', 'validation'] as const;
 /**
  * Without the rules section, `validation` is not a key of the panel either, so
@@ -595,7 +605,8 @@ function FieldProperties(props: PropertyPanelProps & { field: FieldDef }) {
   const renamedFrom = useRef(field.id).current;
   const messages = useBuilderMessages();
   const withRules = !isDateFieldType(field.type);
-  const panel = useMemo(() => fieldPanel(messages, withRules), [messages, withRules]);
+  const spanHasEffect = containerColumns(definition, findItem(definition, field.id)?.parent ?? null) > 1;
+  const panel = useMemo(() => fieldPanel(messages, withRules, spanHasEffect), [messages, withRules, spanHasEffect]);
   const keys = fieldKeys(withRules);
   const typeLabel = fieldType ? messages.typeLabel(fieldType.type, fieldType.label) : undefined;
 
