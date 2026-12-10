@@ -377,7 +377,7 @@ describe('the file type', () => {
       expect(fileRefProblem(ref({ id: '' }))).toMatch(/id is empty/);
       expect(fileRefProblem(ref({ name: 'x'.repeat(256) }))).toMatch(/longer than 255/);
       expect(fileRefProblem(ref({ name: 'a\u200B' }))).toMatch(/name contains a control, invisible/);
-      expect(fileRefProblem(ref({ name: '\uE000' }))).toMatch(/no visible character/);
+      expect(fileRefProblem(ref({ name: '\uE000' }))).toMatch(/invisible/);
       expect(fileRefProblem(ref({ name: 'a\u3164' }))).toMatch(/invisible/);
       expect(fileRefProblem(ref({ id: 'a\u3000b' }))).toMatch(/space other than a plain space/);
       expect(fileRefProblem(ref({ name: 'a\u0301'.slice(1) + '.pdf' }))).toMatch(/nothing to attach to/);
@@ -524,7 +524,7 @@ describe('fileNameProblemCode', () => {
     ['a leading space', ' a.pdf', 'edge-space', `${N} starts or ends with a space`],
     ['a trailing space', 'a.pdf ', 'edge-space', `${N} starts or ends with a space`],
     ['only an ideographic space', '\u3000', 'edge-space', `${N} starts or ends with a space`],
-    ['only a private-use character', '\uE000', 'no-visible-character', `${N} has no visible character`],
+    ['only a private-use character', '\uE000', 'invisible', `${N} contains a control, invisible or text-direction character`],
   ];
 
   it.each(cases)('gives the code for %s and leaves the text of fileNameProblem unchanged', (_label, name, code, text) => {
@@ -595,28 +595,58 @@ describe('accepted limits and by-design rules (documented in the core README)', 
   });
 });
 
-// These document what the filter does today, including holes. They are not endorsements: update
-// them when #123 is fixed. U+2065 is unassigned (Cn) and default-ignorable, permanently
-// reserved for that, so a Unicode upgrade does not flip the result.
-describe('known limits (open issue #123)', () => {
-  it('accepts unassigned default-ignorable code points anywhere, in any number, in a name, id and type (#123)', () => {
-    const hidden = '\u2065';
-    expect(/\p{Cn}/u.test(hidden)).toBe(true);
-    expect(fileNameProblem(`a${hidden}.pdf`)).toBeUndefined();
-    expect(fileNameProblem(`a${hidden.repeat(100)}.pdf`)).toBeUndefined();
-    expect(isFileRef(ref({ id: `up${hidden}load`, type: `text/${hidden}plain` }))).toBe(true);
-    expect(isFileRef(ref({ name: `${hidden}a.pdf` }))).toBe(true);
-  });
+describe('unassigned, noncharacter and private-use code points, and selectors after U+302A (#123)', () => {
+  // U+2065 and U+E01F0 are unassigned default-ignorable (permanently reserved), U+FFFF and U+FDD0 are
+  // noncharacters, U+E000 and U+F0000 are private use.
+  const hidden = ['\u2065', '\uFFFF', '\uFDD0', '\uE000', '\u{F0000}', '\u{E01F0}'];
 
-  it('accepts private-use and noncharacter code points anywhere, in any number, in a name, id and type (#123 and private use)', () => {
-    for (const hidden of ['\uE000', '\uFFFF', '\u{F0000}']) {
-      expect(fileNameProblem(`a${hidden.repeat(50)}.pdf`)).toBeUndefined();
-      expect(isFileRef(ref({ id: `up${hidden}load`, type: `text/${hidden}plain` }))).toBe(true);
+  it.each(hidden)('refuses %j in a name, id and type, alone and 50 in a row, as invisible', (c) => {
+    expect(/[\p{Cn}\p{Co}]/u.test(c)).toBe(true);
+    for (const text of [c, c.repeat(50)]) {
+      expect(fileNameProblem(`a${text}.pdf`)).toBeDefined();
+      expect(fileNameProblemCode(`a${text}.pdf`)).toBe('invisible');
+      expect(fileNameProblemCode(`${text}a.pdf`)).toBe('invisible');
+      expect(isFileRef(ref({ name: `a${text}.pdf` }))).toBe(false);
+      expect(isFileRef(ref({ id: `up${text}load` }))).toBe(false);
+      expect(isFileRef(ref({ type: `text/${text}plain` }))).toBe(false);
+      expect(fileRefProblem(ref({ id: `up${text}load` }))).toMatch(/invisible/);
+      expect(fileRefProblem(ref({ type: `text/${text}plain` }))).toMatch(/invisible/);
     }
   });
 
-  it('accepts a selector after a U+302A mark (#123)', () => {
-    expect(fileNameProblem('\u3042\u302A\uFE00.pdf')).toBeUndefined();
+  it('refuses an unassigned code point after Han as invisible', () => {
+    expect(fileNameProblemCode('\u6F22\u{E01F0}.pdf')).toBe('invisible');
+  });
+
+  it('still accepts assigned characters next to the refused ranges', () => {
+    // Assigned characters beside unassigned or private-use ranges (U+FDCF and U+FDF0 flank the noncharacters U+FDD0-FDEF).
+    for (const c of ['\u00E9', '\u{1F600}', '\u2070', '\uFFFD', '\u{1F9D1}', '\uFFEE', '\uD7A3', '\uF900', '\uFDCF', '\uFDF0', '\u{10000}']) {
+      expect(/[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Zl}\p{Zp}]/u.test(c)).toBe(false);
+      expect(fileNameProblem(`a${c}.pdf`)).toBeUndefined();
+      expect(isFileRef(ref({ id: `up${c}load`, type: `text/${c}plain` }))).toBe(true);
+    }
+    expect(fileNameProblem('caf\u00E9.pdf')).toBeUndefined();
+  });
+
+  it('still accepts the emoji tag flags and ZWJ sequences, which hold assigned format characters', () => {
+    expect(fileNameProblem('\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}.pdf')).toBeUndefined();
+    expect(fileNameProblem('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}.pdf')).toBeUndefined();
+  });
+
+  it('refuses a selector after a U+302A mark as a stray mark, and still accepts one after kana', () => {
+    expect(fileNameProblem('\u3042\u302A\uFE00.pdf')).toBeDefined();
+    expect(fileNameProblemCode('\u3042\u302A\uFE00.pdf')).toBe('stray-mark');
+    expect(fileNameProblemCode('\u3042\u302D\uFE00.pdf')).toBe('stray-mark');
+    // U+302E and U+302F are Hangul tone marks (Script=Hangul and marks): a selector after them is refused too.
+    for (const mark of ['\u302E', '\u302F']) {
+      expect(fileNameProblemCode(`\u3042${mark}\uFE00.pdf`)).toBe('stray-mark');
+      expect(fileNameProblemCode(`\uD55C${mark}\uFE00.pdf`)).toBe('stray-mark');
+      expect(fileNameProblemCode(`\u6F22${mark}\u{E0100}.pdf`)).toBe('stray-mark');
+    }
+    expect(fileNameProblem('\u3042\uFE00.pdf')).toBeUndefined();
+    expect(fileNameProblem('\u3001\uFE00.pdf')).toBeUndefined();
+    expect(fileNameProblem('\u3030\uFE00.pdf')).toBeUndefined();
+    expect(fileNameProblem('\u3029\uFE00.pdf')).toBeUndefined();
   });
 });
 

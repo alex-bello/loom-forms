@@ -306,11 +306,17 @@ const FILE_KEYS = ['id', 'name', 'size', 'type'];
 /**
  * Characters that have no place in an id, name or type: control characters (C0, DEL, C1),
  * invisible format characters (zero-width and word joiners, the byte order mark, soft hyphen,
- * direction marks and overrides, tag characters), and line and paragraph separators. A name
- * with them can split a line of text output, hide text, or make `evil<RLO>gpj.exe` read as
- * `evilexe.jpg`.
+ * direction marks and overrides, tag characters), line and paragraph separators, and every unassigned
+ * or noncharacter (`\p{Cn}`) and private-use (`\p{Co}`) code point. A name with them can split a line
+ * of text output, hide text, or make `evil<RLO>gpj.exe` read as `evilexe.jpg`; unassigned and private-use
+ * code points carry about 17 bits each and render as nothing or a box (#123).
+ *
+ * Accepted limit: `\p{Cn}` depends on the Unicode table of the runtime. A runtime with an older table
+ * refuses a character that a newer one has since assigned (a recent emoji, say), so a browser and a
+ * server on different versions can disagree about a stored reference. This is accepted; there is no
+ * bundled Unicode table.
  */
-const FILE_UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const FILE_UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Zl}\p{Zp}]/u;
 
 /** A surrogate half with no partner: it is not text, and encoders turn it into U+FFFD or reject it. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -409,16 +415,18 @@ const FILE_STRAY_MARK = /(?<![\p{L}\p{N}\p{P}\p{S}\p{M} \u00A0\u202F\u3000])\p{M
 /**
  * A variation selector that does not follow what it varies, or follows another: at most one
  * per base. U+FE00-FE0F are allowed only after an emoji, a digit or `#` or `*` (keycaps), a Han,
- * kana or Hangul character, CJK punctuation (U+3001-303F) or a non-ASCII math symbol (`\p{Sm}`
+ * kana or Hangul character, CJK punctuation (U+3001-3029 and U+3030-303F, not the combining marks
+ * U+302A-302F) or a non-ASCII math symbol (`\p{Sm}`
  * outside ASCII, such as U+2268; ASCII `+ < = > | ~` are not bases). The supplementary selectors
  * U+E0100-E01EF are allowed only after a Han character. Several in a row can carry hidden data.
  *
- * Known limits, accepted for now (#123): U+3001-303F also holds the combining marks U+302A-302F, so
- * one selector after such a mark (`あ〪︀`) passes; and an unassigned code point after Han, such as
- * U+E01F0, is not a selector, so no rule here rejects it. More widely, no rule rejects any `\p{Cn}` or
- * `\p{Co}` code point, in a name, id or type.
+ * Known limit: more than one selector per base is refused, but a total cap on selectors is not
+ * enforced (see the README). A selector after a mark that is itself Han, kana or Hangul script is the base
+ * rule's business: U+302A-302F are refused explicitly (U+302E and U+302F are Hangul-script marks), the Han marks
+ * U+16FF0 and U+16FF1 are not (accepted, one selector at most). An unassigned code point after Han, such as U+E01F0, is not a selector;
+ * `FILE_UNSAFE_CHARACTER` refuses it (`\p{Cn}`).
  */
-const FILE_STRAY_SELECTOR = /(?<![\p{Extended_Pictographic}\d#*\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3001-\u303F]|(?=\P{ASCII})\p{Sm})[\uFE00-\uFE0F]|(?<!\p{Script=Han})[\u{E0100}-\u{E01EF}]/u;
+const FILE_STRAY_SELECTOR = /(?<=[\u302A-\u302F])[\uFE00-\uFE0F]|(?<![\p{Extended_Pictographic}\d#*\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3001-\u3029\u3030-\u303F]|(?=\P{ASCII})\p{Sm})[\uFE00-\uFE0F]|(?<!\p{Script=Han})[\u{E0100}-\u{E01EF}]/u;
 
 /** The longest `id`, `name` and `type` of a file reference (255 is also the longest MIME type and file name most systems allow). */
 export const MAX_FILE_ID_LENGTH = 256;
@@ -537,7 +545,7 @@ export function fileRefProblem(value: unknown): string | undefined {
  * `name` within the length limits above, a `type` within its limit, and a size that is
  * a whole number of bytes. No text may hold a control, invisible format, text-direction or
  * blank-filler character or a broken surrogate (a `name` may hold a Hangul filler inside an archaic
- * syllable, see below; unassigned and private-use code points are not checked, #123). An `id` or `type` also allows no combining mark
+ * syllable, see below; unassigned and private-use code points are refused as invisible, #123). An `id` or `type` also allows no combining mark
  * and no space but U+0020. A `name`:
  *
  * - may hold a zero-width non-joiner or joiner only after a letter (and its marks) of Arabic,
@@ -555,9 +563,10 @@ export function fileRefProblem(value: unknown): string | undefined {
  * This is not a covert-channel defence. Up to eight marks per base, each one of hundreds of marks, and
  * one selector per base can carry about 100 bits per base (\p{M} has about 2,500 code points, 11 bits each)
  * and thousands of bits (hundreds of bytes) per name by design (a total cap would reject long Thai and Indic
- * names; only the length limit bounds it). Every unassigned (\p{Cn}, some of which a later Unicode version
- * assigns), private-use (\p{Co}) and noncharacter code point passes anywhere, in any number, in a name, id
- * and type (#123 tracks the unassigned ones). The limits keep a hand-built answer from flooding storage or output.
+ * names; only the length limit bounds it). Every unassigned (\p{Cn}), private-use (\p{Co}) and
+ * noncharacter code point is refused as invisible in a name, id and type (#123); because \p{Cn} follows the
+ * runtime's Unicode table, an older runtime also refuses a character a newer Unicode version assigned, so a
+ * browser and a server can disagree about such a reference (accepted). The limits keep a hand-built answer from flooding storage or output.
  * A server must call this on every reference it receives: the client check is not enforcement.
  *
  * This checks the shape only. `id` and `name` are still untrusted text: never use `name` as a
