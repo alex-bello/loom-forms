@@ -365,15 +365,26 @@ const FILE_BLANK = /[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180D\u2800\u3164\uFF
 
 /**
  * The Hangul fillers U+115F (choseong filler) and U+1160 (jungseong filler) are blank, but an archaic
- * syllable that lacks its first or middle jamo is written with one: a filler, a vowel jamo and any
- * final jamo (`U+115F U+1161`), initial jamo and a filler (`U+1100 U+1160`), or both fillers and a
- * final jamo. Only these sequences are taken out of a name before `FILE_BLANK` is applied; a lone
- * filler, fillers beside a letter that does not make such a syllable, and a name of fillers stay
- * rejected. The check does not tell whether the jamo form a syllable that was ever used (that needs
- * a table), only that the filler stands in the place a missing jamo would. It is looser than a real
- * syllable (`U+1100 U+1160 U+1161` passes) and caps neither repetition nor how many fillers a name holds (#122).
+ * syllable that lacks its first or middle jamo is written with one. The shape is L{1,3} V{1,3} T{0,3}
+ * (initial, vowel and final jamo), with a filler standing in for the missing L or V: U+115F, one to
+ * three vowel jamo and up to three final jamo (`U+115F U+1161`); U+115F U+1160 and one to three final
+ * jamo; or one to three initial jamo, U+1160 and up to three final jamo (`U+1100 U+1160`). A match may
+ * not follow an initial jamo or be followed by a vowel or final jamo, so a longer run is not a
+ * syllable and its filler stays rejected (`U+1100 U+1160 U+1161` fails, and so do four vowels or four
+ * finals). Only these sequences are taken out of a name before `FILE_BLANK` is applied, and
+ * `fileTextReason` refuses a name with more than `FILE_HANGUL_FILLER_MAX` of them. A lone filler,
+ * fillers beside a letter that does not make such a syllable, and a name of fillers stay rejected.
+ * The check does not tell whether the jamo form a syllable that was ever used (that needs a table),
+ * only that the filler stands in the place a missing jamo would. The run bound of three is the
+ * longest cluster of jamo in one syllable component that Old Hangul uses (a starting value: raise it only for a real syllable that needs it). The bounds exist because a filler is invisible:
+ * `U+1100 U+1160` renders as `U+1100`, so each syllable could carry a hidden bit (#122). Fillers are
+ * not covered by the "no total cap on marks or selectors" decision (#81).
  */
-const FILE_HANGUL_FILLER_SYLLABLE = /\u115F(?:[\u1161-\u11A7\uD7B0-\uD7C6]+[\u11A8-\u11FF\uD7CB-\uD7FB]*|\u1160[\u11A8-\u11FF\uD7CB-\uD7FB]+)|[\u1100-\u115E\uA960-\uA97C]+\u1160[\u11A8-\u11FF\uD7CB-\uD7FB]*/g;
+const FILE_HANGUL_FILLER_SYLLABLE =
+  /(?<![\u1100-\u115F\uA960-\uA97C])(?:\u115F(?:[\u1161-\u11A7\uD7B0-\uD7C6]{1,3}[\u11A8-\u11FF\uD7CB-\uD7FB]{0,3}|\u1160[\u11A8-\u11FF\uD7CB-\uD7FB]{1,3})|[\u1100-\u115E\uA960-\uA97C]{1,3}\u1160[\u11A8-\u11FF\uD7CB-\uD7FB]{0,3})(?![\u1161-\u11FF\uD7B0-\uD7C6\uD7CB-\uD7FB])/g;
+
+/** The most filler syllables a name may hold (each can still vary in shape and length, so a few bits each). A name with more reads as invisible. */
+const FILE_HANGUL_FILLER_MAX = 4;
 
 /** A space other than the plain one (no-break, ideographic, thin ...). Not allowed in an id or type. */
 const FILE_ODD_SPACE = /(?! )\p{Zs}/u;
@@ -449,7 +460,9 @@ function fileTextReason(label: string, text: unknown, max: number, kind: 'id' | 
   if (LONE_SURROGATE.test(text)) return { code: 'broken-character', text: `${label} has a broken character` };
   // Only a name may hold the few format characters real names need.
   const checked = kind === 'name' ? text.replace(FILE_NAME_ALLOWED, '') : text;
-  const unfilled = kind === 'name' ? text.replace(FILE_HANGUL_FILLER_SYLLABLE, '') : text;
+  // Strip filler syllables, but keep them (so their fillers are refused) when a name holds too many.
+  const fillerSyllables = kind === 'name' ? text.match(FILE_HANGUL_FILLER_SYLLABLE) : null;
+  const unfilled = fillerSyllables && fillerSyllables.length <= FILE_HANGUL_FILLER_MAX ? text.replace(FILE_HANGUL_FILLER_SYLLABLE, '') : text;
   const invisible = `${label} contains a control, invisible or text-direction character`;
   if (FILE_UNSAFE_CHARACTER.test(checked) || FILE_BLANK.test(unfilled)) {
     // A joiner is the only offender when nothing else in the name is unsafe or blank.

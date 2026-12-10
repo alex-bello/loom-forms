@@ -230,6 +230,15 @@ describe('the file type', () => {
         ['a jungseong filler with no initial jamo', 'a\u1160.pdf'],
         ['a choseong filler with no vowel jamo', '\u115F\u1100.pdf'],
         ['a choseong filler beside a vowel of another syllable', '\u1100\u115F.pdf'],
+        ['an initial jamo, a jungseong filler and a vowel jamo (not one syllable shape)', '\u1100\u1160\u1161.pdf'],
+        ['a choseong filler with four vowel jamo', '\u115F\u1161\u1161\u1161\u1161.pdf'],
+        ['a choseong filler, a vowel and four final jamo', '\u115F\u1161\u11A8\u11A8\u11A8\u11A8.pdf'],
+        ['four initial jamo with a jungseong filler', '\u1100\u1100\u1100\u1100\u1160.pdf'],
+        ['both fillers with four final jamo', '\u115F\u1160\u11A8\u11A8\u11A8\u11A8.pdf'],
+        ['both fillers and a vowel jamo', '\u115F\u1160\u1161.pdf'],
+        ['five filler syllables (one over the cap)', '\u115F\u1161'.repeat(5) + '.pdf'],
+        ['five mixed filler syllables', '\u1100\u1160 \u115F\u1161 \u1100\u1160 \u115F\u1161 \u1100\u1160.pdf'],
+        ['a long run of filler syllables', '\u115F\u1161'.repeat(50)],
       ];
       const accepted: Array<[string, string]> = [
         ['a kana with a selector', '\u3042\uFE00.pdf'],
@@ -247,7 +256,11 @@ describe('the file type', () => {
         ['a filler syllable with extended final jamo', '\u115F\u1161\uD7CB\uD7FB.pdf'],
         ['a filler syllable that is the whole name (accepted: the jamo are letters)', '\u115F\u1161'],
         ['a filler syllable that is the whole name, with an extension', '\u115F\u1161.pdf'],
-        ['a loose syllable with a jamo run in the middle', '\u1100\u1160\u1161.pdf'],
+        ['four filler syllables (the cap)', '\u115F\u1161'.repeat(4) + '.pdf'],
+        ['four filler syllables with a space between and a letter', '\u1100\u1160 \u115F\u1161 \u1100\u1160 \u115F\u1161x.pdf'],
+        ['a filler syllable with three vowels and three finals (the run bounds)', '\u115F\u1161\u1161\u1161\u11A8\u11A8\u11A8.pdf'],
+        ['three initial jamo with a jungseong filler and three finals', '\u1100\u1100\u1100\u1160\u11A8\u11A8\u11A8.pdf'],
+        ['both fillers with three final jamo', '\u115F\u1160\u11A8\u11A8\u11A8.pdf'],
         ['a Hangul syllable with a text selector', '\uAC00\uFE0E.pdf'],
         ['CJK punctuation with a selector', '\u3001\uFE00.pdf'],
         ['a math symbol with a selector', '\u2260\uFE00.pdf'],
@@ -583,9 +596,9 @@ describe('accepted limits and by-design rules (documented in the core README)', 
 });
 
 // These document what the filter does today, including holes. They are not endorsements: update
-// them when #122 and #123 are fixed. U+2065 is unassigned (Cn) and default-ignorable, permanently
+// them when #123 is fixed. U+2065 is unassigned (Cn) and default-ignorable, permanently
 // reserved for that, so a Unicode upgrade does not flip the result.
-describe('known limits (open issues #122, #123)', () => {
+describe('known limits (open issue #123)', () => {
   it('accepts unassigned default-ignorable code points anywhere, in any number, in a name, id and type (#123)', () => {
     const hidden = '\u2065';
     expect(/\p{Cn}/u.test(hidden)).toBe(true);
@@ -605,8 +618,30 @@ describe('known limits (open issues #122, #123)', () => {
   it('accepts a selector after a U+302A mark (#123)', () => {
     expect(fileNameProblem('\u3042\u302A\uFE00.pdf')).toBeUndefined();
   });
+});
 
-  it('accepts a repeated archaic filler syllable with no cap on repetition (#122)', () => {
-    expect(fileNameProblem('\u115F\u1161'.repeat(50))).toBeUndefined();
+describe('Hangul filler caps (#122)', () => {
+  it('accepts four filler syllables and refuses a fifth as invisible', () => {
+    expect(fileNameProblem('\u115F\u1161'.repeat(4))).toBeUndefined();
+    expect(fileNameProblem('\u115F\u1161'.repeat(5))).toBeDefined();
+    expect(fileNameProblemCode('\u115F\u1161'.repeat(5))).toBe('invisible');
+    expect(fileNameProblemCode('\u115F\u1161'.repeat(50))).toBe('invisible');
+  });
+
+  it('refuses an initial jamo, a jungseong filler and a vowel as invisible', () => {
+    expect(fileNameProblemCode('\u1100\u1160\u1161')).toBe('invisible');
+  });
+
+  it('refuses a filler syllable that follows an initial jamo, and a fifth syllable with text between', () => {
+    expect(fileNameProblemCode('\u1100\u115F\u1161.pdf')).toBe('invisible');
+    expect(fileNameProblemCode(('\u115F\u1161a').repeat(5))).toBe('invisible');
+    expect(fileNameProblem('\u1100\u1100\u1100\u1160.pdf')).toBeUndefined();
+  });
+
+  it('still accepts the existing archaic syllables and a mix at the cap', () => {
+    for (const name of ['\u115F\u1161', '\u115F\u1161\u11A8', '\u1100\u1160', '\u1100\u1160\u11A8', '\u115F\u1160\u11A8', '\uA960\u1160', '\u115F\uD7B0\uD7CB']) {
+      expect(fileNameProblem(name)).toBeUndefined();
+    }
+    expect(fileNameProblem('\u1100\u1160\u115F\u1161\u1100\u1160\u115F\u1160\u11A8')).toBeUndefined();
   });
 });
