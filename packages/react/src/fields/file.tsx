@@ -6,9 +6,9 @@ import { useUpload, useUploadErrorHandler, useUploadTracker } from '../upload';
 
 /** What the field is doing besides holding its value. `message` is shown, and announced through the status region. */
 type Activity =
-  | { kind: 'idle'; message: string; error: boolean }
+  | { kind: 'idle'; message: string; error: boolean; seq: number }
   | { kind: 'uploading'; file: File; message: string; error: false; fraction: number | undefined; refusals: number }
-  | { kind: 'failed'; file: File; message: string; error: true };
+  | { kind: 'failed'; file: File; message: string; error: true; seq: number };
 
 /**
  * The uploading state. Once a submit has been refused its message leads the status text until the
@@ -22,7 +22,7 @@ function uploadingActivity(file: File, fraction: number | undefined, refusals: n
   return { kind: 'uploading', file, message, error: false, fraction, refusals };
 }
 
-const IDLE: Activity = { kind: 'idle', message: '', error: false };
+const IDLE: Activity = { kind: 'idle', message: '', error: false, seq: 0 };
 
 /**
  * A file field in four states.
@@ -50,6 +50,9 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
   const run = useRef<{ id: number; abort: AbortController; release: () => void } | undefined>(undefined);
   const runs = useRef(0);
   const refocus = useRef(false);
+  // Each idle or failed status gets the next number, so the status element is new even for a repeated identical refusal.
+  const seq = useRef(0);
+  const nextSeq = () => ++seq.current;
   const [activity, setActivity] = useState<Activity>(IDLE);
   const latest = useRef(p.onChange);
   useLayoutEffect(() => {
@@ -118,7 +121,7 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
         // A logging hook must not break the field.
       }
       refocus.current = true;
-      setActivity({ kind: 'failed', file, message: messagesRef.current.uploadFailed(file.name), error: true });
+      setActivity({ kind: 'failed', file, message: messagesRef.current.uploadFailed(file.name), error: true, seq: nextSeq() });
     };
     let result: Promise<FileRef>;
     try {
@@ -136,7 +139,7 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
         if (!isFileRef(ref)) return fail(new TypeError(`The uploader resolved with a malformed file reference: ${fileRefProblem(ref)}`, { cause: ref }));
         latest.current(ref);
         refocus.current = true;
-        setActivity({ kind: 'idle', message: messagesRef.current.uploaded(ref.name, formatFileSize(ref.size)), error: false });
+        setActivity({ kind: 'idle', message: messagesRef.current.uploaded(ref.name, formatFileSize(ref.size)), error: false, seq: nextSeq() });
       },
       (error: unknown) => {
         if (!current()) return;
@@ -150,16 +153,16 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
   const choose = (file: File) => {
     // The picker's `accept` is only a hint (users can pick "All files"), so check here.
     if (file.name.length > MAX_FILE_NAME_LENGTH) {
-      setActivity({ kind: 'idle', message: messages.fileNameTooLong(MAX_FILE_NAME_LENGTH), error: true });
+      setActivity({ kind: 'idle', message: messages.fileNameTooLong(MAX_FILE_NAME_LENGTH), error: true, seq: nextSeq() });
     } else if (!isSafeFileName(file.name)) {
       // Names pasted or synced from other systems sometimes hold invisible characters; the reference could not hold this one.
       const code = fileNameProblemCode(file.name);
       const specific = code === 'odd-space' ? messages.fileNameOddSpace : code === 'too-many-spaces' ? messages.fileNameTooManySpaces : code === 'joiner' ? messages.fileNameJoiner : undefined;
-      setActivity({ kind: 'idle', message: specific ?? messages.fileNameNotAllowed, error: true });
+      setActivity({ kind: 'idle', message: specific ?? messages.fileNameNotAllowed, error: true, seq: nextSeq() });
     } else if (maxSizeBytes !== undefined && file.size > maxSizeBytes) {
-      setActivity({ kind: 'idle', message: messages.fileTooLarge(formatFileSize(maxSizeBytes), p.field), error: true });
+      setActivity({ kind: 'idle', message: messages.fileTooLarge(formatFileSize(maxSizeBytes), p.field), error: true, seq: nextSeq() });
     } else if (!isFileAccepted({ name: file.name, type: file.type }, accept)) {
-      setActivity({ kind: 'idle', message: messages.fileTypeNotAccepted(accept, p.field), error: true });
+      setActivity({ kind: 'idle', message: messages.fileTypeNotAccepted(accept, p.field), error: true, seq: nextSeq() });
     } else start(file);
   };
 
@@ -175,14 +178,14 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
     run.current?.release();
     run.current = undefined;
     refocus.current = true;
-    setActivity({ kind: 'idle', message: messages.uploadCancelled(activity.file.name), error: false });
+    setActivity({ kind: 'idle', message: messages.uploadCancelled(activity.file.name), error: false, seq: nextSeq() });
   };
 
   const remove = () => {
     if (!value) return;
     p.onChange(null);
     refocus.current = true;
-    setActivity({ kind: 'idle', message: messages.fileRemoved(value.name), error: false });
+    setActivity({ kind: 'idle', message: messages.fileRemoved(value.name), error: false, seq: nextSeq() });
   };
 
   const openPicker = () => picker.current?.click();
@@ -236,8 +239,8 @@ function FileEdit(p: FieldEditProps<FileRef | null>) {
         )}
       </div>
       <div role="status" id={statusId} className="lf-file-status" data-error={activity.error || undefined}>
-        {/* A new key per refusal makes a new element inside the live region, which is announced even if the text is the same. */}
-        {activity.message && <span key={activity.kind === 'uploading' ? activity.refusals : 0}>{activity.message}</span>}
+        {/* A new key per refusal or status (a counter on each idle and failed activity) makes a new element inside the live region, which is announced even if the text is the same. */}
+        {activity.message && <span key={activity.kind === 'uploading' ? activity.refusals : `${activity.kind}-${activity.seq}`}>{activity.message}</span>}
       </div>
       {unavailable && (
         <p id={unavailableId} className="lf-file-unavailable">

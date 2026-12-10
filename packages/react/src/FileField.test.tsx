@@ -398,6 +398,59 @@ describe('the file field', () => {
     expect(onSubmit).toHaveBeenCalledTimes(4);
   });
 
+  describe('re-announcing a repeated idle refusal', () => {
+    const node = () => status().firstElementChild;
+    const cases: Array<[string, Record<string, unknown>, () => File, string]> = [
+      ['a type that is not accepted', { accept: ['.pdf'] }, () => new File(['x'], 'notes.txt', { type: 'text/plain' }), 'Upload a file of an accepted type'],
+      ['a file that is too large', { maxSizeBytes: 10 }, () => pdf('big.pdf', 100), 'The file must be 10 B or smaller'],
+      ['an unsafe name', {}, () => pdf('bad\u202Ename.pdf'), 'Rename the file'],
+      ['a name that is too long', {}, () => pdf(`${'a'.repeat(300)}.pdf`), 'longer than 255 characters'],
+    ];
+    it.each(cases)('makes a new status element each time the same refusal repeats: %s', async (_name, props, make, expected) => {
+      const up = deferred();
+      const u = user();
+      render(<Form definition={def(props)} upload={up.upload} />);
+      await u.upload(picker(), make());
+      const first = node();
+      const firstText = status().textContent;
+      expect(first).not.toBeNull();
+      expect(status()).toHaveTextContent(expected);
+      await u.upload(picker(), make());
+      expect(status().textContent).toBe(firstText);
+      expect(node()).not.toBe(first);
+      expect(status().childElementCount).toBe(1);
+      expect(up.calls).toHaveLength(0);
+    });
+
+    it('also makes a new element for a different refusal and for a good file after one', async () => {
+      const up = deferred();
+      const u = user();
+      render(<Form definition={def({ accept: ['.pdf'], maxSizeBytes: 100 })} upload={up.upload} />);
+      await u.upload(picker(), new File(['x'], 'notes.txt', { type: 'text/plain' }));
+      const first = node();
+      await u.upload(picker(), pdf('big.pdf', 200));
+      const second = node();
+      expect(second).not.toBe(first);
+      await u.upload(picker(), pdf('ok.pdf', 50));
+      expect(up.calls).toHaveLength(1);
+      expect(node()).not.toBe(second);
+      expect(status()).toHaveTextContent('Uploading ok.pdf');
+    });
+
+    it('keeps the same status element across a re-render and a progress update at the same refusal count', async () => {
+      const up = deferred();
+      const u = user();
+      const view = render(<Form definition={def()} upload={up.upload} />);
+      await u.upload(picker(), pdf());
+      const before = node();
+      view.rerender(<Form definition={def()} upload={up.upload} />);
+      expect(node()).toBe(before);
+      act(() => up.last().onProgress!(0.5));
+      expect(node()).toBe(before);
+      expect(status()).toHaveTextContent('50%');
+    });
+  });
+
   describe('re-announcing a refused submit', () => {
     const submit = () => screen.getByRole('button', { name: 'Submit' });
     const text = () => status().textContent ?? '';
