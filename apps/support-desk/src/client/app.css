@@ -30,6 +30,28 @@ body {
   background: var(--app-bg);
 }
 
+/* Tailwind's reset (preflight) removes the browser's default sizes and margins for headings,
+   paragraphs and lists, the link underline, and the look of form controls. These restore them, with no specificity (`:where`), so every rule
+   below still wins. */
+:where(h1) { font-size: 2em; font-weight: bold; margin: 0.67em 0; }
+:where(h2) { font-size: 1.5em; font-weight: bold; margin: 0.83em 0; }
+:where(h3) { font-size: 1.17em; font-weight: bold; margin: 1em 0; }
+:where(h4) { font-weight: bold; margin: 1.33em 0; }
+:where(h5) { font-size: 0.83em; font-weight: bold; margin: 1.67em 0; }
+:where(h6) { font-size: 0.67em; font-weight: bold; margin: 2.33em 0; }
+:where(p) { margin: 1em 0; }
+:where(ul, ol) { margin: 1em 0; padding-left: 40px; list-style: revert; }
+:where(code, kbd, samp, pre) { font: revert; }
+:where(a) { text-decoration: underline; }
+:where(button, input, select, textarea) {
+  font: revert;
+  color: revert;
+  background-color: revert;
+  border: revert;
+  border-radius: revert;
+  padding: revert;
+}
+
 a {
   color: var(--app-link);
 }
@@ -86,6 +108,8 @@ a {
 }
 
 .app-main {
+  /* The reset makes every box border-box; this width (content plus padding) was set for content-box. */
+  box-sizing: content-box;
   max-width: 48rem;
   margin: 0 auto;
   padding: 1.5rem 1rem 3rem;

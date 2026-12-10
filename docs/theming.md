@@ -49,6 +49,46 @@ Set on each section body (and each repeating group item's body), and, when the d
 
 The builder's text colour and font come from the page.
 
+## Laying out spans with Tailwind
+
+A definition's `columns` and each field's `span` reach your components as numbers (`FormRootProps.columns`, `SectionProps.columns`, `FieldWrapperProps.span`, and `DisplayRootProps.columns`, `DisplayListProps.columns`, `DisplayFieldProps.span` in display mode). Map them to utility classes in your own layout components and pass those as `<Form components>`. The support-desk sample app does this with Tailwind v4: see [`formLayout.tsx`](../apps/support-desk/src/client/formLayout.tsx).
+
+```tsx
+// Full literal strings: Tailwind finds classes by scanning source text, so `col-span-${n}` would never be generated.
+const GRID = { 1: 'grid-cols-1', 2: 'grid-cols-1 @min-[30rem]:grid-cols-2', 3: 'grid-cols-1 @min-[30rem]:grid-cols-3', 4: 'grid-cols-1 @min-[30rem]:grid-cols-4' };
+const SPAN = { 1: '@min-[30rem]:col-span-1', 2: '@min-[30rem]:col-span-2', 3: '@min-[30rem]:col-span-3', 4: '@min-[30rem]:col-span-4' };
+const clamp = (n: number) => Math.min(4, Math.max(1, Math.trunc(n) || 1)) as 1 | 2 | 3 | 4;
+
+const components: Partial<FormComponents> = {
+  // A container can't query itself, so the grid sits inside an @container element.
+  Root: ({ columns, children, ...rest }) => (
+    <div className="@container">
+      <defaultComponents.Root {...rest} columns={1}>
+        <div className={`grid gap-4 ${GRID[clamp(columns)]}`}>{children}</div>
+      </defaultComponents.Root>
+    </div>
+  ),
+  FieldWrapper: (props) => (
+    <div className={`min-w-0 ${SPAN[clamp(props.span)]}`}>
+      <defaultComponents.FieldWrapper {...props} />
+    </div>
+  ),
+  SubmitButton: (props) => (
+    <div className="col-span-full">
+      <defaultComponents.SubmitButton {...props} />
+    </div>
+  ),
+};
+```
+
+Also override `Section` (a fieldset with its own `@container` and grid, taking `col-span-full`), `Repeat` (wrapped in `col-span-full`), and in display mode `DisplayRoot`, `DisplayList` (a `<dl>` grid) and `DisplayField` (which carries the span class itself, so the `<dt>` and `<dd>` stay direct children of one grid item). Pass `columns={1}` to the default `Root` and `DisplayRoot` so they don't add the library's own grid as well.
+
+The `@min-[30rem]:` variants collapse to one column below 30rem of the nearest `@container`, the same rule as the library's stylesheet. Keep the label, description and error inside the default `FieldWrapper`, so their `id`s and `aria-describedby` wiring stay the library's.
+
+**The cascade gotcha.** Tailwind v4 puts its utilities in `@layer utilities`, and CSS outside any layer beats every layer, whatever the specificity. The library's stylesheet is not layered, so any of its rules that set the same property win over a Tailwind class on the same element. The ones that matter are `.lf-section-body` and `.lf-form-body` (they set `grid-template-columns` and `grid-column: span var(--lf-span)` on their children) and `.lf-display-list` (`display` and `gap`). Don't put those classes on elements you lay out with Tailwind. Use your own elements for the grids, as above. Where the library still lays your components out (a repeating group's item body is its own `.lf-section-body` grid), also set `--lf-span` on the grid item, as `formLayout.tsx` does, so its rule applies your span. The same applies to your own unlayered CSS: write the span in a Tailwind class or in unlayered CSS, not both. Import `tailwindcss` before the library's stylesheet so ties between unlayered rules go to the library and your app CSS.
+
+Tailwind's reset (preflight) is in `@layer base`, so your own unlayered rules and the library's styles win over it, but it still removes the browser's default heading sizes, margins, list styles and link underlines, and changes the look of form controls. Check your pages, and restore what you relied on in your own CSS.
+
 ## Light and dark
 
 Each colour is written as `light-dark(light, dark)`, so forms and the builder follow the **page's** `color-scheme`, not the operating system directly:

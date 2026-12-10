@@ -3,37 +3,31 @@
   "version": 1,
   "title": "Bug report",
   "description": "Something in one of our apps doesn't work as expected.",
+  "columns": 3,
   "fields": [
-    { "id": "summary", "type": "text", "label": "Summary", "required": true, "validation": { "maxLength": 120 } },
+    { "id": "summary", "type": "text", "label": "Summary", "required": true, "span": 3, "validation": { "maxLength": 120 } },
     {
       "id": "severity",
       "type": "severity",
       "label": "Severity",
       "description": "How badly does this affect your work?",
-      "required": true
+      "required": true,
+      "span": 3
     },
     {
-      "kind": "section",
-      "id": "where",
-      "title": "Where it happened",
-      "columns": 2,
-      "fields": [
-        {
-          "id": "product",
-          "type": "select",
-          "label": "Product",
-          "required": true,
-          "props": {
-            "options": [
-              { "value": "web", "label": "Web app" },
-              { "value": "ios", "label": "iOS app" },
-              { "value": "android", "label": "Android app" }
-            ]
-          }
-        },
-        { "id": "appVersion", "type": "text", "label": "App version", "placeholder": "For example 4.2.1" }
-      ]
+      "id": "product",
+      "type": "select",
+      "label": "Product",
+      "required": true,
+      "props": {
+        "options": [
+          { "value": "web", "label": "Web app" },
+          { "value": "ios", "label": "iOS app" },
+          { "value": "android", "label": "Android app" }
+        ]
+      }
     },
+    { "id": "appVersion", "type": "text", "label": "App version", "placeholder": "For example 4.2.1", "span": 2 },
     {
       "kind": "repeat",
       "id": "steps",

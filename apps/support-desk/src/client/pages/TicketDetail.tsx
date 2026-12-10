@@ -19,6 +19,7 @@ import { reviewFormIdFor, TRIAGE_DEFINITION } from '../../shared/triage';
 import { ApiError } from '../api';
 import { useApi } from '../context';
 import { ErrorSummary } from '../ErrorSummary';
+import { formLayoutComponents } from '../formLayout';
 import { DateTime, StatusBadge } from '../format';
 import { clientRegistry } from '../registry';
 import { RequireRole, SwitchRole } from '../role';
@@ -124,7 +125,7 @@ function TicketView({ initial, definition, review }: { initial: Ticket; definiti
         )}
         {shown ? (
           <>
-            <Form mode="display" definition={shown.definition} values={shown.values} emptyText="Not answered" />
+            <Form mode="display" definition={shown.definition} values={shown.values} emptyText="Not answered" components={formLayoutComponents} />
             {/* Keyed by the view, so “Copied” from one view isn’t claimed for the other. */}
             <CopyMarkdown key={view ? 'migrated' : 'original'} definition={shown.definition} values={shown.values} />
             <Attachments definition={shown.definition} values={shown.values} />
@@ -337,6 +338,7 @@ function TriageForm({ ticket, review, onSaved }: { ticket: Ticket; review: FormD
         initialValues={ticket.triage ?? undefined}
         onSubmit={submit}
         submitLabel={`Save ${noun.toLowerCase()}`}
+        components={formLayoutComponents}
       />
       <p role="status">{outcome && 'saved' in outcome ? `${noun} saved.` : ''}</p>
     </>

@@ -58,6 +58,7 @@ It also answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]` o
 | Setting field types once: `<LoomFormsProvider>` | Every form | [src/client/App.tsx](src/client/App.tsx), [registry.ts](src/client/registry.ts) |
 | Rendering and submitting a definition: `<Form onSubmit>` | Fill in a request | [src/client/pages/FillRequest.tsx](src/client/pages/FillRequest.tsx) |
 | Sections with columns, a repeating group (Steps to reproduce), validation rules | Bug report, Access request | [src/shared/seed/](src/shared/seed) |
+| Form-level `columns` and per-field `span`, rendered with your own utility CSS: Tailwind v4 `grid-cols-*` and `col-span-*` classes in edit and display modes, through custom layout components passed as `<Form components>`. Bug report is a 3-column form (Summary and Severity across 3, Product beside App version) and Access request has 2 columns (an existing database needs a `reset` to get them) | New request → Bug report or Access request; a Bug report ticket | [src/client/formLayout.tsx](src/client/formLayout.tsx), [formLayout.test.tsx](src/client/formLayout.test.tsx), [src/shared/seed/bug-report.json](src/shared/seed/bug-report.json) |
 | Conditional fields (`showIf`): hidden fields are not validated or submitted | Refund request | [src/shared/seed/refund-request.json](src/shared/seed/refund-request.json) |
 | A wizard with a conditional step: `layout: "wizard"` and `kind: "step"` groups, one of them with a `showIf`. A requester sees one step at a time with Next, Back and a step indicator; the damage step appears only when the reason is “Arrived damaged”. The server uses the same core, so a hidden step's required fields are never asked for and anything sent for them is dropped. Seeded as its own form, so Refund request and its versions are unchanged (an existing database needs a `reset` to get it) | New request → Refund request (guided) | [src/shared/seed/refund-request-wizard.json](src/shared/seed/refund-request-wizard.json), [src/server/app.test.ts](src/server/app.test.ts), [src/client/wizard.test.tsx](src/client/wizard.test.tsx) |
 | Validating again on the server: `getSubmittedValues`, `validateForm`, `coreRegistry` | `POST /api/tickets` | [src/server/values.ts](src/server/values.ts), [tickets.ts](src/server/tickets.ts) |
@@ -134,13 +135,24 @@ Review forms: IDs ending in `-review` are reserved. The new-form page refuses th
 
 Errors come back as `422 { error, message, fieldErrors }`, keyed by value path such as `steps[1].description`. Other refusals are `400` (not the expected shape), `404` (no such form version), `413` (body over 1 MB; over 5 MiB for a file) and `415` (not JSON, or a file of a type that isn't accepted), each as `{ error, message }`.
 
+## Tailwind
+
+The client uses Tailwind CSS v4 (`tailwindcss` and `@tailwindcss/vite`, dev dependencies pinned to an exact version). `src/client/tailwind.css` is one line, `@import "tailwindcss"`, imported in `main.tsx` before the library and app styles; the plugin is in `vite.config.ts` only (the Vitest config doesn't need it).
+
+- **Why:** to show how an app renders a form's `columns` and a field's `span` with its own utility CSS. The existing pages keep their handwritten `app.css`; nothing was converted.
+- **The layout module:** [src/client/formLayout.tsx](src/client/formLayout.tsx) exports `formLayoutComponents`, passed as `components` to the four `<Form>` call sites (the fill page, the confirmation, the ticket view and the triage form). It is not given to `LoomFormsProvider`, so the form builder in the admin editor keeps the library's look. Edit mode and display mode both use it: a grid in a `@container`, with `col-span-*` on each field.
+- **No built class names.** Tailwind finds classes by scanning source text, so `` `col-span-${n}` `` never reaches the stylesheet. The module keeps two lookup maps of full literal class strings, indexed by a number clamped to 1–4, so a definition can't select a class that isn't listed.
+- **Narrow screens:** the maps use the `@min-[30rem]:` container-query variant, so one column below 30rem of the form's width, the same rule the library's own stylesheet uses.
+- **The reset:** Tailwind's reset is included, as it is in a real adopter's app. The few things it changed in the existing pages (heading sizes and margins, paragraph and list spacing, link underlines, the browser look of form controls, `box-sizing` on `.app-main`) are put back at the top of `app.css`.
+- **Seeds:** Bug report and Access request are edited in place to use `columns`. Seeds are applied only to an empty database, so run `pnpm --filter support-desk reset` to see them.
+
 ## Layout
 
 ```
 src/shared/   roles, ticket types, severity.ts, searchableSelect.ts, userPicker.ts (the custom types' core rules), triage form, seed form definitions (JSON)
 src/server/   db.ts, sqliteStore.ts, values.ts, tickets.ts, files.ts, users.ts, roles.ts, seed.ts,
               app.ts (the Hono app), devServer.ts (Vite plugin), main.ts (production)
-src/client/   main.tsx, App.tsx, api.ts, upload.ts, registry.ts, role.tsx, ErrorSummary.tsx, Combobox.tsx,
+src/client/   main.tsx, tailwind.css, formLayout.tsx (Tailwind layout components), App.tsx, api.ts, upload.ts, registry.ts, role.tsx, ErrorSummary.tsx, Combobox.tsx,
               fields/ (severity.tsx, searchableSelect.tsx, userPicker.tsx),
               pages/ (requester, staff and admin screens: FormList.tsx, FormEditor.tsx)
 src/test/     test helpers; client tests run the real server app in-process as `fetch`

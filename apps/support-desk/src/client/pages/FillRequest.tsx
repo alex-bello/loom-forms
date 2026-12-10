@@ -5,6 +5,7 @@ import type { Ticket } from '../../shared/tickets';
 import { ApiError } from '../api';
 import { useApi } from '../context';
 import { ErrorSummary } from '../ErrorSummary';
+import { formLayoutComponents } from '../formLayout';
 import { LoadStatus, NotFound } from '../Status';
 import { useLoad } from '../useLoad';
 
@@ -77,7 +78,7 @@ function RequestForm({ definition }: { definition: FormDef }) {
         </div>
       )}
       <div ref={formArea}>
-        <Form definition={definition} onSubmit={submit} submitLabel="Submit request" />
+        <Form definition={definition} onSubmit={submit} submitLabel="Submit request" components={formLayoutComponents} />
       </div>
     </>
   );
@@ -95,7 +96,7 @@ function Confirmation({ definition, ticket }: { definition: FormDef; ticket: Tic
       </h1>
       <p>Thanks. Our support team will pick it up soon. This is what we received:</p>
       <div className="panel">
-        <Form mode="display" definition={definition} values={ticket.values} emptyText="Not answered" />
+        <Form mode="display" definition={definition} values={ticket.values} emptyText="Not answered" components={formLayoutComponents} />
       </div>
       <p>
         <Link to="/">File another request</Link>

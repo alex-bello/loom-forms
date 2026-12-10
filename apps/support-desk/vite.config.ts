@@ -1,9 +1,10 @@
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defaultServerConditions, defineConfig } from 'vite';
 import { supportDeskApi } from './src/server/devServer.ts';
 
 export default defineConfig(({ isSsrBuild }) => ({
-  plugins: [react(), supportDeskApi()],
+  plugins: [react(), tailwindcss(), supportDeskApi()],
   // Workspace packages resolve to their TypeScript source (the "source" export
   // condition), in the browser and on the server, so no package build is needed.
   resolve: { conditions: ['source', ...defaultClientConditions] },

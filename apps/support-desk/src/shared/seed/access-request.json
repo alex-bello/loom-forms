@@ -3,6 +3,7 @@
   "version": 1,
   "title": "Access request",
   "description": "Get access to one of our internal systems.",
+  "columns": 2,
   "fields": [
     {
       "id": "system",
@@ -30,6 +31,7 @@
       "type": "textarea",
       "label": "Why do you need access?",
       "required": true,
+      "span": 2,
       "validation": { "minLength": 20, "maxLength": 500 }
     }
   ]

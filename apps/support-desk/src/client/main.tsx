@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
+import './tailwind.css'; // Tailwind v4: its layers come first, so the library's and the app's own (unlayered) styles win ties
 import '@loom-forms/react/styles.css'; // optional: the library's default look for forms
 import '@loom-forms/builder/styles.css'; // optional: the form builder's layout (the admin form editor)
 import './app.css';
