@@ -152,6 +152,38 @@
   .lf-section-body > * { grid-column: auto; }
 }
 
+/*
+ * Form-level columns (a definition's `columns` above 1). The form body and the
+ * read-only lists are grids of --lf-columns columns; fields span --lf-span of
+ * them. Sections, repeating groups, the submit button and the live region take
+ * a full row. Narrow forms collapse to one column like sections do.
+ */
+.lf-form[data-columns],
+.lf-display[data-columns],
+.lf-display-section[data-columns],
+.lf-display-repeat-item[data-columns] { container-type: inline-size; }
+.lf-form-body {
+  display: grid;
+  gap: var(--lf-gap);
+  grid-template-columns: repeat(var(--lf-columns, 1), minmax(0, 1fr));
+}
+.lf-form-body > * { grid-column: span var(--lf-span, 1); min-width: 0; }
+/* Let controls shrink to a narrow column instead of overflowing it. */
+.lf-form-body > .lf-field { grid-template-columns: minmax(0, 1fr); }
+.lf-form-body > .lf-section,
+.lf-form-body > .lf-repeat,
+.lf-form-body > .lf-submit,
+.lf-form-body > .lf-announcer { grid-column: 1 / -1; }
+.lf-display-list[data-columns] {
+  grid-template-columns: repeat(var(--lf-columns, 1), minmax(0, 1fr));
+  column-gap: var(--lf-gap);
+}
+.lf-display-list[data-columns] > * { grid-column: span var(--lf-span, 1); }
+@container (max-width: 30rem) {
+  .lf-form-body, .lf-display-list[data-columns] { grid-template-columns: minmax(0, 1fr); }
+  .lf-form-body > *, .lf-display-list[data-columns] > * { grid-column: auto; }
+}
+
 /* Sections in the read-only view */
 .lf-display-section { display: grid; gap: 0.5rem; }
 .lf-display-section .lf-section-title { margin: 0; }

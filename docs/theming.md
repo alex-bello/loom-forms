@@ -31,7 +31,7 @@ Set them on the element itself, or on any ancestor of it, for example `.my-app .
 | `--lf-on-accent` | `#ffffff` | `#0b1220` | Text on the submit button |
 | `--lf-danger` | `#c62828` | `#ff8f87` | Errors, the required mark, invalid borders |
 
-Set on each section body (and each repeating group item's body): `--lf-columns`, the column count. Set on fields that span several columns: `--lf-span`.
+Set on each section body (and each repeating group item's body), and, when the definition sets `columns` above 1, on the form body (`.lf-form-body`) and on each read-only `.lf-display-list`: `--lf-columns`, the column count. Set on fields that span several columns (edit wrappers and `.lf-display-field`): `--lf-span`. The same 30rem container collapse as for sections applies (a container is size-contained, so give a form in a shrink-to-fit parent such as an inline-block or an auto-width flex item a width, and note that it becomes the containing block for `position: fixed` descendants such as a custom field's popup); the form (`.lf-form[data-columns]`) and the display root, sections and group items with `data-columns` are the containers.
 
 ### `@loom-forms/builder` (on `.lf-builder`)
 
@@ -117,6 +117,7 @@ These are stable, and you can style against them.
 | `.lf-unknown` | Placeholder for an unregistered type |
 | `.lf-section` | A section, with `data-section` (its ID) and `data-columns` |
 | `.lf-section-title`, `.lf-section-description`, `.lf-section-body` | Its legend, description and grid |
+| `.lf-form-body` | With form-level `columns` above 1: the grid holding the form's items (the form has `data-columns`). Sections, repeating groups, the submit button and `.lf-announcer` take a full row |
 | `.lf-repeat` | A repeating group's `<fieldset>`, with `data-repeat` (its ID), `data-count` and `data-invalid` |
 | `.lf-repeat-items` | The list of its items (absent when there are none) |
 | `.lf-repeat-item` | One item, with `data-index` (from 0) |

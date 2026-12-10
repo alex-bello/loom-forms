@@ -10,7 +10,7 @@ The executable reference is `createContractHandler(store)` in [`packages/core/sr
 - All request and response bodies are JSON (`Content-Type: application/json`). The client sends `Accept: application/json` on every request.
 - `{id}` is the form ID, URL-encoded as one path segment (`encodeURIComponent`): `a/b c` is sent as `a%2Fb%20c`. The server must decode it before looking the form up, and must not treat an encoded `/` as a path separator. IDs `.` and `..` cannot be carried in a URL, so the client rejects them with `invalid` before sending.
 - `{version}` is a positive integer in decimal, without leading zeros.
-- A **definition** is a loom-forms `FormDef` as JSON. Its `id` equals the form's ID and its `version` equals the version it is stored as.
+- A **definition** is a loom-forms `FormDef` as JSON (it may set form-level `columns`, 1–4; a backend that validates definitions with an older schema rejects it). Its `id` equals the form's ID and its `version` equals the version it is stored as.
 - Times (`updatedAt`, `savedAt`) are ISO 8601 strings in UTC.
 
 ## Routes

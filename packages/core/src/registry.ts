@@ -317,6 +317,13 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
       }
     });
   }
+  if (def.layout === 'wizard' && def.columns !== undefined) {
+    issues.push({
+      path: 'columns',
+      message: 'A wizard form has no form-level columns; set `columns` on a section inside a step instead',
+      severity: 'error',
+    });
+  }
   if (def.layout === 'wizard') {
     def.fields.forEach((item, index) => {
       if (isStep(item)) return;

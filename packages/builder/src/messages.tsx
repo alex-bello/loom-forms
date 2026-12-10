@@ -128,6 +128,7 @@ export interface BuilderMessages {
   maxItems: string;
   maxItemsDescription(max: number): string;
   repeatColumnsDescription: string;
+  formColumnsDescription: string;
   /** The JSON box for a repeating group's `defaultValue`. */
   defaultItems: string;
   defaultItemsDescription: string;
@@ -334,6 +335,7 @@ export const defaultBuilderMessages: BuilderMessages = {
   maxItems: 'Maximum items',
   maxItemsDescription: (max) => `1–${max}; leave empty for ${max}.`,
   repeatColumnsDescription: 'Grid columns inside each item (1–4).',
+  formColumnsDescription: 'Grid columns for the form\'s top-level items (1–4). Each field\'s span is clamped to it.',
   defaultItems: 'Starting items (JSON)',
   defaultItemsDescription: 'An array of items, e.g. [{"childName": "Ada"}]. Leave empty to start with the minimum number of empty items.',
   defaultItemsMustBeArray: 'Starting items must be an array of objects',

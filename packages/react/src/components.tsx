@@ -50,12 +50,20 @@ const levelTag = (level: number) => `h${Math.max(3, Math.min(level, 6))}` as 'h3
  * them through `components`.
  */
 
-function DefaultRoot({ definition, onSubmit, isSubmitting, children }: FormRootProps) {
+function DefaultRoot({ definition, onSubmit, isSubmitting, columns, children }: FormRootProps) {
+  // With one column the DOM is the same as ever; with more, the children go in a grid (see styles.css).
+  const multi = columns > 1;
   return (
-    <form className="lf-form" noValidate onSubmit={onSubmit} aria-busy={isSubmitting || undefined}>
+    <form className="lf-form" noValidate onSubmit={onSubmit} aria-busy={isSubmitting || undefined} data-columns={multi ? columns : undefined}>
       {definition.title && <h2 className="lf-title">{definition.title}</h2>}
       {definition.description && <p className="lf-form-description">{definition.description}</p>}
-      {children}
+      {multi ? (
+        <div className="lf-form-body" style={{ '--lf-columns': columns } as CSSProperties}>
+          {children}
+        </div>
+      ) : (
+        children
+      )}
     </form>
   );
 }
@@ -313,9 +321,9 @@ function DefaultRepeatItem({
   );
 }
 
-function DefaultDisplayRoot({ definition, children }: DisplayRootProps) {
+function DefaultDisplayRoot({ definition, columns, children }: DisplayRootProps) {
   return (
-    <div className="lf-display">
+    <div className="lf-display" data-columns={columns > 1 ? columns : undefined}>
       {definition.title && <h2 className="lf-title">{definition.title}</h2>}
       {definition.description && <p className="lf-form-description">{definition.description}</p>}
       {children}
@@ -323,8 +331,12 @@ function DefaultDisplayRoot({ definition, children }: DisplayRootProps) {
   );
 }
 
-function DefaultDisplayList({ children }: DisplayListProps) {
-  return <dl className="lf-display-list">{children}</dl>;
+function DefaultDisplayList({ columns, children }: DisplayListProps) {
+  return (
+    <dl className="lf-display-list" data-columns={columns > 1 ? columns : undefined} style={columns > 1 ? ({ '--lf-columns': columns } as CSSProperties) : undefined}>
+      {children}
+    </dl>
+  );
 }
 
 /**
@@ -332,13 +344,14 @@ function DefaultDisplayList({ children }: DisplayListProps) {
  * edit mode, so screen readers announce where it starts. (An unnamed
  * `<section>` has no role, and a named one would add a landmark per section.)
  */
-function DefaultDisplaySection({ section, title, description, depth, children }: DisplaySectionProps) {
+function DefaultDisplaySection({ section, title, description, columns, depth, children }: DisplaySectionProps) {
   const Heading = headingTag(depth);
   const headingId = useId();
   return (
     <section
       className="lf-display-section"
       data-section={section.id}
+      data-columns={columns > 1 ? columns : undefined}
       role={title ? 'group' : undefined}
       aria-labelledby={title ? headingId : undefined}
     >
@@ -377,11 +390,11 @@ function DefaultDisplayRepeat({ repeat, title, description, depth, more, childre
 }
 
 /** One item in the read-only view, named by its heading ("Child 2"). */
-function DefaultDisplayRepeatItem({ index, heading, headingLevel, children }: DisplayRepeatItemProps) {
+function DefaultDisplayRepeatItem({ index, heading, headingLevel, columns, children }: DisplayRepeatItemProps) {
   const Heading = levelTag(headingLevel);
   const headingId = useId();
   return (
-    <div className="lf-display-repeat-item" role="group" aria-labelledby={headingId} data-index={index}>
+    <div className="lf-display-repeat-item" role="group" aria-labelledby={headingId} data-index={index} data-columns={columns > 1 ? columns : undefined}>
       <Heading id={headingId} className="lf-repeat-item-title">
         {heading}
       </Heading>
@@ -390,9 +403,9 @@ function DefaultDisplayRepeatItem({ index, heading, headingLevel, children }: Di
   );
 }
 
-function DefaultDisplayField({ field, label, empty, children }: DisplayFieldProps) {
+function DefaultDisplayField({ field, label, empty, span, children }: DisplayFieldProps) {
   return (
-    <div className="lf-display-field" data-field-type={field.type} data-empty={empty || undefined}>
+    <div className="lf-display-field" data-field-type={field.type} data-empty={empty || undefined} style={spanStyle(span)}>
       <dt className="lf-display-label">{label}</dt>
       <dd className="lf-display-value">{children}</dd>
     </div>

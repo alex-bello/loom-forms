@@ -330,6 +330,12 @@ export const formDefSchema = z
      * every top-level item must be a step (`checkDefinition` reports otherwise).
      */
     layout: z.enum(['standard', 'wizard']).optional(),
+    /**
+     * Grid columns for the top-level items, 1–4. Defaults to 1. A top-level
+     * field's `span` is clamped to it. Not allowed with `layout: "wizard"`
+     * (`checkDefinition` reports it).
+     */
+    columns: z.number().int().min(1).max(4).optional(),
     /** Fields and sections, in display order. Use `formFields(def)` for the flat list of fields. */
     fields: z.array(formItemSchema),
     /**

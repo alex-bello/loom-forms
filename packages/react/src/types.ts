@@ -71,6 +71,8 @@ export interface FormRootProps {
   definition: FormDef;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
   isSubmitting: boolean;
+  /** The definition's `columns`, 1–4 (default 1; always 1 in a wizard). Top-level fields carry their own `span`. */
+  columns: number;
   children: ReactNode;
 }
 
@@ -94,8 +96,9 @@ export interface FieldWrapperProps {
   required: boolean;
   disabled: boolean;
   /**
-   * Grid columns to span in the enclosing section: the field's `span`, clamped
-   * to the section's `columns` (always 1 outside sections).
+   * Grid columns to span in the enclosing container: the field's `span`, clamped
+   * to the container's `columns` (the form's at the top level, a section's or
+   * group's inside one).
    */
   span: number;
   /** The field's `Edit` component. */
@@ -188,6 +191,8 @@ export interface DisplaySectionProps {
   section: SectionDef | StepDef;
   title: string | undefined;
   description: string | undefined;
+  /** The section's `columns`, 1–4 (default 1). */
+  columns: number;
   /** Nesting level: 1 for a top-level section. */
   depth: number;
   /** `DisplayList`s and nested `DisplaySection`s. */
@@ -289,6 +294,8 @@ export interface DisplayRepeatItemProps {
   index: number;
   /** The item's heading (`messages.itemHeading`), e.g. "Child 2". */
   heading: string;
+  /** The group's `columns`, 1–4 (default 1), for the item's fields. */
+  columns: number;
   /** Nesting level: one more than its group's. */
   depth: number;
   /**
@@ -302,12 +309,16 @@ export interface DisplayRepeatItemProps {
 
 /** Display mode: wraps each run of consecutive `DisplayField`s (a `<dl>` by default). */
 export interface DisplayListProps {
+  /** The enclosing container's `columns`, 1–4 (the form's at the top level). */
+  columns: number;
   children: ReactNode;
 }
 
 /** Wraps the read-only view (`<Form mode="display">`). */
 export interface DisplayRootProps {
   definition: FormDef;
+  /** The definition's `columns`, 1–4 (default 1). */
+  columns: number;
   /** `DisplayList`s of fields and `DisplaySection`s, in definition order. */
   children: ReactNode;
 }
@@ -323,6 +334,8 @@ export interface DisplayFieldProps {
   text: string;
   /** True when the field is unanswered; `children` is then the `emptyText`. */
   empty: boolean;
+  /** Grid columns to span: the field's `span`, clamped to the enclosing container's `columns`. */
+  span: number;
   /** The rendered value: the type's `Display`, else `text`, else `emptyText`. */
   children: ReactNode;
 }

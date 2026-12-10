@@ -135,6 +135,11 @@ function useFormConfig(registryProp: ReactFieldRegistry | undefined, componentsP
   return { registry, components };
 }
 
+/** The form's `columns` as a whole number from 1 to 4, so a definition that skipped `parseFormDef` cannot ask for a huge grid. */
+function clampColumns(columns: number | undefined): number {
+  return Number.isInteger(columns) ? Math.min(Math.max(columns!, 1), 4) : 1;
+}
+
 /** The item a part of the form is rendered for, inside a repeating group. */
 interface ItemScope {
   repeat: RepeatDef;
@@ -150,8 +155,10 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
   // Hidden fields have no entry, so they and sections without entries are skipped.
   const entries = new Map(getTextEntries(definition, values, registry, { messages }).map((entry) => [entry.path, entry]));
   const visibility = getFormVisibility(definition, values, registry);
+  // A wizard has no form-level columns (`checkDefinition` reports it); its steps lay out as one column.
+  const formColumns = definition.layout === 'wizard' ? 1 : clampColumns(definition.columns);
 
-  const renderField = ({ field, label, text, empty, path }: TextEntry) => {
+  const renderField = ({ field, label, text, empty, path }: TextEntry, columns: number) => {
     const fieldType = registry.get(field.type);
     let content: ReactNode = text;
     if (empty) {
@@ -160,7 +167,15 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
       content = <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, path)} />;
     }
     return (
-      <DisplayField key={path} field={field} fieldType={fieldType} label={label} text={text} empty={empty}>
+      <DisplayField
+        key={path}
+        field={field}
+        fieldType={fieldType}
+        label={label}
+        text={text}
+        empty={empty}
+        span={Math.min(Math.max(field.span ?? 1, 1), columns)}
+      >
         {content}
       </DisplayField>
     );
@@ -170,11 +185,15 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
     scope ? itemFieldPath(scope.repeat, scope.index, fieldId) : fieldId;
 
   /** Runs of consecutive fields go in one `DisplayList`, so `dt`/`dd` always sit inside a `dl`. */
-  const renderItems = (items: readonly FormItem[], depth: number, scope: Omit<ItemScope, 'key'> | undefined): ReactNode[] => {
+  const renderItems = (items: readonly FormItem[], columns: number, depth: number, scope: Omit<ItemScope, 'key'> | undefined): ReactNode[] => {
     const out: ReactNode[] = [];
     let run: TextEntry[] = [];
     const flush = () => {
-      if (run.length > 0) out.push(<DisplayList key={`list-${run[0]!.path}`}>{run.map(renderField)}</DisplayList>);
+      if (run.length > 0) out.push(
+          <DisplayList key={`list-${run[0]!.path}`} columns={columns}>
+            {run.map((entry) => renderField(entry, columns))}
+          </DisplayList>,
+        );
       run = [];
     };
     for (const item of items) {
@@ -199,8 +218,8 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
             {shown === 0
               ? (emptyText ?? messages.emptyValue)
               : Array.from({ length: shown }, (_value, index) => (
-                  <DisplayRepeatItem key={index} repeat={item} index={index} heading={messages.itemHeading(item, index + 1)} depth={itemsDepth} headingLevel={itemHeadingLevel}>
-                    {renderItems(item.fields, itemsDepth + 1, { repeat: item, index })}
+                  <DisplayRepeatItem key={index} repeat={item} index={index} heading={messages.itemHeading(item, index + 1)} depth={itemsDepth} headingLevel={itemHeadingLevel} columns={item.columns ?? 1}>
+                    {renderItems(item.fields, item.columns ?? 1, itemsDepth + 1, { repeat: item, index })}
                   </DisplayRepeatItem>
                 ))}
           </DisplayRepeat>,
@@ -214,9 +233,11 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
       }
       if (!formFields(item).some((field) => entries.has(pathOf(field.id, scope)))) continue;
       flush();
+      // A step has no `columns` of its own (a section's children are laid out in the section's).
+      const sectionColumns = isSection(item) ? (item.columns ?? 1) : 1;
       out.push(
-        <DisplaySection key={`${item.kind}-${item.id}`} section={item} title={item.title} description={item.description} depth={depth}>
-          {renderItems(item.fields, depth + 1, scope)}
+        <DisplaySection key={`${item.kind}-${item.id}`} section={item} title={item.title} description={item.description} columns={sectionColumns} depth={depth}>
+          {renderItems(item.fields, sectionColumns, depth + 1, scope)}
         </DisplaySection>,
       );
     }
@@ -226,7 +247,9 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
 
   return (
     <FormMessagesProvider messages={messages}>
-      <DisplayRoot definition={definition}>{renderItems(definition.fields, 1, undefined)}</DisplayRoot>
+      <DisplayRoot definition={definition} columns={formColumns}>
+        {renderItems(definition.fields, formColumns, 1, undefined)}
+      </DisplayRoot>
     </FormMessagesProvider>
   );
 }
@@ -619,6 +642,8 @@ function EditForm({
     });
 
   const { Root, SubmitButton } = components;
+  // A wizard shows one step at a time, laid out by the step's sections; it has no form-level columns.
+  const formColumns = wizard.enabled ? 1 : clampColumns(definition.columns);
   const hasRepeats = formRepeats(definition).length > 0;
   const { Steps, StepNav, StepIndicator } = components;
   const submitButton = (
@@ -631,7 +656,7 @@ function EditForm({
     return (
       <FormMessagesProvider messages={messages}>
         <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
-          <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
+          <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting} columns={1}>
             {wizard.steps.length > 1 && (
               <StepIndicator
                 items={wizard.steps.map((step, position) => {
@@ -680,8 +705,8 @@ function EditForm({
   return (
     <FormMessagesProvider messages={messages}>
       <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
-      <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting}>
-        {renderItems(definition.fields, 1, 1, undefined)}
+      <Root definition={definition} onSubmit={handleSubmit} isSubmitting={state.isSubmitting} columns={formColumns}>
+        {renderItems(definition.fields, formColumns, 1, undefined)}
         {hasRepeats && (
           <div role="status" className="lf-announcer" style={visuallyHidden}>
             {announcement}

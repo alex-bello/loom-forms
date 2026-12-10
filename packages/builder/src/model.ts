@@ -158,7 +158,7 @@ export type FieldPatch = Partial<Omit<FieldDef, 'id'>>;
 export type SectionPatch = Partial<Omit<SectionDef, 'id' | 'kind' | 'fields'>>;
 export type RepeatPatch = Partial<Omit<RepeatDef, 'id' | 'kind' | 'fields'>>;
 export type StepPatch = Partial<Omit<StepDef, 'id' | 'kind' | 'fields'>>;
-export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description' | 'settings'>>;
+export type FormPatch = Partial<Pick<FormDef, 'id' | 'title' | 'description' | 'settings' | 'columns'>>;
 
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -381,9 +381,10 @@ export function updateForm(def: FormDef, patch: FormPatch): FormDef {
 /**
  * Switches the form's layout. To `wizard`, every loose top-level item moves
  * into one new first step (titled `stepTitle`, with an unused ID), in their
- * order; to `standard`, steps stay as they are and read as sections. Nothing
- * else changes, so switching back and forth loses nothing. Refused if the
- * wrapped items would nest too deep.
+ * order, and the form-level `columns` is removed (a wizard has none, and the
+ * Form panel hides the control); to `standard`, steps stay as they are and
+ * read as sections. Nothing else changes. Refused if the wrapped items would
+ * nest too deep.
  */
 export function setLayout(def: FormDef, layout: 'standard' | 'wizard', stepTitle = 'Step'): FormDef {
   const next = clone(def);
@@ -392,6 +393,7 @@ export function setLayout(def: FormDef, layout: 'standard' | 'wizard', stepTitle
     return next;
   }
   next.layout = 'wizard';
+  delete next.columns;
   const loose = next.fields.filter((item) => !isStep(item));
   if (loose.length === 0) return next;
   if (loose.some((item) => 1 + sectionHeight(item) > MAX_SECTION_DEPTH)) throw new BuilderError({ kind: 'too-deep', max: MAX_SECTION_DEPTH });

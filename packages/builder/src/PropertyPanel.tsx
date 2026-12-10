@@ -152,7 +152,8 @@ function repeatPanel(m: BuilderMessages): FormDef {
 }
 const REPEAT_KEYS = ['id', 'title', 'description', 'itemLabel', 'minItems', 'maxItems', 'columns'] as const;
 
-function formPanel(m: BuilderMessages): FormDef {
+/** The form's own settings; Columns is for the standard layout only (a wizard's steps hold the columns). */
+function formPanel(m: BuilderMessages, wizard: boolean): FormDef {
   return {
     id: 'lf-builder-form',
     version: 1,
@@ -167,10 +168,14 @@ function formPanel(m: BuilderMessages): FormDef {
         description: m.layoutDescription,
         props: { options: [{ value: 'standard', label: m.layoutStandard }, { value: 'wizard', label: m.layoutWizard }] },
       },
+      ...(wizard
+        ? []
+        : [{ id: 'columns', type: 'number', label: m.columns, description: m.formColumnsDescription, validation: { min: 1, max: 4 }, props: { step: 1 } }]),
     ],
   };
 }
-const FORM_KEYS = ['id', 'title', 'description', 'layout'] as const;
+const FORM_KEYS = ['id', 'title', 'description', 'layout', 'columns'] as const;
+const WIZARD_FORM_KEYS = ['id', 'title', 'description', 'layout'] as const;
 
 /** Panel forms have no submit button: every change is applied as it happens. */
 const panelComponents: Partial<FormComponents> = { SubmitButton: () => null };
@@ -430,7 +435,8 @@ function FormProperties({ definition, panelRegistry, issues, commit, onAnnounce 
   /** Bumped when a layout change is refused, so the selector shows the layout that is still in force. */
   const [resets, setResets] = useState(0);
   const messages = useBuilderMessages();
-  const panel = useMemo(() => formPanel(messages), [messages]);
+  const wizard = definition.layout === 'wizard';
+  const panel = useMemo(() => formPanel(messages, wizard), [messages, wizard]);
   return (
     <div className="lf-builder-properties">
       <h3>{messages.formHeading}</h3>
@@ -440,7 +446,7 @@ function FormProperties({ definition, panelRegistry, issues, commit, onAnnounce 
         label={messages.formProperties}
         definition={panel}
         initialValues={{ ...pick(definition, FORM_KEYS), layout: definition.layout ?? 'standard' }}
-        keys={FORM_KEYS}
+        keys={wizard ? WIZARD_FORM_KEYS : FORM_KEYS}
         registry={panelRegistry}
         onChanges={({ layout, ...changes }) => {
           try {
