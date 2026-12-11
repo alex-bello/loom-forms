@@ -142,6 +142,24 @@ describe('steps in the builder', () => {
     expect(emitted.length).toBeGreaterThan(0);
   });
 
+  it('sets, persists and clears step Columns, as undoable steps', async () => {
+    const { user, select, definition } = setup();
+    await select('who');
+    const columns = () => within(screen.getByRole('group', { name: 'Step properties' })).getByRole('spinbutton', { name: 'Columns' }) as HTMLInputElement;
+    await user.type(columns(), '2');
+    await waitFor(() => expect(definition().fields[1]).toMatchObject({ kind: 'step', id: 'who', columns: 2 }));
+    expect(parseFormDef(definition()).success).toBe(true);
+    await user.click(screen.getByRole('tab', { name: 'JSON' }));
+    expect((JSON.parse(screen.getByLabelText('Definition JSON').textContent!).fields[1] as { columns?: number }).columns).toBe(2);
+    await user.click(screen.getByRole('tab', { name: 'Preview' }));
+    await select('who');
+    expect(columns().value).toBe('2');
+    await user.clear(columns());
+    await waitFor(() => expect(definition().fields[1]).not.toHaveProperty('columns'));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(definition().fields[1]).toMatchObject({ columns: 2 });
+  });
+
   it('reorders with the buttons and Alt+Arrow, duplicates and deletes, each as one undo step', async () => {
     const { user, select, definition, announcement } = setup();
     await select('where');

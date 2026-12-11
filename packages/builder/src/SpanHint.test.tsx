@@ -79,7 +79,7 @@ describe('the Column span hint', () => {
     expect(spanText()).toContain(hint);
   });
 
-  it('a field in a step always shows the hint', async () => {
+  it('a field in a step without columns shows the hint', async () => {
     const { select } = setup({
       id: 'f',
       version: 1,
@@ -88,6 +88,47 @@ describe('the Column span hint', () => {
     } as FormDef);
     await select('a');
     expect(spanText()).toContain(hint);
+  });
+
+  it.each([
+    [1, true],
+    [2, false],
+    [4, false],
+  ] as const)('field in a step with columns %i shows the hint: %s', async (columns, hinted) => {
+    const { select } = setup({
+      id: 'f',
+      version: 1,
+      layout: 'wizard',
+      fields: [{ kind: 'step', id: 's', title: 'S', columns, fields: [text('a')] }],
+    } as FormDef);
+    await select('a');
+    expect(spanText()).toContain(hinted ? hint : usual);
+    expect(spanText()).not.toContain(hinted ? usual : hint);
+  });
+
+  it('a field in a section inside a step follows the section, not the step', async () => {
+    const { select } = setup({
+      id: 'f',
+      version: 1,
+      layout: 'wizard',
+      fields: [{ kind: 'step', id: 's', title: 'S', columns: 3, fields: [{ kind: 'section', id: 'box', fields: [text('a')] }] }],
+    } as FormDef);
+    await select('a');
+    expect(spanText()).toContain(hint);
+  });
+
+  it('updates the hint when the step Columns change', async () => {
+    const { user, select, definition } = setup({
+      id: 'f',
+      version: 1,
+      layout: 'wizard',
+      fields: [{ kind: 'step', id: 's', title: 'S', fields: [text('a')] }],
+    } as FormDef);
+    await select('s');
+    await user.type(within(screen.getByRole('group', { name: 'Step properties' })).getByRole('spinbutton', { name: 'Columns' }), '2');
+    await waitFor(() => expect(definition().fields[0]).toMatchObject({ columns: 2 }));
+    await select('a');
+    expect(spanText()).toContain(usual);
   });
 
   it('updates without reselecting when the container columns change', async () => {

@@ -113,6 +113,17 @@ describe('creating and editing steps', () => {
     expect(findItem(next, 'one')!.item).toEqual({ kind: 'step', id: 'one', title: 'Uno', fields: [{ id: 'a', type: 'text' }] });
   });
 
+  it('sets and clears columns, keeps them through duplicate, and round-trips through the schema', () => {
+    let next = updateItem(flat, 'one', { columns: 3 });
+    expect(findItem(next, 'one')!.item).toMatchObject({ kind: 'step', id: 'one', columns: 3 });
+    const { definition, id } = duplicateItem(next, 'one');
+    expect(findItem(definition, id)!.item).toMatchObject({ columns: 3 });
+    const parsed = parseFormDef(JSON.parse(JSON.stringify(definition)));
+    expect(parsed.success && parsed.data).toEqual(definition);
+    next = updateItem(next, 'one', { columns: undefined });
+    expect(findItem(next, 'one')!.item).not.toHaveProperty('columns');
+  });
+
   it('reorders, duplicates (with fresh ids for everything inside) and deletes steps', () => {
     expect(ids(moveItem(flat, 'two', null, 0).fields)).toEqual(['two', 'one', 'loose']);
     const { definition, id } = duplicateItem(flat, 'two');

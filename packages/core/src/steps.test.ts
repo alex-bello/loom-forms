@@ -63,7 +63,7 @@ describe('step schema', () => {
 
   it('requires a title and rejects unknown properties', () => {
     expect(parsed(withFields([{ kind: 'step', id: 's', fields: [] } as unknown as FormItem])).success).toBe(false);
-    expect(parsed(withFields([{ kind: 'step', id: 's', title: 'S', columns: 2, fields: [] } as unknown as FormItem])).success).toBe(false);
+    expect(parsed(withFields([{ kind: 'step', id: 's', title: 'S', span: 2, fields: [] } as unknown as FormItem])).success).toBe(false);
   });
 
   it('points an error inside a step at its full path', () => {

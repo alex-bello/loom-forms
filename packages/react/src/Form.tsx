@@ -155,7 +155,7 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
   // Hidden fields have no entry, so they and sections without entries are skipped.
   const entries = new Map(getTextEntries(definition, values, registry, { messages }).map((entry) => [entry.path, entry]));
   const visibility = getFormVisibility(definition, values, registry);
-  // A wizard has no form-level columns (`checkDefinition` reports it); its steps lay out as one column.
+  // A wizard has no form-level columns (`checkDefinition` reports it); each step lays out by its own `columns`.
   const formColumns = definition.layout === 'wizard' ? 1 : clampColumns(definition.columns);
 
   const renderField = ({ field, label, text, empty, path }: TextEntry, columns: number) => {
@@ -233,8 +233,7 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
       }
       if (!formFields(item).some((field) => entries.has(pathOf(field.id, scope)))) continue;
       flush();
-      // A step has no `columns` of its own (a section's children are laid out in the section's).
-      const sectionColumns = isSection(item) ? (item.columns ?? 1) : 1;
+      const sectionColumns = item.columns ?? 1;
       out.push(
         <DisplaySection key={`${item.kind}-${item.id}`} section={item} title={item.title} description={item.description} columns={sectionColumns} depth={depth}>
           {renderItems(item.fields, sectionColumns, depth + 1, scope)}
@@ -600,9 +599,10 @@ function EditForm({
       if (isStep(item)) {
         const hasContent = locateFields(item).some(({ field }) => visibility.field(field.id, scope?.index));
         if (!visibility.step(item.id, scope?.index) || !hasContent) return null;
+        const stepColumns = item.columns ?? 1;
         return (
-          <components.Section key={`step-${item.id}`} section={item} title={item.title} description={item.description} columns={1} depth={depth}>
-            {renderItems(item.fields, 1, depth + 1, scope)}
+          <components.Section key={`step-${item.id}`} section={item} title={item.title} description={item.description} columns={stepColumns} depth={depth}>
+            {renderItems(item.fields, stepColumns, depth + 1, scope)}
           </components.Section>
         );
       }
@@ -642,7 +642,7 @@ function EditForm({
     });
 
   const { Root, SubmitButton } = components;
-  // A wizard shows one step at a time, laid out by the step's sections; it has no form-level columns.
+  // A wizard shows one step at a time, laid out by the step's `columns`; it has no form-level columns.
   const formColumns = wizard.enabled ? 1 : clampColumns(definition.columns);
   const hasRepeats = formRepeats(definition).length > 0;
   const { Steps, StepNav, StepIndicator } = components;
@@ -653,6 +653,7 @@ function EditForm({
   );
   if (wizard.enabled) {
     const { current } = wizard;
+    const stepColumns = current?.columns ?? 1;
     return (
       <FormMessagesProvider messages={messages}>
         <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
@@ -679,8 +680,9 @@ function EditForm({
               index={wizard.index + 1}
               count={wizard.steps.length}
               announcement={announcement}
+              columns={stepColumns}
             >
-              {current && renderItems(current.fields, 1, 2, undefined)}
+              {current && renderItems(current.fields, stepColumns, 2, undefined)}
             </Steps>
             {stepFailed && (
               <div id={stepErrorId} className="lf-step-error" role="alert" tabIndex={-1}>

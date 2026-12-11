@@ -179,19 +179,21 @@ function DefaultSection({ section, title, description, columns, children }: Sect
  * live region that announces "Step N of M: Title". The live region stays
  * mounted so changes to it are announced.
  */
-function DefaultSteps({ step, title, description, headingId, announcement, children }: StepsProps) {
+function DefaultSteps({ step, title, description, headingId, announcement, columns, children }: StepsProps) {
   return (
     <div className="lf-steps">
       <div role="status" className="lf-announcer" style={visuallyHidden}>
         {announcement}
       </div>
       {step && (
-        <section className="lf-step" data-step={step.id} aria-labelledby={headingId}>
+        <section className="lf-step" data-step={step.id} data-columns={columns > 1 ? columns : undefined} aria-labelledby={headingId}>
           <h3 id={headingId} className="lf-step-title" tabIndex={-1}>
             {title}
           </h3>
           {description && <p className="lf-section-description">{description}</p>}
-          <div className="lf-section-body">{children}</div>
+          <div className="lf-section-body" style={{ '--lf-columns': columns } as CSSProperties}>
+            {children}
+          </div>
         </section>
       )}
     </div>

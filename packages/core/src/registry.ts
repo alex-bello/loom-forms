@@ -320,7 +320,7 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
   if (def.layout === 'wizard' && def.columns !== undefined) {
     issues.push({
       path: 'columns',
-      message: 'A wizard form has no form-level columns; set `columns` on a section inside a step instead',
+      message: 'A wizard form has no form-level columns; set `columns` on a step instead',
       severity: 'error',
     });
   }

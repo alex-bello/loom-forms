@@ -123,7 +123,7 @@ export interface SectionProps {
   section: SectionDef | StepDef;
   title: string | undefined;
   description: string | undefined;
-  /** The section's `columns`, 1–4 (default 1). Children carry their own `span`. */
+  /** The section's (or step's) `columns`, 1–4 (default 1). Children carry their own `span`. */
   columns: number;
   /** Nesting level: 1 for a top-level section. */
   depth: number;
@@ -145,6 +145,8 @@ export interface StepsProps {
   count: number;
   /** The text for a polite live region (`role="status"`); keep that element mounted. */
   announcement: string;
+  /** The step's `columns`, 1–4 (default 1). Children carry their own `span`. */
+  columns: number;
   /** The step's visible fields, sections and groups. */
   children: ReactNode;
 }

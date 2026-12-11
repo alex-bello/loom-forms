@@ -80,13 +80,13 @@ function fieldPanel(m: BuilderMessages, withRules: boolean, spanHasEffect: boole
   };
 }
 /**
- * The columns a field's span is clamped to: the form's, a section's or a
- * repeating group's `columns`, or 1 for a step (and for anything unset).
+ * The columns a field's span is clamped to: the form's, a section's, a step's
+ * or a repeating group's `columns`, or 1 for anything unset.
  */
 function containerColumns(definition: FormDef, parent: string | null): number {
   if (parent === null) return definition.columns ?? 1;
   const container = findItem(definition, parent)?.item;
-  return container && (isSection(container) || isRepeat(container)) ? (container.columns ?? 1) : 1;
+  return container && (isSection(container) || isStep(container) || isRepeat(container)) ? (container.columns ?? 1) : 1;
 }
 
 const FIELD_KEYS = ['id', 'label', 'description', 'placeholder', 'required', 'disabled', 'span', 'validation'] as const;
@@ -119,10 +119,11 @@ function stepPanel(m: BuilderMessages): FormDef {
       { id: 'id', type: 'text', label: m.id, required: true, validation: idRules(m) },
       { id: 'title', type: 'text', label: m.title },
       { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
+      { id: 'columns', type: 'number', label: m.columns, description: m.stepColumnsDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },
     ],
   };
 }
-const STEP_KEYS = ['id', 'title', 'description'] as const;
+const STEP_KEYS = ['id', 'title', 'description', 'columns'] as const;
 
 function repeatPanel(m: BuilderMessages): FormDef {
   return {
