@@ -2,7 +2,9 @@ import {
   defaultComponents,
   type DisplayFieldProps,
   type DisplayListProps,
+  type DisplayRepeatProps,
   type DisplayRootProps,
+  type DisplaySectionProps,
   type FieldWrapperProps,
   type FormComponents,
   type FormRootProps,
@@ -11,7 +13,7 @@ import {
   type SubmitButtonProps,
   type UnknownFieldProps,
 } from '@loom-forms/react';
-import type { CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 
 /*
  * Lays a form's `columns` and each field's `span` out with Tailwind v4 classes,
@@ -115,43 +117,81 @@ function Repeat(props: RepeatProps) {
  * whose unlayered rules would override this grid's Tailwind classes. It is a container too,
  * so its children collapse by its width, not the form's.
  */
-function Section({ section, title, description, columns, children }: SectionProps) {
+function Section({ section, title, description, columns, span, children }: SectionProps) {
   const body = (
     <>
       {description && <p className="lf-section-description">{description}</p>}
       <div className={`grid ${GAP} ${gridColumnsClass(columns)}`}>{children}</div>
     </>
   );
-  const className = 'col-span-full @container m-0 min-w-0 border-0 p-0 grid gap-2';
+  // `span` is the section's own, clamped by the library to its parent's columns; a section without one gets the
+  // parent's full width. It is also set as `--lf-span`: the library's own grid (a wizard step's body) places items by it.
+  const className = `${columnSpanClass(span)} @container m-0 min-w-0 border-0 p-0 grid gap-2`;
   if (!title) {
     return (
-      <div className={className} data-section={section.id} data-columns={clampColumns(columns)}>
+      <div className={className} style={spanVariable(span)} data-section={section.id} data-columns={clampColumns(columns)}>
         {body}
       </div>
     );
   }
   return (
-    <fieldset className={className} data-section={section.id} data-columns={clampColumns(columns)}>
+    <fieldset className={className} style={spanVariable(span)} data-section={section.id} data-columns={clampColumns(columns)}>
       <legend className="lf-section-title p-0">{title}</legend>
       {body}
     </fieldset>
   );
 }
 
-/** Display mode: the library's root inside a container. The lists and sections below are its children. */
-function DisplayRoot({ columns: _columns, children, ...rest }: DisplayRootProps) {
+/**
+ * Display mode: the library's root inside a container. With several columns the lists, sections and
+ * repeating groups go in a grid of the form's columns; with one they stay the root's direct children.
+ */
+function DisplayRoot({ columns, children, ...rest }: DisplayRootProps) {
   return (
     <div className="@container">
       <Base.DisplayRoot {...rest} columns={1}>
-        {children}
+        {clampColumns(columns) > 1 ? <div className={`grid gap-4 ${gridColumnsClass(columns)}`}>{children}</div> : children}
       </Base.DisplayRoot>
     </div>
   );
 }
 
-/** A run of consecutive fields as a `<dl>` grid. */
+/** A run of consecutive fields as a `<dl>` grid; it takes a full row of its parent's grid. */
 function DisplayList({ columns, children }: DisplayListProps) {
-  return <dl className={`m-0 grid gap-x-4 gap-y-3 ${gridColumnsClass(columns)}`}>{children}</dl>;
+  return <dl className={`col-span-full m-0 grid gap-x-4 gap-y-3 ${gridColumnsClass(columns)}`}>{children}</dl>;
+}
+
+/** A repeating group in the read-only view takes a full row of its parent's grid; its items are laid out by the library. */
+function DisplayRepeat(props: DisplayRepeatProps) {
+  return (
+    <div className="col-span-full min-w-0">
+      <Base.DisplayRepeat {...props} />
+    </div>
+  );
+}
+
+/** A section of the read-only view: a group named by its heading, spanning `span` columns, with its own grid and container. */
+function DisplaySection({ section, title, description, columns, span, depth, children }: DisplaySectionProps) {
+  const Heading = `h${Math.min(depth + 2, 6)}` as 'h3' | 'h4' | 'h5' | 'h6';
+  const headingId = useId();
+  return (
+    <section
+      className={`${columnSpanClass(span)} @container min-w-0 grid gap-2`}
+      style={spanVariable(span)}
+      data-section={section.id}
+      data-columns={clampColumns(columns)}
+      role={title ? 'group' : undefined}
+      aria-labelledby={title ? headingId : undefined}
+    >
+      {title && (
+        <Heading id={headingId} className="lf-section-title m-0">
+          {title}
+        </Heading>
+      )}
+      {description && <p className="lf-section-description">{description}</p>}
+      <div className={`grid gap-4 ${gridColumnsClass(columns)}`}>{children}</div>
+    </section>
+  );
 }
 
 /** The field carries the span class itself: a wrapper `<div>` is allowed in a `<dl>` only around a whole `<dt>`/`<dd>` pair, and this is that pair. */
@@ -173,5 +213,7 @@ export const formLayoutComponents: Partial<FormComponents> = {
   Section,
   DisplayRoot,
   DisplayList,
+  DisplayRepeat,
   DisplayField,
+  DisplaySection,
 };

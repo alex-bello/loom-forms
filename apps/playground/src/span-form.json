@@ -1,0 +1,77 @@
+{
+  "id": "span-layout",
+  "version": 1,
+  "title": "Section span",
+  "description": "A four-column form: the sections take two columns each, and lay out their own fields.",
+  "columns": 4,
+  "fields": [
+    {
+      "kind": "section",
+      "id": "home",
+      "title": "Home address",
+      "span": 2,
+      "columns": 2,
+      "fields": [
+        {
+          "id": "homeStreet",
+          "type": "text",
+          "label": "Street",
+          "span": 2
+        },
+        {
+          "id": "homeCity",
+          "type": "text",
+          "label": "City"
+        },
+        {
+          "id": "homeZip",
+          "type": "text",
+          "label": "Postcode"
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "id": "work",
+      "title": "Work address",
+      "span": 2,
+      "columns": 2,
+      "fields": [
+        {
+          "id": "workStreet",
+          "type": "text",
+          "label": "Street",
+          "span": 2
+        },
+        {
+          "id": "workCity",
+          "type": "text",
+          "label": "City"
+        },
+        {
+          "id": "workZip",
+          "type": "text",
+          "label": "Postcode"
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "id": "notes",
+      "title": "Notes (no span: a full row)",
+      "columns": 2,
+      "fields": [
+        {
+          "id": "noteA",
+          "type": "text",
+          "label": "Note A"
+        },
+        {
+          "id": "noteB",
+          "type": "text",
+          "label": "Note B"
+        }
+      ]
+    }
+  ]
+}

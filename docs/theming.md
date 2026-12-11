@@ -81,11 +81,21 @@ const components: Partial<FormComponents> = {
 };
 ```
 
-Also override `Section` (a fieldset with its own `@container` and grid, taking `col-span-full`), `Repeat` (wrapped in `col-span-full`), and in display mode `DisplayRoot`, `DisplayList` (a `<dl>` grid) and `DisplayField` (which carries the span class itself, so the `<dt>` and `<dd>` stay direct children of one grid item). Pass `columns={1}` to the default `Root` and `DisplayRoot` so they don't add the library's own grid as well.
+Also override `Section` (a fieldset with its own `@container` and grid, taking a `col-span-N` class from its clamped `span`: its `SectionProps.span` is its parent's full width unless the section sets a `span`), `Repeat` (wrapped in `col-span-full`), and in display mode `DisplayRoot` (a grid of the form's columns when there are several), `DisplayList` (a `<dl>` grid taking `col-span-full`), `DisplayRepeat` (wrapped in `col-span-full`, like `Repeat`), `DisplaySection` (taking its `DisplaySectionProps.span`) and `DisplayField` (which carries the span class itself, so the `<dt>` and `<dd>` stay direct children of one grid item). Pass `columns={1}` to the default `Root` and `DisplayRoot` so they don't add the library's own grid as well.
 
 The `@min-[30rem]:` variants collapse to one column below 30rem of the nearest `@container`, the same rule as the library's stylesheet. Keep the label, description and error inside the default `FieldWrapper`, so their `id`s and `aria-describedby` wiring stay the library's.
 
-**The cascade gotcha.** Tailwind v4 puts its utilities in `@layer utilities`, and CSS outside any layer beats every layer, whatever the specificity. The library's stylesheet is not layered, so any of its rules that set the same property win over a Tailwind class on the same element. The ones that matter are `.lf-section-body` and `.lf-form-body` (they set `grid-template-columns` and `grid-column: span var(--lf-span)` on their children) and `.lf-display-list` (`display` and `gap`). Don't put those classes on elements you lay out with Tailwind. Use your own elements for the grids, as above. Where the library still lays your components out (a repeating group's item body is its own `.lf-section-body` grid), also set `--lf-span` on the grid item, as `formLayout.tsx` does, so its rule applies your span. The same applies to your own unlayered CSS: write the span in a Tailwind class or in unlayered CSS, not both. Import `tailwindcss` before the library's stylesheet so ties between unlayered rules go to the library and your app CSS.
+**The cascade gotcha.** Tailwind v4 puts its utilities in `@layer utilities`, and CSS outside any layer beats every layer, whatever the specificity. The library's stylesheet is not layered, so any of its rules that set the same property win over a Tailwind class on the same element. The ones that matter are `.lf-section-body` and `.lf-form-body` (they set `grid-template-columns` and `grid-column: span var(--lf-span)` on their children) and `.lf-display-list` (`display` and `gap`). Don't put those classes on elements you lay out with Tailwind. Use your own elements for the grids, as above.
+
+Where the library still lays your components out (a repeating group's item body is its own `.lf-section-body` grid), also set `--lf-span` on the grid item, as `formLayout.tsx` does, so its rule applies your span. This holds for a `Section` too: a wizard step's body is the library's `.lf-section-body` grid, so a spanned section must set `--lf-span` as well as its Tailwind class.
+
+`--lf-span` inherits, so reset it (to `1`) on any container of your own that holds items without their own `--lf-span`.
+
+The same goes for a component library's `Section` that has its own class (the playground's Base UI adapter): its section would otherwise fall under the library's `span var(--lf-span, 1)` rule and take one column, so set `--lf-span` to `span` on it (the adapter also sets its own `--bui-span`, for its own grids).
+
+The same applies to your own unlayered CSS: write the span in a Tailwind class or in unlayered CSS, not both.
+
+Import `tailwindcss` before the library's stylesheet so ties between unlayered rules go to the library and your app CSS.
 
 Tailwind's reset (preflight) is in `@layer base`, so your own unlayered rules and the library's styles win over it, but it still removes the browser's default heading sizes, margins, list styles and link underlines, and changes the look of form controls. Check your pages, and restore what you relied on in your own CSS.
 

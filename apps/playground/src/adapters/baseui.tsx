@@ -413,7 +413,10 @@ export const baseUiFieldTypes = [
 export const baseUiRegistry = defaultRegistry.with(...baseUiFieldTypes);
 
 /** Titled sections use Base UI's Fieldset (the legend is linked by aria-labelledby). */
-function BaseUiSection({ section, title, description, columns, children }: SectionProps) {
+function BaseUiSection({ section, title, description, columns, span, children }: SectionProps) {
+  // `--bui-span` places the section in a section or step grid, `--lf-span` in the form body's grid (the library's own).
+  // Both are reset on the body below, so the span never reaches the section's children.
+  const spanStyle = { '--bui-span': span, '--lf-span': span } as CSSProperties;
   const body = (
     <div className="bui-section-body" style={{ '--bui-columns': columns } as CSSProperties}>
       {children}
@@ -421,13 +424,13 @@ function BaseUiSection({ section, title, description, columns, children }: Secti
   );
   if (!title) {
     return (
-      <div className="bui-section bui-section-plain" data-section={section.id}>
+      <div className="bui-section bui-section-plain" data-section={section.id} style={spanStyle}>
         {body}
       </div>
     );
   }
   return (
-    <Fieldset.Root className="bui-section" data-section={section.id}>
+    <Fieldset.Root className="bui-section" data-section={section.id} style={spanStyle}>
       <Fieldset.Legend className="bui-section-title">{title}</Fieldset.Legend>
       {description && <p className="bui-section-description">{description}</p>}
       {body}

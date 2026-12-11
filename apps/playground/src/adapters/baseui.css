@@ -138,7 +138,9 @@
 .bui-section-description { margin: -6px 0 0; font-size: 0.8125rem; color: var(--bui-muted-fg); }
 .bui-section-body { display: grid; gap: 16px; grid-template-columns: repeat(var(--bui-columns, 1), minmax(0, 1fr)); }
 .bui-section-body > * { grid-column: span var(--bui-span, 1); }
-.bui-section-body > .bui-section { grid-column: 1 / -1; }
+/* A section sets its own --bui-span (and --lf-span for the form body); the body resets both so they do not reach its children. */
+.bui-section-body { --bui-span: 1; --lf-span: 1; }
+.bui-section-body > .bui-repeat { grid-column: 1 / -1; }
 /* Repeating groups: each item a card inside the group, its buttons beside its heading. */
 .bui-repeat-items { display: grid; gap: 12px; }
 .bui-repeat-item {

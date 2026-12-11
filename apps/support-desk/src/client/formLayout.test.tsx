@@ -64,7 +64,7 @@ describe('formLayoutComponents, edit mode', () => {
   it('gives a section its own container and grid, without the library section grid', () => {
     render(<Form definition={definition} onSubmit={() => {}} components={formLayoutComponents} />);
     const section = screen.getByRole('group', { name: 'More' });
-    expect(section).toHaveClass('col-span-full', '@container');
+    expect(section).toHaveClass('@min-[30rem]:col-span-3', '@container');
     expect(section.querySelector('.lf-section-body')).toBeNull();
     expect(section.querySelector(':scope > div.grid')).toHaveClass('@min-[30rem]:grid-cols-2');
     expect(itemOf('A')).toHaveClass('@min-[30rem]:col-span-1');
@@ -117,5 +117,130 @@ describe('seeded forms', () => {
     const spans = Object.fromEntries(bug.fields.filter((item): item is FieldDef => !('kind' in item)).map((field) => [field.id, field.span ?? 1]));
     expect(spans).toMatchObject({ summary: 3, product: 1, appVersion: 2 });
     expect(seeded('access-request').columns).toBe(2);
+  });
+});
+
+describe('formLayoutComponents, section span', () => {
+  const spanned: FormDef = {
+    id: 'spanned',
+    version: 1,
+    columns: 4,
+    fields: [
+      {
+        kind: 'section',
+        id: 'half',
+        title: 'Half',
+        span: 2,
+        columns: 2,
+        fields: [
+          { id: 'a', type: 'text', label: 'A' },
+          { id: 'b', type: 'text', label: 'B' },
+        ],
+      },
+      { kind: 'section', id: 'full', title: 'Full', fields: [{ id: 'c', type: 'text', label: 'C' }] },
+      { kind: 'section', id: 'wide', title: 'Wide', span: 9, fields: [{ id: 'd', type: 'text', label: 'D' }] },
+    ],
+  };
+
+  it('puts a spanned section in two columns of the form grid, with its own columns inside', () => {
+    render(<Form definition={spanned} onSubmit={() => {}} components={formLayoutComponents} />);
+    const half = screen.getByRole('group', { name: 'Half' });
+    expect(half).toHaveClass('@min-[30rem]:col-span-2');
+    expect(half).not.toHaveClass('col-span-full');
+    expect(half.style.getPropertyValue('--lf-span')).toBe('2');
+    expect(half.querySelector(':scope > div.grid')).toHaveClass('@min-[30rem]:grid-cols-2');
+    expect(itemOf('A')).toHaveClass('@min-[30rem]:col-span-1');
+  });
+
+  it('keeps a section without a span full width, and clamps one that is too wide', () => {
+    render(<Form definition={spanned} onSubmit={() => {}} components={formLayoutComponents} />);
+    expect(screen.getByRole('group', { name: 'Full' })).toHaveClass('@min-[30rem]:col-span-4');
+    expect(screen.getByRole('group', { name: 'Wide' })).toHaveClass('@min-[30rem]:col-span-4');
+  });
+
+  it('lays a spanned section out inside a wizard step with columns', () => {
+    const wizard: FormDef = {
+      id: 'w',
+      version: 1,
+      layout: 'wizard',
+      fields: [
+        {
+          kind: 'step',
+          id: 's1',
+          title: 'One',
+          columns: 4,
+          fields: [{ kind: 'section', id: 'half', title: 'Half', span: 2, columns: 2, fields: [{ id: 'a', type: 'text', label: 'A' }] }],
+        },
+        { kind: 'step', id: 's2', title: 'Two', fields: [{ id: 'z', type: 'text', label: 'Z' }] },
+      ],
+    };
+    render(<Form definition={wizard} onSubmit={() => {}} components={formLayoutComponents} />);
+    const half = screen.getByRole('group', { name: 'Half' });
+    expect(half).toHaveClass('@min-[30rem]:col-span-2');
+    // The step's body is the library's grid, which places the section by --lf-span.
+    expect(half.parentElement).toHaveClass('lf-section-body');
+    expect(half.style.getPropertyValue('--lf-span')).toBe('2');
+  });
+
+  it('spans a section in the read-only view too', async () => {
+    const { container } = render(<Form mode="display" definition={spanned} values={{ a: 'x', b: 'y', c: 'z', d: 'w' }} components={formLayoutComponents} />);
+    const half = screen.getByRole('group', { name: 'Half' });
+    expect(half).toHaveClass('@min-[30rem]:col-span-2');
+    expect(half.querySelector('dl')).toHaveClass('col-span-full', '@min-[30rem]:grid-cols-2');
+    expect(screen.getByRole('group', { name: 'Full' })).toHaveClass('@min-[30rem]:col-span-4');
+    expect(half.parentElement).toHaveClass('@min-[30rem]:grid-cols-4');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe('formLayoutComponents, display mode with repeats', () => {
+  const repeating = (columns: number): FormDef => ({
+    id: 'repeating',
+    version: 1,
+    columns,
+    fields: [
+      { id: 'name', type: 'text', label: 'Name' },
+      { kind: 'repeat', id: 'steps', title: 'Steps', fields: [{ id: 'step', type: 'text', label: 'Step' }] },
+      { kind: 'section', id: 'more', title: 'More', span: 2, fields: [{ id: 'note', type: 'text', label: 'Note' }, { kind: 'repeat', id: 'inner', title: 'Inner', fields: [{ id: 'x', type: 'text', label: 'X' }] }] },
+    ],
+  });
+  const values = { name: 'N', steps: [{ step: 'one' }], note: 'n', inner: [{ x: 'y' }] };
+  const show = (columns: number) => render(<Form mode="display" definition={repeating(columns)} values={values} components={formLayoutComponents} />);
+
+  it('gives a repeat a full row in a multi-column form', () => {
+    show(3);
+    const steps = screen.getByRole('group', { name: 'Steps' });
+    expect(steps.parentElement).toHaveClass('col-span-full');
+    expect(steps.parentElement!.parentElement).toHaveClass('@min-[30rem]:grid-cols-3');
+  });
+
+  it('gives a repeat nested in a spanned section a full row of the section grid', () => {
+    show(3);
+    const more = screen.getByRole('group', { name: 'More' });
+    expect(more).toHaveClass('@min-[30rem]:col-span-2');
+    const inner = screen.getByRole('group', { name: 'Inner' });
+    expect(inner.parentElement).toHaveClass('col-span-full');
+    expect(more.contains(inner)).toBe(true);
+  });
+
+  it('keeps a form without spans working: one column has no wrapping grid, three has one', () => {
+    const one = show(1);
+    const root = one.container.querySelector('.lf-display')!;
+    expect(root.querySelector(':scope > div.grid')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Steps' }).parentElement).toHaveClass('col-span-full');
+    expect(screen.getByRole('group', { name: 'More' })).toHaveClass('@min-[30rem]:col-span-1');
+    one.unmount();
+    const three = show(3);
+    expect(three.container.querySelector('.lf-display > div.grid')).toHaveClass('@min-[30rem]:grid-cols-3');
+  });
+
+  it('renders a titleless spanned section without a group role, in a spanned grid', () => {
+    const titleless: FormDef = { id: 't', version: 1, columns: 4, fields: [{ kind: 'section', id: 'bare', span: 2, fields: [{ id: 'a', type: 'text', label: 'A' }] }] };
+    const { container } = render(<Form definition={titleless} onSubmit={() => {}} components={formLayoutComponents} />);
+    const bare = container.querySelector('[data-section="bare"]') as HTMLElement;
+    expect(bare.tagName).toBe('DIV');
+    expect(bare).toHaveClass('@min-[30rem]:col-span-2', '@container');
+    expect(bare.style.getPropertyValue('--lf-span')).toBe('2');
+    expect(screen.queryByRole('group')).toBeNull();
   });
 });

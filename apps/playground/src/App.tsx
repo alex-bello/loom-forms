@@ -27,6 +27,8 @@ import sampleForm from './sample-form.json';
 import { StoragePanel } from './StoragePanel';
 import { SubmissionView } from './SubmissionView';
 import wizardForm from './wizard-form.json';
+import spanForm from './span-form.json';
+import spanWizardForm from './span-wizard-form.json';
 
 type Backend = 'local' | 'http';
 
@@ -55,10 +57,10 @@ const pseudoFormMessages = pseudo({ ...defaultFormMessages, ...defaultAddressMes
 const pseudoBuilderMessages = pseudo(defaultBuilderMessages);
 type View = 'edit' | 'display' | 'text' | 'markdown';
 type Editor = 'json' | 'builder';
-type Sample = 'event' | 'wizard';
+type Sample = 'event' | 'wizard' | 'span' | 'spanWizard';
 
 /** The bundled definitions the playground can start from. */
-const samples: Record<Sample, unknown> = { event: sampleForm, wizard: wizardForm };
+const samples: Record<Sample, unknown> = { event: sampleForm, wizard: wizardForm, span: spanForm, spanWizard: spanWizardForm };
 
 /** Demonstrates precedence: this beats any `defaultValue` in the definition. */
 const initialValues: FormValues = { contact: { email: 'ada@example.com' } };
@@ -264,6 +266,8 @@ export function App() {
                 options={[
                   ['event', 'Event registration'],
                   ['wizard', 'Conditional wizard'],
+                  ['span', 'Section span'],
+                  ['spanWizard', 'Step with span'],
                 ]}
                 value={sample}
                 onChange={handleSampleChange}
@@ -358,7 +362,7 @@ export function App() {
                 <SubmissionView store={store} registry={registry} submission={submitted} latestVersion={latestStored} />
               </div>
             </div>
-            {sample === 'wizard' && (
+            {(sample === 'wizard' || sample === 'spanWizard') && (
               <div>
                 <h3>Completed steps (onStepComplete)</h3>
                 <pre className="step-log" aria-label="Completed steps">

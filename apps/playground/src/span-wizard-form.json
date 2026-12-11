@@ -1,0 +1,78 @@
+{
+  "id": "span-wizard",
+  "version": 1,
+  "title": "Step with a spanned section",
+  "layout": "wizard",
+  "fields": [
+    {
+      "kind": "step",
+      "id": "details",
+      "title": "Details",
+      "columns": 4,
+      "fields": [
+        {
+          "kind": "section",
+          "id": "billing",
+          "title": "Billing",
+          "span": 2,
+          "columns": 2,
+          "fields": [
+            {
+              "id": "billingStreet",
+              "type": "text",
+              "label": "Street",
+              "span": 2
+            },
+            {
+              "id": "billingCity",
+              "type": "text",
+              "label": "City"
+            },
+            {
+              "id": "billingZip",
+              "type": "text",
+              "label": "Postcode"
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "id": "shipping",
+          "title": "Shipping",
+          "span": 2,
+          "columns": 2,
+          "fields": [
+            {
+              "id": "shippingStreet",
+              "type": "text",
+              "label": "Street",
+              "span": 2
+            },
+            {
+              "id": "shippingCity",
+              "type": "text",
+              "label": "City"
+            },
+            {
+              "id": "shippingZip",
+              "type": "text",
+              "label": "Postcode"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "step",
+      "id": "done",
+      "title": "Confirm",
+      "fields": [
+        {
+          "id": "agree",
+          "type": "checkbox",
+          "label": "Looks right"
+        }
+      ]
+    }
+  ]
+}
