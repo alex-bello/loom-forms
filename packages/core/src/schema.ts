@@ -212,6 +212,11 @@ export const sectionDefSchema = z.strictObject({
   description: z.string().optional(),
   /** Grid columns for the section's direct children, 1–4. Defaults to 1. */
   columns: z.number().int().min(1).max(4).optional(),
+  /**
+   * Columns this section takes in its parent's grid, 1–4 (clamped to the
+   * parent's `columns`). Without it the section takes a full row.
+   */
+  span: z.number().int().min(1).max(4).optional(),
   showIf: conditionSchema.optional(),
   get fields(): z.ZodArray<typeof formItemSchema> {
     return z.array(formItemSchema);

@@ -97,7 +97,7 @@ const FIELD_KEYS = ['id', 'label', 'description', 'placeholder', 'required', 'di
  */
 const fieldKeys = (withRules: boolean): readonly string[] => (withRules ? FIELD_KEYS : FIELD_KEYS.filter((key) => key !== 'validation'));
 
-function sectionPanel(m: BuilderMessages): FormDef {
+function sectionPanel(m: BuilderMessages, spanHasEffect: boolean): FormDef {
   return {
     id: 'lf-builder-section',
     version: 1,
@@ -106,10 +106,11 @@ function sectionPanel(m: BuilderMessages): FormDef {
       { id: 'title', type: 'text', label: m.title },
       { id: 'description', type: 'textarea', label: m.description, props: { rows: 2 } },
       { id: 'columns', type: 'number', label: m.columns, description: m.columnsDescription, validation: { min: 1, max: 4 }, props: { step: 1 } },
+      { id: 'span', type: 'number', label: m.span, description: spanHasEffect ? m.sectionSpanDescription : m.spanNoEffect, validation: { min: 1, max: 4 }, props: { step: 1 } },
     ],
   };
 }
-const SECTION_KEYS = ['id', 'title', 'description', 'columns'] as const;
+const SECTION_KEYS = ['id', 'title', 'description', 'columns', 'span'] as const;
 
 function stepPanel(m: BuilderMessages): FormDef {
   return {
@@ -517,7 +518,8 @@ function SectionProperties(props: PropertyPanelProps & { section: SectionDef }) 
   const { definition, section, panelRegistry, issues, commit, onRenamed, selectionToken } = props;
   const { rename, error } = useRename(props, section);
   const messages = useBuilderMessages();
-  const panel = useMemo(() => sectionPanel(messages), [messages]);
+  const spanHasEffect = containerColumns(definition, findItem(definition, section.id)?.parent ?? null) > 1;
+  const panel = useMemo(() => sectionPanel(messages, spanHasEffect), [messages, spanHasEffect]);
   return (
     <div className="lf-builder-properties">
       <h3>{messages.sectionHeading(section.title ?? section.id)}</h3>

@@ -31,7 +31,7 @@ Set them on the element itself, or on any ancestor of it, for example `.my-app .
 | `--lf-on-accent` | `#ffffff` | `#0b1220` | Text on the submit button |
 | `--lf-danger` | `#c62828` | `#ff8f87` | Errors, the required mark, invalid borders |
 
-Set on each section body (and each repeating group item's body, and each wizard step's body, from the step's `columns`), and, when the definition sets `columns` above 1, on the form body (`.lf-form-body`) and on each read-only `.lf-display-list`: `--lf-columns`, the column count. Set on fields that span several columns (edit wrappers and `.lf-display-field`): `--lf-span`. The same 30rem container collapse as for sections applies (a container is size-contained, so give a form in a shrink-to-fit parent such as an inline-block or an auto-width flex item a width, and note that it becomes the containing block for `position: fixed` descendants such as a custom field's popup); the form (`.lf-form[data-columns]`) and the display root, sections and group items with `data-columns` are the containers.
+Set on each section body (and each repeating group item's body, and each wizard step's body, from the step's `columns`), and, when the definition sets `columns` above 1, on the form body (`.lf-form-body`) and on each read-only `.lf-display-list`: `--lf-columns`, the column count. Set on fields and on sections that span several columns (edit wrappers, `.lf-display-field`, `.lf-section` and `.lf-display-section`): `--lf-span`. A section without a `span` gets its parent's column count, so it takes a full row; inside every container `--lf-span` is reset to 1, so a section's span never reaches its children. The same 30rem container collapse as for sections applies (a container is size-contained, so give a form in a shrink-to-fit parent such as an inline-block or an auto-width flex item a width, and note that it becomes the containing block for `position: fixed` descendants such as a custom field's popup); the form (`.lf-form[data-columns]`) and the display root, sections and group items with `data-columns` are the containers.
 
 ### `@loom-forms/builder` (on `.lf-builder`)
 
@@ -51,7 +51,7 @@ The builder's text colour and font come from the page.
 
 ## Laying out spans with Tailwind
 
-A definition's `columns` and each field's `span` reach your components as numbers (`FormRootProps.columns`, `SectionProps.columns` (a step's `columns` in a standard layout), `StepsProps.columns` (the wizard's current step), `FieldWrapperProps.span`, and `DisplayRootProps.columns`, `DisplayListProps.columns`, `DisplayFieldProps.span` in display mode). Map them to utility classes in your own layout components and pass those as `<Form components>`. The support-desk sample app does this with Tailwind v4: see [`formLayout.tsx`](../apps/support-desk/src/client/formLayout.tsx).
+A definition's `columns` and each field's `span` reach your components as numbers (`FormRootProps.columns`, `SectionProps.columns` (a step's `columns` in a standard layout), `SectionProps.span` and `DisplaySectionProps.span` (the section's `span`, or its parent's full width, clamped to the parent's `columns`; a custom `Section` that ignores it takes one column of a multi-column parent), `StepsProps.columns` (the wizard's current step), `FieldWrapperProps.span`, and `DisplayRootProps.columns`, `DisplayListProps.columns`, `DisplayFieldProps.span` in display mode). Map them to utility classes in your own layout components and pass those as `<Form components>`. The support-desk sample app does this with Tailwind v4: see [`formLayout.tsx`](../apps/support-desk/src/client/formLayout.tsx).
 
 ```tsx
 // Full literal strings: Tailwind finds classes by scanning source text, so `col-span-${n}` would never be generated.
@@ -156,8 +156,8 @@ These are stable, and you can style against them.
 | `.lf-date-range`, `.lf-date-range-part`, `.lf-date-range-label` | A date range's group, each of its two controls with its label, and that label |
 | `.lf-unknown` | Placeholder for an unregistered type |
 | `.lf-section` | A section, with `data-section` (its ID) and `data-columns` |
-| `.lf-section-title`, `.lf-section-description`, `.lf-section-body` | Its legend, description and grid. A section or repeating group directly inside the grid (a section's or step's) takes a full row |
-| `.lf-form-body` | With form-level `columns` above 1: the grid holding the form's items (the form has `data-columns`). Sections, repeating groups, the submit button and `.lf-announcer` take a full row |
+| `.lf-section-title`, `.lf-section-description`, `.lf-section-body` | Its legend, description and grid. A repeating group directly inside the grid (a section's or step's) takes a full row; a section spans its `--lf-span` columns |
+| `.lf-form-body` | With form-level `columns` above 1: the grid holding the form's items (the form has `data-columns`). Sections (by their `--lf-span`, a full row by default), repeating groups, the submit button and `.lf-announcer` take a full row |
 | `.lf-repeat` | A repeating group's `<fieldset>`, with `data-repeat` (its ID), `data-count` and `data-invalid` |
 | `.lf-repeat-items` | The list of its items (absent when there are none) |
 | `.lf-repeat-item` | One item, with `data-index` (from 0) |

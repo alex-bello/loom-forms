@@ -37,6 +37,10 @@ export const visuallyHidden: CSSProperties = {
 const spanStyle = (span: number): CSSProperties | undefined =>
   span > 1 ? ({ '--lf-span': span } as CSSProperties) : undefined;
 
+/** As `spanStyle`, plus `--lf-columns` for a container that lays its children out in more than one column (read-only view). */
+const gridStyle = (columns: number, span = 1): CSSProperties | undefined =>
+  columns > 1 || span > 1 ? ({ ...(columns > 1 && { '--lf-columns': columns }), ...(span > 1 && { '--lf-span': span }) } as CSSProperties) : undefined;
+
 /** `h3` for top-level sections (the form title is `h2`), deeper per level, at most `h6`. */
 const headingTag = (depth: number) => `h${Math.min(depth + 2, 6)}` as 'h3' | 'h4' | 'h5' | 'h6';
 
@@ -149,13 +153,13 @@ function DefaultUnknownField({ field, span }: UnknownFieldProps) {
  * groups fields for layout. Either way the body is a grid whose column count
  * is exposed as `--lf-columns` (see styles.css).
  */
-function DefaultSection({ section, title, description, columns, children }: SectionProps) {
+function DefaultSection({ section, title, description, columns, span, children }: SectionProps) {
   const body = (
     <div className="lf-section-body" style={{ '--lf-columns': columns } as CSSProperties}>
       {children}
     </div>
   );
-  const shared = { 'data-section': section.id, 'data-columns': columns };
+  const shared = { 'data-section': section.id, 'data-columns': columns, style: spanStyle(span) };
   if (!title) {
     return (
       <div className="lf-section" {...shared}>
@@ -325,7 +329,7 @@ function DefaultRepeatItem({
 
 function DefaultDisplayRoot({ definition, columns, children }: DisplayRootProps) {
   return (
-    <div className="lf-display" data-columns={columns > 1 ? columns : undefined}>
+    <div className="lf-display" data-columns={columns > 1 ? columns : undefined} style={gridStyle(columns)}>
       {definition.title && <h2 className="lf-title">{definition.title}</h2>}
       {definition.description && <p className="lf-form-description">{definition.description}</p>}
       {children}
@@ -346,7 +350,7 @@ function DefaultDisplayList({ columns, children }: DisplayListProps) {
  * edit mode, so screen readers announce where it starts. (An unnamed
  * `<section>` has no role, and a named one would add a landmark per section.)
  */
-function DefaultDisplaySection({ section, title, description, columns, depth, children }: DisplaySectionProps) {
+function DefaultDisplaySection({ section, title, description, columns, span, depth, children }: DisplaySectionProps) {
   const Heading = headingTag(depth);
   const headingId = useId();
   return (
@@ -354,6 +358,7 @@ function DefaultDisplaySection({ section, title, description, columns, depth, ch
       className="lf-display-section"
       data-section={section.id}
       data-columns={columns > 1 ? columns : undefined}
+      style={gridStyle(columns, span)}
       role={title ? 'group' : undefined}
       aria-labelledby={title ? headingId : undefined}
     >
@@ -396,7 +401,7 @@ function DefaultDisplayRepeatItem({ index, heading, headingLevel, columns, child
   const Heading = levelTag(headingLevel);
   const headingId = useId();
   return (
-    <div className="lf-display-repeat-item" role="group" aria-labelledby={headingId} data-index={index} data-columns={columns > 1 ? columns : undefined}>
+    <div className="lf-display-repeat-item" role="group" aria-labelledby={headingId} data-index={index} data-columns={columns > 1 ? columns : undefined} style={gridStyle(columns)}>
       <Heading id={headingId} className="lf-repeat-item-title">
         {heading}
       </Heading>

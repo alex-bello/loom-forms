@@ -16,6 +16,7 @@ import {
   repeatItems,
   type FormItem,
   type RepeatDef,
+  type SectionDef,
   type StepDef,
   type TextEntry,
   resolveFieldProps,
@@ -140,6 +141,15 @@ function clampColumns(columns: number | undefined): number {
   return Number.isInteger(columns) ? Math.min(Math.max(columns!, 1), 4) : 1;
 }
 
+/**
+ * The columns a section (or step) takes in its parent's grid: its `span`, or
+ * the parent's full width without one, clamped to the parent's `columns`.
+ */
+function containerSpan(item: SectionDef | StepDef, parentColumns: number): number {
+  const span = item.kind === 'section' && Number.isInteger(item.span) ? item.span! : parentColumns;
+  return Math.min(Math.max(span, 1), parentColumns);
+}
+
 /** The item a part of the form is rendered for, inside a repeating group. */
 interface ItemScope {
   repeat: RepeatDef;
@@ -235,7 +245,15 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
       flush();
       const sectionColumns = item.columns ?? 1;
       out.push(
-        <DisplaySection key={`${item.kind}-${item.id}`} section={item} title={item.title} description={item.description} columns={sectionColumns} depth={depth}>
+        <DisplaySection
+          key={`${item.kind}-${item.id}`}
+          section={item}
+          title={item.title}
+          description={item.description}
+          columns={sectionColumns}
+          span={containerSpan(item, columns)}
+          depth={depth}
+        >
           {renderItems(item.fields, sectionColumns, depth + 1, scope)}
         </DisplaySection>,
       );
@@ -601,7 +619,15 @@ function EditForm({
         if (!visibility.step(item.id, scope?.index) || !hasContent) return null;
         const stepColumns = item.columns ?? 1;
         return (
-          <components.Section key={`step-${item.id}`} section={item} title={item.title} description={item.description} columns={stepColumns} depth={depth}>
+          <components.Section
+            key={`step-${item.id}`}
+            section={item}
+            title={item.title}
+            description={item.description}
+            columns={stepColumns}
+            span={containerSpan(item, columns)}
+            depth={depth}
+          >
             {renderItems(item.fields, stepColumns, depth + 1, scope)}
           </components.Section>
         );
@@ -617,6 +643,7 @@ function EditForm({
             title={item.title}
             description={item.description}
             columns={sectionColumns}
+            span={containerSpan(item, columns)}
             depth={depth}
           >
             {renderItems(item.fields, sectionColumns, depth + 1, scope)}

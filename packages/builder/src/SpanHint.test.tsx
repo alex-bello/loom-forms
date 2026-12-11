@@ -157,3 +157,77 @@ describe('the Column span hint', () => {
     expect((spanControl() as HTMLInputElement).value).toBe('2');
   });
 });
+
+describe('the section Column span field', () => {
+  const sectionPanel = () => within(screen.getByRole('group', { name: 'Section properties' }));
+  const sectionSpan = () => sectionPanel().getByRole('spinbutton', { name: /^Column span/ });
+  const sectionSpanText = () => {
+    const ids = sectionSpan().getAttribute('aria-describedby')?.split(/\s+/) ?? [];
+    return ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+  };
+  const sectionDescription = defaultBuilderMessages.sectionSpanDescription;
+  const inside = (parent: object | null): FormDef =>
+    ({
+      id: 'f',
+      version: 1,
+      ...(parent && 'columns' in parent && parent.columns !== undefined && !('kind' in parent) ? { columns: parent.columns } : {}),
+      fields: [{ kind: 'section', id: 'box', fields: [text('a')] }],
+    }) as FormDef;
+
+  it.each([
+    [undefined, true],
+    [1, true],
+    [2, false],
+    [4, false],
+  ] as const)('top-level section, form columns %s: hint shown: %s', async (columns, hinted) => {
+    const { select } = setup(inside(columns === undefined ? {} : { columns }));
+    await select('box');
+    expect(sectionSpanText()).toContain(hinted ? hint : sectionDescription);
+    expect(sectionSpanText()).not.toContain(hinted ? sectionDescription : hint);
+  });
+
+  it.each([
+    ['section', 1, true],
+    ['section', 3, false],
+    ['repeat', 1, true],
+    ['repeat', 2, false],
+    ['step', 1, true],
+    ['step', 2, false],
+  ] as const)('section in a %s with columns %i: hint shown: %s', async (kind, columns, hinted) => {
+    const nested = { kind: 'section', id: 'box', fields: [text('a')] };
+    const parent =
+      kind === 'step'
+        ? { kind, id: 'p', title: 'P', columns, fields: [nested] }
+        : { kind, id: 'p', columns, fields: [nested] };
+    // The form's own columns must not matter: the immediate parent decides.
+    const { select } = setup({ id: 'f', version: 1, columns: hinted ? 3 : 1, fields: [parent] } as FormDef);
+    await select('box');
+    expect(sectionSpanText()).toContain(hinted ? hint : sectionDescription);
+  });
+
+  it('sets, persists and clears the span', async () => {
+    const { user, select, definition } = setup({
+      id: 'f',
+      version: 1,
+      columns: 3,
+      fields: [{ kind: 'section', id: 'box', fields: [text('a')] }],
+    } as FormDef);
+    await select('box');
+    await user.type(sectionSpan(), '2');
+    await waitFor(() => expect(definition().fields[0]).toMatchObject({ kind: 'section', span: 2 }));
+    // Reselect: the panel shows the stored value.
+    await select('a');
+    await select('box');
+    expect(sectionSpan()).toHaveValue(2);
+    await user.clear(sectionSpan());
+    await waitFor(() => expect(definition().fields[0]).not.toHaveProperty('span', 2));
+  });
+
+  it('flags a span above 4 on the field', async () => {
+    const { user, select } = setup({ id: 'f', version: 1, columns: 3, fields: [{ kind: 'section', id: 'box', fields: [text('a')] }] } as FormDef);
+    await select('box');
+    await user.type(sectionSpan(), '7');
+    await user.tab();
+    expect(sectionSpan()).toBeInvalid();
+  });
+});

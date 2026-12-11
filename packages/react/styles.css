@@ -126,9 +126,19 @@
 
 /*
  * Sections. The body is a grid of --lf-columns columns (set per section);
- * fields span --lf-span of them. Nested sections take a full row. Narrow
- * sections (a phone, a sidebar) collapse to a single column.
+ * fields and nested sections span --lf-span of them (a section without a
+ * `span` is given its parent's full width). Repeating groups take a full row.
+ * Narrow sections (a phone, a sidebar) collapse to a single column.
+ *
+ * --lf-span inherits, so every container resets it; an inline --lf-span on the
+ * element itself (a field, a section) wins over this reset.
  */
+.lf-section,
+.lf-section-body,
+.lf-form-body,
+.lf-display-section,
+.lf-display-list,
+.lf-display-repeat-item { --lf-span: 1; }
 .lf-section {
   container-type: inline-size;
   display: grid;
@@ -146,7 +156,6 @@
   grid-template-columns: repeat(var(--lf-columns, 1), minmax(0, 1fr));
 }
 .lf-section-body > * { grid-column: span var(--lf-span, 1); }
-.lf-section-body > .lf-section,
 .lf-section-body > .lf-repeat { grid-column: 1 / -1; }
 @container (max-width: 30rem) {
   .lf-section-body { grid-template-columns: minmax(0, 1fr); }
@@ -156,7 +165,7 @@
 /*
  * Form-level columns (a definition's `columns` above 1). The form body and the
  * read-only lists are grids of --lf-columns columns; fields span --lf-span of
- * them. Sections, repeating groups, the submit button and the live region take
+ * them, as do sections (a full row unless they set `span`). Repeating groups, the submit button and the live region take
  * a full row. Narrow forms collapse to one column like sections do.
  */
 .lf-form[data-columns],
@@ -171,7 +180,6 @@
 .lf-form-body > * { grid-column: span var(--lf-span, 1); min-width: 0; }
 /* Let controls shrink to a narrow column instead of overflowing it. */
 .lf-form-body > .lf-field { grid-template-columns: minmax(0, 1fr); }
-.lf-form-body > .lf-section,
 .lf-form-body > .lf-repeat,
 .lf-form-body > .lf-submit,
 .lf-form-body > .lf-announcer { grid-column: 1 / -1; }
@@ -188,6 +196,32 @@
 /* Sections in the read-only view */
 .lf-display-section { display: grid; gap: 0.5rem; }
 .lf-display-section .lf-section-title { margin: 0; }
+/*
+ * With columns above 1 the read-only root, section or group item is itself a
+ * grid: its lists and headings take a full row and nested sections span
+ * --lf-span of its columns. (A section's own grid answers to the nearest
+ * enclosing container, so at the top level it does not collapse by width.)
+ */
+.lf-display[data-columns],
+.lf-display-section[data-columns],
+.lf-display-repeat-item[data-columns] {
+  grid-template-columns: repeat(var(--lf-columns, 1), minmax(0, 1fr));
+  column-gap: var(--lf-gap);
+}
+.lf-display[data-columns] > *,
+.lf-display-section[data-columns] > *,
+.lf-display-repeat-item[data-columns] > * { grid-column: 1 / -1; min-width: 0; }
+.lf-display[data-columns] > .lf-display-section:not(.lf-display-repeat),
+.lf-display-section[data-columns] > .lf-display-section:not(.lf-display-repeat),
+.lf-display-repeat-item[data-columns] > .lf-display-section:not(.lf-display-repeat) { grid-column: span var(--lf-span, 1); }
+@container (max-width: 30rem) {
+  .lf-display[data-columns],
+  .lf-display-section[data-columns],
+  .lf-display-repeat-item[data-columns] { grid-template-columns: minmax(0, 1fr); }
+  .lf-display[data-columns] > *,
+  .lf-display-section[data-columns] > *,
+  .lf-display-repeat-item[data-columns] > * { grid-column: auto !important; }
+}
 
 /*
  * Repeating groups. Each item is a bordered card with its heading and buttons

@@ -125,6 +125,12 @@ export interface SectionProps {
   description: string | undefined;
   /** The section's (or step's) `columns`, 1–4 (default 1). Children carry their own `span`. */
   columns: number;
+  /**
+   * Grid columns to span in the enclosing container: the section's `span` (a
+   * step has none), or the container's full width without one, clamped to the
+   * container's `columns`. The default component sets `--lf-span` from it.
+   */
+  span: number;
   /** Nesting level: 1 for a top-level section. */
   depth: number;
   /** Its visible fields and nested sections. */
@@ -195,6 +201,8 @@ export interface DisplaySectionProps {
   description: string | undefined;
   /** The section's `columns`, 1–4 (default 1). */
   columns: number;
+  /** As `SectionProps.span`: columns to span in the enclosing container. */
+  span: number;
   /** Nesting level: 1 for a top-level section. */
   depth: number;
   /** `DisplayList`s and nested `DisplaySection`s. */

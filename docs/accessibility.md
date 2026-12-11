@@ -137,7 +137,7 @@ Replacing a component means taking on what it did for accessibility.
 - render the description with `id={descriptionId}` and the error with `id={errorId}`;
 - if you show a required mark, hide it from screen readers. The control's `aria-required` already says so.
 
-**`Section` and `DisplaySection`:** keep the title as the group's name. The defaults render a `<fieldset>` with a `<legend>` in edit mode, and a `<section role="group">` labelled by its heading in the read-only view. An unnamed `<section>` has no role, so screen readers don't announce where it starts.
+**`Section` and `DisplaySection`:** keep the title as the group's name. The defaults render a `<fieldset>` with a `<legend>` in edit mode, and a `<section role="group">` labelled by its heading in the read-only view. An unnamed `<section>` has no role, so screen readers don't announce where it starts. A section's `span` only changes its width: DOM order, the fieldset, legend and heading stay as they are, so reading order follows the definition, and a custom component that places sections in a grid should keep that order.
 
 **`Repeat` and `RepeatItem`:** put every ID from `ids` on its element: the form moves focus to them after Add, Remove and Move. Name each item's group by its heading (`aria-labelledby`), give the heading `tabIndex={-1}`, and render it at `headingLevel`. Keep the button labels from `labels` (they name the item), and use native `disabled` from `canRemove`, `canMoveUp`, `canMoveDown` and `canAdd`. Put the group's description and error IDs in its `aria-describedby`. The Base UI adapter in the playground shows a replacement that keeps all of this.
 

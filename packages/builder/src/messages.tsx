@@ -147,6 +147,8 @@ export interface BuilderMessages {
   span: string;
   spanDescription: string;
   spanNoEffect: string;
+  /** The Column span hint for a section: it takes a full row of its parent unless set. */
+  sectionSpanDescription: string;
   columns: string;
   columnsDescription: string;
   validation: string;
@@ -354,6 +356,7 @@ export const defaultBuilderMessages: BuilderMessages = {
   disabled: 'Disabled',
   span: 'Column span',
   spanDescription: 'Columns this field spans in its section (1–4).',
+  sectionSpanDescription: 'Columns this section spans in its parent (1–4). Leave empty to take a full row.',
   spanNoEffect: 'No effect yet: the span only applies once the container has more than one column.',
   columns: 'Columns',
   columnsDescription: 'Grid columns for this section (1–4).',
