@@ -122,6 +122,12 @@ export interface FieldFormContext {
   values: FormValues;
   /** Whether a condition holds, evaluated exactly as `showIf` is: hidden or empty fields read as missing. */
   evaluate(condition: Condition): boolean;
+  /**
+   * The value of one field as a condition reads it, scoped like `evaluate`: a field of the same
+   * repeating group reads the current item's value, and a hidden or unknown field (or one of
+   * another group) reads `undefined`. The value is untrusted: check its type before using it.
+   */
+  read(id: string): unknown;
   /** The value of one of the form's `settings`, or `undefined` if there is none by that name. */
   setting(name: string): string | number | boolean | undefined;
 }

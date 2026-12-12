@@ -41,7 +41,7 @@ import { useRef, type CSSProperties } from 'react';
 import './baseui.css';
 
 /** Field types whose control is a button/group, so the label must not be a native <label>. */
-const NON_NATIVE_LABEL_TYPES = new Set(['select', 'rating', 'address', 'date-range']);
+const NON_NATIVE_LABEL_TYPES = new Set(['select', 'rating', 'address', 'date-range', 'total']);
 
 function BaseUiFieldWrapper({
   field,

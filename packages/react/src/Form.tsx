@@ -813,6 +813,7 @@ function FieldSlot({ field, path, registry, components, state, visibility, scope
         form={{
           values: state.values,
           evaluate: (condition) => visibility.evaluate(condition, scope && { repeat: scope.repeat, index: scope.index }),
+          read: (id) => visibility.read(id, scope && { repeat: scope.repeat, index: scope.index }),
           setting: (name) => visibility.setting(name),
         }}
       />

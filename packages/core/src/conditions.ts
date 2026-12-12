@@ -195,7 +195,7 @@ class Visibility {
    * of a repeating group can only be read from inside the same group, where
    * it reads the current item. A repeating group reads as its items.
    */
-  private read(id: string, scope: Scope): unknown {
+  read(id: string, scope: Scope = undefined): unknown {
     const field = this.fields.get(id);
     if (field) {
       if (!field.repeat) return this.isVisible(id) ? getPath(this.values, id) : undefined;
@@ -263,6 +263,12 @@ export interface FormVisibility {
    * give the item (the group and the item's index) whose values it reads.
    */
   evaluate(condition: Condition, item?: { repeat: RepeatDef; index: number }): boolean;
+  /**
+   * The value a condition on this field would read: `undefined` if the field is
+   * unknown or hidden. For a field of a repeating group, give the item whose
+   * values it reads; from outside the group (or without an item) it reads `undefined`.
+   */
+  read(id: string, item?: { repeat: RepeatDef; index: number }): unknown;
   /** The value of a form setting, or `undefined` if the form has no such setting. */
   setting(name: string): string | number | boolean | undefined;
   /** Whether a field is visible; for a field inside a repeating group, pass the item's index. */
@@ -282,6 +288,7 @@ export function getFormVisibility(def: FormDef, values: FormValues, registry: Fi
   const visibility = new Visibility(def, values, registry);
   return {
     evaluate: (condition, item) => visibility.evaluate(condition, item),
+    read: (id, item) => visibility.read(id, item),
     setting: (name) => visibility.setting(name),
     field: (id, index) => visibility.isVisible(id, index),
     section: (id, index) => visibility.isSectionVisible(id, index),

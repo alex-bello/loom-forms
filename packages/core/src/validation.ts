@@ -105,6 +105,7 @@ export function validateForm(
         const form: FieldFormContext = {
           values,
           evaluate: (condition) => visibility.evaluate(condition, scope),
+          read: (id) => visibility.read(id, scope),
           setting: (name) => visibility.setting(name),
         };
         const error = validateField(entry, getPath(values, path), registry, messages, form);

@@ -221,8 +221,8 @@ From apps/playground/src/registries.ts:
 <!-- quote: apps/playground/src/registries.ts -->
 ```tsx
 export const registries = {
-  default: defaultRegistry.with(addressField, ratingField, endDateField),
-  baseui: baseUiRegistry.with(addressField, ratingField, endDateField),
+  default: defaultRegistry.with(addressField, ratingField, endDateField, totalField),
+  baseui: baseUiRegistry.with(addressField, ratingField, endDateField, totalField),
 };
 ```
 

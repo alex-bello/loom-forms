@@ -64,6 +64,7 @@ describe('select option gating', () => {
     const direct = validateField(select as never, 'pass', coreRegistry, undefined, {
       values,
       evaluate: () => false,
+      read: () => undefined,
       setting: () => undefined,
     });
     expect(direct).toBe(viaForm);

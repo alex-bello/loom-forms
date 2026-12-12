@@ -261,6 +261,7 @@ describe('validation.rules', () => {
     const form = {
       values,
       evaluate: (condition: Condition) => evaluateCondition(condition, values, def, coreRegistry),
+      read: () => undefined,
       setting: () => undefined,
     };
     expect(validateField(field, values.ended, coreRegistry, undefined, form)).toBe('The scan cannot end before it started');
