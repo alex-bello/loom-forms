@@ -21,6 +21,7 @@ import {
   type TextEntry,
   resolveFieldProps,
   type FieldDef,
+  type FieldFormContext,
   type FormDef,
   type FormValues,
 } from '@loom-forms/core';
@@ -168,13 +169,20 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
   // A wizard has no form-level columns (`checkDefinition` reports it); each step lays out by its own `columns`.
   const formColumns = definition.layout === 'wizard' ? 1 : clampColumns(definition.columns);
 
-  const renderField = ({ field, label, text, empty, path }: TextEntry, columns: number) => {
+  const renderField = ({ field, label, text, empty, path, repeat }: TextEntry, columns: number) => {
     const fieldType = registry.get(field.type);
     let content: ReactNode = text;
     if (empty) {
       content = emptyText ?? messages.emptyValue;
     } else if (fieldType?.Display) {
-      content = <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, path)} />;
+      const scope = repeat && { repeat: repeat.repeat, index: repeat.index };
+      const form: FieldFormContext = {
+        values,
+        evaluate: (condition) => visibility.evaluate(condition, scope),
+        read: (id) => visibility.read(id, scope),
+        setting: (name) => visibility.setting(name),
+      };
+      content = <fieldType.Display field={field} props={resolveFieldProps(fieldType, field)} value={getPath(values, path)} form={form} />;
     }
     return (
       <DisplayField

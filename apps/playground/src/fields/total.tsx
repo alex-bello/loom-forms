@@ -43,8 +43,10 @@ export const totalField = defineFieldType<null>({
     return issues;
   },
 
-  // Minimal here: the display, text and markdown outputs do not supply the form yet, so they show 0 until that work lands.
+  // `context.form` is supplied by renderText, renderMarkdown, every formatter and display mode; without it the total is 0.
   toText: (_value, field, context) => show(field.props, context?.form),
+
+  Display: ({ props, form }) => <span className="total">{show(props, form)}</span>,
 
   Edit: ({ id, field, props, form }) => {
     // The sources' controls: the field's own id with its field id swapped for each source's (same group, same form).

@@ -8,9 +8,11 @@ import {
   textFieldType,
   valueToText,
 } from './builtins';
+import type { FieldTypeContext } from './messages';
 import type { FieldTypeCore } from './registry';
 import type { FieldDef, FormDef } from './schema';
-import { getTextEntries, renderText } from './text';
+import { renderMarkdown } from './markdown';
+import { getTextEntries, renderText, renderWith } from './text';
 
 const definition: FormDef = {
   id: 'signup',
@@ -181,5 +183,73 @@ describe('renderText', () => {
 
   it('returns an empty string when nothing is answered', () => {
     expect(renderText(definition, {})).toBe('');
+  });
+});
+
+describe('context.form in toText', () => {
+  // A sum type that reads its sources through the context, like the playground's total.
+  const sumType: FieldTypeCore<null> = {
+    type: 'sum',
+    label: 'Sum',
+    emptyValue: null,
+    isEmpty: () => false,
+    toText: (_value: unknown, field: FieldDef, context?: FieldTypeContext) => {
+      const sources = (field.props?.sources as string[] | undefined) ?? [];
+      let total = 0;
+      for (const source of sources) {
+        const read = context?.form?.read(source);
+        if (typeof read === 'number') total += read;
+      }
+      return String(total);
+    },
+  } as never;
+  const registry = coreRegistry.with(sumType);
+  const form: FormDef = {
+    id: 'sums',
+    version: 1,
+    fields: [
+      { id: 'gate', type: 'checkbox', label: 'Gate' },
+      { id: 'a', type: 'number', label: 'A' },
+      { id: 'hidden', type: 'number', label: 'Hidden', showIf: { field: 'gate', equals: true } },
+      { id: 'all', type: 'sum', label: 'All', props: { sources: ['a', 'hidden'] } },
+      {
+        kind: 'repeat',
+        id: 'lines',
+        title: 'Lines',
+        fields: [
+          { id: 'x', type: 'number', label: 'X' },
+          { id: 'y', type: 'number', label: 'Y' },
+          { id: 'line', type: 'sum', label: 'Line', props: { sources: ['x', 'y', 'a'] } },
+        ],
+      },
+    ],
+  };
+  const values = { gate: false, a: 1, hidden: 50, lines: [{ x: 2, y: 3 }, { x: 10, y: 20 }] };
+
+  it('supplies the form to every entry, and a hidden source reads as missing', () => {
+    const texts = Object.fromEntries(getTextEntries(form, values, registry).map((entry) => [entry.path, entry.text]));
+    expect(texts.all).toBe('1');
+    expect(texts['lines[0].line']).toBe('6');
+    expect(texts['lines[1].line']).toBe('31');
+    expect(getTextEntries(form, { ...values, gate: true }, registry).find((entry) => entry.path === 'all')!.text).toBe('51');
+  });
+
+  it('shows the same totals in renderText, renderMarkdown and a formatter, never as unanswered', () => {
+    const empty = renderText(form, {}, registry);
+    expect(empty).toContain('All: 0');
+    const text = renderText(form, values, registry);
+    expect(text).toContain('Line: 6');
+    expect(text).toContain('Line: 31');
+    const markdown = renderMarkdown(form, values, registry);
+    expect(markdown).toContain('6');
+    expect(markdown).toContain('31');
+    const custom = renderWith({ format: (entries) => entries.map((entry) => `${entry.path}=${entry.text}`).join(';') }, form, values, registry);
+    expect(custom).toContain('all=1');
+    expect(custom).toContain('lines[1].line=31');
+  });
+
+  it('leaves types that ignore the form, and calls without a context, unchanged', () => {
+    expect(sumType.toText(null, { id: 's', type: 'sum', props: { sources: ['a'] } } as never)).toBe('0');
+    expect(renderText(definition, {}, coreRegistry)).toBe(renderText(definition, {}));
   });
 });

@@ -54,12 +54,23 @@ export function getTextEntries(
   options: TextOptions = {},
 ): TextEntry[] {
   const visibility = getFormVisibility(def, values, registry);
-  const context = fieldTypeContext(options.messages);
+  const base = fieldTypeContext(options.messages);
   return locateValues(def, values)
     .filter((location) => visibility.location(location))
     .map(({ field, path, sections, steps, containers, repeat }) => {
       const value = getPath(values, path);
       const fieldType = registry.get(field.type);
+      // Scoped like `showIf`: inside a repeating group, `evaluate` and `read` see that item.
+      const scope = repeat && { repeat: repeat.repeat, index: repeat.index };
+      const context: FieldTypeContext = {
+        ...base,
+        form: {
+          values,
+          evaluate: (condition) => visibility.evaluate(condition, scope),
+          read: (id) => visibility.read(id, scope),
+          setting: (name) => visibility.setting(name),
+        },
+      };
       const text = fieldType ? fieldType.toText(value, field, context) : valueToText(value);
       return {
         field,

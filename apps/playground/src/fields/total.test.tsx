@@ -1,5 +1,5 @@
 import { FormBuilder } from '@loom-forms/builder';
-import { checkDefinition, Form, LoomFormsProvider, parseFormDef, type FormDef, type FormValues } from '@loom-forms/react';
+import { checkDefinition, Form, LoomFormsProvider, parseFormDef, renderMarkdown, renderText, type FormDef, type FormValues } from '@loom-forms/react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
@@ -196,5 +196,54 @@ describe('the total field in the builder', () => {
     const parsed = parseFormDef(JSON.parse(JSON.stringify(latest)));
     expect(parsed.success).toBe(true);
     expect(parsed.success && parsed.data.fields[0]).toMatchObject({ props: { sourceFields: ['a', 'b.c'] } });
+  });
+});
+
+describe.each(renderers)('the total field in display, text and markdown with %s', (_name, renderer, wrap) => {
+  const registry = registries[renderer];
+  const lines: FormDef = {
+    id: 'orders',
+    version: 1,
+    fields: [
+      { id: 'gate', type: 'checkbox', label: 'Include extras' },
+      { id: 'a', type: 'number', label: 'Rent' },
+      { id: 'extra', type: 'number', label: 'Extras', showIf: { field: 'gate', equals: true } },
+      { id: 'sum', type: 'total', label: 'Grand total', props: { sourceFields: ['a', 'extra'] } },
+      {
+        kind: 'repeat',
+        id: 'lines',
+        title: 'Lines',
+        itemLabel: 'Line',
+        fields: [
+          { id: 'price', type: 'number', label: 'Price' },
+          { id: 'qty', type: 'number', label: 'Quantity' },
+          { id: 'sub', type: 'total', label: 'Line total', props: { sourceFields: ['price', 'qty', 'a'] } },
+        ],
+      },
+    ],
+  };
+  const values = { gate: false, a: 100, extra: 5, sum: null, lines: [{ price: 1, qty: 2, sub: null }, { price: 10, qty: 20, sub: null }] };
+
+  it('shows each total in display mode, per repeating item, with a hidden source as 0', () => {
+    render(wrap(<Form mode="display" definition={lines} values={values} registry={registry} />));
+    expect(screen.getByText('Grand total').closest('dt')?.nextElementSibling).toHaveTextContent(/^100$/);
+    const subs = screen.getAllByText('Line total').map((label) => label.closest('dt')?.nextElementSibling?.textContent);
+    expect(subs).toEqual(['103', '130']);
+  });
+
+  it('prints the same totals in renderText and renderMarkdown, and 0 for empty values', () => {
+    const text = renderText(lines, values, registry);
+    expect(text).toContain('Grand total: 100');
+    expect(text).toContain('Line total: 103');
+    expect(text).toContain('Line total: 130');
+    expect(renderMarkdown(lines, values, registry)).toMatch(/Grand total.*100/);
+    expect(renderText(lines, {}, registry)).toContain('Grand total: 0');
+  });
+
+  it('shows the same total on screen and in text once the hidden source is shown', () => {
+    const shown = { ...values, gate: true };
+    render(wrap(<Form mode="display" definition={lines} values={shown} registry={registry} />));
+    expect(screen.getByText('Grand total').closest('dt')?.nextElementSibling).toHaveTextContent(/^105$/);
+    expect(renderText(lines, shown, registry)).toContain('Grand total: 105');
   });
 });

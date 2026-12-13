@@ -43,6 +43,12 @@ export interface FieldDisplayProps<V = unknown> {
   field: FieldDef;
   props: Record<string, unknown>;
   value: V;
+  /**
+   * What this field can read of the form around it, as `Edit` gets it and scoped the same way
+   * (to the item, inside a repeating group). Set by `<Form mode="display">`; absent if you render a
+   * `Display` yourself, so a component that reads it must work without it.
+   */
+  form?: FieldFormContext;
 }
 
 /** A field type with React components. Extends the UI-free core contract. */
