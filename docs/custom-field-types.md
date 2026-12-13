@@ -7,7 +7,7 @@ A field type is registered once and then works everywhere a definition is used:
 - `renderText` and `renderMarkdown` (and any `Formatter`);
 - the builder's palette, generated settings and default-value editor.
 
-This guide builds a postal address field step by step. The complete example is [apps/playground/src/fields/address.tsx](../apps/playground/src/fields/address.tsx), and its tests are in `address.test.tsx` beside it. Every code block marked "from address.tsx" is quoted word for word from that file, and a test fails if they drift apart. For a shorter example, see the playground's [rating field](../apps/playground/src/fields/rating.tsx).
+This guide builds a postal address field step by step. The complete example is [apps/playground/src/fields/address.tsx](../apps/playground/src/fields/address.tsx), and its tests are in `address.test.tsx` beside it. Every code block marked "From" and a file name (such as `From address.tsx:`) is quoted word for word from that file, and a test fails if they drift apart. For a shorter example, see the playground's [rating field](../apps/playground/src/fields/rating.tsx).
 
 ## The contract
 
@@ -16,14 +16,14 @@ This guide builds a postal address field step by step. The complete example is [
 | `type` | core | yes | The registry key, matched against `FieldDef.type`. A letter first, then letters, digits, `_` or `-`, with `.` or `:` between parts (`acme:address`), at most 64 characters. |
 | `label` | core | yes | The name in the builder palette. |
 | `emptyValue` | core | yes | The value when nothing has been entered. Use `null` rather than leaving it out. A plain object or array is copied for each field and each item of a repeating group, so none share it. |
-| `toText(value, field)` | core | yes | Plain text for text output, markdown and the read-only view's fallback. |
+| `toText(value, field, context)` | core | yes | Plain text for text output, markdown and the read-only view's fallback. `context.messages` is the catalog in use, and `context.form` the rest of the form (see [Validating against other values](#validating-against-other-values)). |
 | `checkField(field)` | core | no | Problems only this type can see in a field of a definition, as `{ path, message, severity }` with `path` relative to the field (`['validation', 'min']`). `checkDefinition` calls it for each field of the type, with any `props` that failed `propsSchema` left out (they are reported separately and their defaults apply), and prefixes the field's path. If it throws, one error is reported for the field. The built-in `number` uses it for sliders. |
 | `isEmpty(value)` | core | no | Whether `required` should fail. Defaults to the generic check (`null`, `''`, `[]`, and so on). |
 | `validate(value, field, context)` | core | no | The type's own rule, run after the generic ones pass. Returns a message or `undefined`. It is synchronous. `context.form` gives it the rest of the form (see [Validating against other values](#validating-against-other-values)). |
 | `defaultProps` | core | no | Settings used when a field doesn't set them. A plain object. |
 | `propsSchema` | core | no | A Zod schema for the settings. `checkDefinition` reports invalid `props` with it, and the builder generates its settings form from it. |
 | `Edit` | react | yes | The control in the editable form. A component, not an element. |
-| `Display` | react | no | A richer read-only view. `toText` is used when it's absent. |
+| `Display` | react | no | A richer read-only view. `toText` is used when it's absent. It also gets the rest of the form as `form`. |
 | `labelPlacement` | react | no | `'after'` for checkbox-like controls. Defaults to `'before'`. |
 
 `defineFieldType<V>({ ... })` (from `@loom-forms/react`) checks every member against the value type `V`.
@@ -174,6 +174,7 @@ When the generated form isn't enough (the built-in select's options list is an e
 | `field` | The `FieldDef`. |
 | `id`, `name` | The control's DOM id and the field ID for `name`. |
 | `describedBy`, `invalid`, `required`, `disabled`, `error` | Accessibility and state. |
+| `form` | What the field can read of the form around it: `read(id)`, `evaluate(condition)`, `values` and `setting(name)` (see [Validating against other values](#validating-against-other-values)). Always set inside `<Form>`, but absent if you render an `Edit` yourself, so a control that reads it must work without it. |
 
 The wrapper around it renders the label, description and error. `Edit` is responsible for wiring the control to them:
 
@@ -197,7 +198,7 @@ The example puts its inputs in a `role="group"` named after the field, with a vi
 
 ## 6. `Display` and `labelPlacement`
 
-`Display` is optional. Without it, the read-only view shows `toText`'s text. Give one when a richer view helps, such as stars for a rating or an `<address>` element here. It receives `{ field, props, value }`, and is only rendered for values that aren't empty.
+`Display` is optional. Without it, the read-only view shows `toText`'s text. Give one when a richer view helps, such as stars for a rating or an `<address>` element here. It receives `{ field, props, value, form }`, and is only rendered for values that aren't empty (a field whose `toText` is `''`). `form` is the same context as `Edit` gets, scoped the same way. It is set by `<Form mode="display">` and absent if you render a `Display` yourself, so a component that reads it must work without it.
 
 From address.tsx:
 <!-- quote: apps/playground/src/fields/address.tsx -->
@@ -240,15 +241,22 @@ The type then appears in the builder palette as "Address".
 
 ## Validating against other values
 
-`validate` receives `context` as its last argument. While a form is validated (by `<Form>`, `validateForm`, or `validateField` given a form context), `context.form` holds the rest of the form. `evaluate` is scoped to the field (for a field in a repeating group, it reads that item's values), but `values` is always the whole form's values, so a rule that compares siblings inside a repeating group should use `evaluate` or a `validation.rules` entry, not `values`. The example below suits a top-level field:
+`validate` and `toText` receive `context` as their last argument, and `Edit` and `Display` get what `context.form` holds as their `form` prop. `context.form` holds the rest of the form:
+
+- `validate` gets it while a form is validated (by `<Form>`, `validateForm`, or `validateField` given a form context).
+- `toText` gets it from `renderText`, `renderMarkdown` and every other `Formatter`, and from the read-only view, for each field's own text.
+- `Edit` gets it from `<Form>`, and `Display` from `<Form mode="display">`.
+
+`evaluate` and `read` are scoped to the field: for a field in a repeating group they read that item's values. `values` is always the whole form's values, so a rule that compares siblings inside a repeating group should use `read`, `evaluate` or a `validation.rules` entry, not `values`. The example below suits a top-level field:
 
 | Member | What it gives |
 | --- | --- |
-| `values` | Every value in the form as entered, hidden fields included. Read one with `getPath(values, 'trip.start')`. |
+| `read(id)` | The value of one field, as a `showIf` condition reads it: `undefined` if the field is unknown or hidden, and for a field of a repeating group only from inside the same group, where it reads the current item. The id of a repeating group itself reads as its array of items. A field with no key in `values` reads `undefined`, and one that holds its empty value reads that value (`null`, `''`): nothing is checked for emptiness. The value is untrusted, so check its type before using it. |
+| `values` | Every value in the form as entered, **unfiltered**: hidden fields are included, and a field of a repeating group is reached through its indexed path. Read one with `getPath(values, 'trip.start')`. Prefer `read(id)` when a hidden field should not count. |
 | `evaluate(condition)` | Whether a `showIf`-style condition holds, with hidden or empty fields reading as missing. |
 | `setting(name)` | One of the form's `settings`, or `undefined`. |
 
-`context.form` is absent when a type is called on its own (`validateField` without a form context, a unit test), so a rule that reads it must still work without it, as the example does by passing then. Treat everything read from `values` as untrusted, like the type's own value.
+`context.form` is absent when a type is called on its own (`validateField` without a form context, `toText` called by hand, a unit test), so a rule that reads it must still work without it, as the example does by passing then. Treat everything read from `values` and `read` as untrusted, like the type's own value. A `Formatter` passed to `renderWith` gets the finished entries and no `form`: the text of each field has already been worked out with its own `context.form`.
 
 The playground's `end-date` type fails an end date that precedes another field's date, named by its `startField` prop.
 
@@ -268,6 +276,105 @@ From endDate.tsx:
 **Validation stays synchronous.** There is no async `validate`. A check that needs the network (does this user exist? is this name taken?) belongs on the server: validate the submission again there, with the same definition and `validateForm`, and report the failure to the form from your `onSubmit`. Use the control for what it can do before submit (search, suggest), and never rely on it for existence.
 
 **`checkField(field)`** is the definition-time counterpart: it reports problems in how a field is configured. Here it could warn when `startField` names no field of the form. It sees only the field, so use it for the field's own settings. A rule involving other fields' values goes in `validate`.
+
+## A field computed from other fields: the `total` recipe
+
+Some fields show a value worked out from others: a total, a count, a balance. The playground's `total` type adds up the number fields named in `props.sourceFields` and shows the result live. The complete file is [apps/playground/src/fields/total.tsx](../apps/playground/src/fields/total.tsx). It needs nothing from the library beyond `form.read` (see [Validating against other values](#validating-against-other-values)): nothing is stored, and the number is worked out each time it is shown.
+
+**Its settings** are the IDs of the fields to add up, in `props.sourceFields` (at most 50 IDs, each 1 to 100 characters). Anything that is not a non-empty string is dropped. A field in a definition looks like this, with `a` and `b` number fields:
+
+```json
+{ "id": "sum", "type": "total", "label": "Total", "props": { "sourceFields": ["a", "b"] } }
+```
+
+The IDs are checked against nothing: an unknown ID, a repeating group's own ID, or a field of another group is not reported by `checkDefinition`, and counts 0. An ID listed twice is added twice. Like any `showIf` reference, a field of a repeating group is read only from inside the same group, so a total inside the group sums that item's fields, and **a total outside the group cannot sum its line items** (it shows 0). The quoted code uses the `FieldFormContext` type, imported from `@loom-forms/react` (as is `defineFieldType`).
+
+From total.tsx:
+<!-- quote: apps/playground/src/fields/total.tsx -->
+```tsx
+const sourcesOf = (props: Record<string, unknown> | undefined): string[] =>
+  Array.isArray(props?.sourceFields) ? props.sourceFields.filter((source): source is string => typeof source === 'string' && source !== '') : [];
+```
+
+**The sum** reads each source with `form.read`, so it follows `showIf` and repeating groups exactly as a condition does.
+
+From total.tsx:
+<!-- quote: apps/playground/src/fields/total.tsx -->
+```tsx
+function sum(sources: readonly string[], form: FieldFormContext | undefined): number {
+  let total = 0;
+  for (const source of sources) {
+    const value = form?.read(source);
+    if (typeof value === 'number' && Number.isFinite(value)) total += value;
+  }
+  // Two huge finite sources can still overflow to Infinity: show 0, like any other value that is not a number.
+  if (!Number.isFinite(total)) return 0;
+  // Rounded so that 0.1 + 0.2 shows 0.3 and not 0.30000000000000004.
+  return Number(total.toFixed(10));
+}
+
+const show = (props: Record<string, unknown> | undefined, form: FieldFormContext | undefined): string => String(sum(sourcesOf(props), form));
+```
+
+What it counts and what it shows:
+
+- **Only finite numbers are added.** A source that is empty, hidden by `showIf`, unknown, not a number (a string, `NaN`, `Infinity`) or without a form to read from counts as **0**. Because `read` returns `undefined` for a hidden field, a hidden source never contributes, even though its value is still in `form.values`.
+- **A source that is itself a `total` counts as 0.** A total's value is `null`, so `read` gives nothing to add. Totals do not chain: list the underlying number fields in each total.
+- **The sum is rounded to 10 decimal places** (`toFixed(10)`, then back to a number), so `0.1 + 0.2` shows `0.3`. It is printed with plain `String`: no thousands separators, currency, locale or fixed number of decimals, a whole number has no decimal point (`6`, not `6.00`), and a very small or large figure prints the way `String` does (`1e-7`). An overflow to `Infinity` shows `0`, a wrong-looking figure rather than an error, so keep the sources within a sane range. The sources' `props.unit` is ignored, so do not mix units or currencies in one total. A host that wants a formatted figure wraps the same sum in its own `Intl.NumberFormat` in its own type.
+- **No source fields** shows `0`, and `checkField` warns about it.
+
+**The type** holds no value. `emptyValue` is `null`, and `isEmpty` always returns `false`, so a `required` on a total can never fail it and block the submit. For a `null` value the generic limits (`min`, `max`, `minLength`, `maxLength`, `pattern`) check nothing either, so `required` and those limits have no effect. **`validation.rules` are different:** because `isEmpty` is `false`, a total is never skipped as empty, so when the form is validated every rule on it is evaluated, and a failing rule's `message` becomes an error on the total and blocks the submit. Do not put rules on a total. `checkField` warns about no sources, about `required`, and about any `validation` at all (rules included), but its message for `validation` says the whole block is never validated, which is not true of `validation.rules`: go by this description.
+
+From total.tsx:
+<!-- quote: apps/playground/src/fields/total.tsx -->
+```tsx
+  emptyValue: null,
+  // Its value is always null and nothing can fill it in, so `required` must never fail it and block the submit.
+  isEmpty: () => false,
+  defaultProps: { sourceFields: [] },
+  propsSchema: z.strictObject({ sourceFields: z.array(z.string().min(1).max(100)).max(50) }),
+```
+
+**Three places show it, with the same function.** `toText` serves text and markdown output (and the read-only view's fallback), `Display` serves `<Form mode="display">`, and `Edit` serves the editable form. Each is given the form, so the number is the same everywhere. The text is `0`, never `''`, so a total is always printed and never left out as empty.
+
+From total.tsx:
+<!-- quote: apps/playground/src/fields/total.tsx -->
+```tsx
+  // `context.form` is supplied by renderText, renderMarkdown, every formatter and display mode; without it the total is 0.
+  toText: (_value, field, context) => show(field.props, context?.form),
+
+  Display: ({ props, form }) => <span className="total">{show(props, form)}</span>,
+```
+
+**The editable control** is an `<output>`, which is the element for a computed result, and its implicit role is `status`. `aria-live="polite"` is meant to have the new sum announced without interrupting the user as they type, and `htmlFor` ties it to the sources' controls. Those have the field's own `id` with its field ID swapped for each source's, so a source in the same repeating-group item is found. It sets `aria-label` itself as well as relying on the wrapper's label, because an adapter whose label is not a native `<label>` would otherwise leave it unnamed. The playground's axe test reports no violations, but the announcement has **not been confirmed with a screen reader**. An `<output>` is already a live region, so it may announce often while someone types quickly.
+
+From total.tsx:
+<!-- quote: apps/playground/src/fields/total.tsx -->
+```tsx
+  Edit: ({ id, field, props, form }) => {
+    // The sources' controls: the field's own id with its field id swapped for each source's (same group, same form).
+    const prefix = id.endsWith(field.id) ? id.slice(0, id.length - field.id.length) : undefined;
+    const sources = sourcesOf(props);
+    const htmlFor = prefix === undefined || sources.length === 0 ? undefined : sources.map((source) => prefix + source).join(' ');
+    return (
+      // The name is set here as well as by the wrapper's label: an adapter whose label is not a native <label> still names it.
+      <output id={id} className="total" htmlFor={htmlFor} aria-label={field.label} aria-live="polite">
+        {show(props, form)}
+      </output>
+    );
+  },
+```
+
+**Register it** like any other type (see [7. Register it](#7-register-it)); it then appears in the builder palette as "Total", with `sourceFields` edited as JSON.
+
+**The submitted value is `null`, and a server must not trust it.** For a visible total, the total's key is still in the submitted values, holding `null` (`{ a: 4, b: null, sum: null }`, where `a` and `b` are number fields and `sum` the total), because every visible field has a value; a hidden total's key is removed, like any hidden field's. The form never sends the number, and a client could send anything under that key. `validateForm` does not reject a non-null value under a total by itself (the type has no check of its own; only `validation` set on the field can), and a hidden total is not validated at all. `getSubmittedValues` keeps a visible total's key as sent. A server that needs the figure therefore:
+
+1. validates the submitted values with `validateForm`, then removes hidden values with `getSubmittedValues`;
+2. **clears every total's key**: sets it to `null` (or drops it), once for each item path of a total inside a repeating group (`items[2].sum`; `locateValues` and `setPath` find and set them). A total used as a source then reads `null` and counts 0, as it does on the client. Without this step it would read whatever the client put there, and a client-chosen number would end up in the figure;
+3. works the figure out again with the rules of the recipe above: only finite numbers count; a hidden source, an unknown one, one in another group, and a source that is itself a total count 0; a total inside a repeating group sums that item's sources; the sum is rounded to 10 decimals; and an overflow gives 0. `getFormVisibility(def, values, registry).read(id, item)` (exported by `@loom-forms/core`; `item` is `{ repeat, index }` for a field inside a group, where `repeat` is the group's definition (`RepeatDef`) and `index` the item's position, and omitted otherwise) reads the same values the client read, provided the totals' own keys have been cleared first;
+4. stores the figure it computed under the total's ID, in place of whatever the client sent.
+
+Money belongs in integer minor units (cents) in the number fields. A sum of integers is exact, so the rounding in step 3 changes nothing for them; keep it anyway if you want the stored figure to match the one the client displayed for other numbers.
 
 ## Remote-backed controls: `useAsyncSearch`
 
@@ -435,7 +542,7 @@ Test a new type with its real registry, as the example's tests do:
 - **Registration:** registering it doesn't throw, and `checkDefinition` reports no problems for a definition that uses it.
 - **Editable form:** it fills in, `required` fails while it is empty, `validate`'s messages appear, and `onSubmit` receives the value you expect.
 - **Clearing:** clearing every part returns the empty value.
-- **Other values:** a rule that reads `context.form` passes when the form is absent, and is tested through `validateForm` with the other field's value present, missing and malformed.
+- **Other values:** a rule that reads `context.form` passes when the form is absent, and is tested through `validateForm` with the other field's value present, missing and malformed. A type that shows something computed from other fields (the `total` recipe) is tested in the editable form, display mode, `renderText` and `renderMarkdown`, with a hidden source, a source in a repeating group, and no form.
 - **Remote controls:** with fake timers, one request after typing stops, a stale reply ignored, an error that keeps the results and offers Try again, and results announced in a `role="status"` region. The server, not the control, checks that a chosen value exists.
 - **Bad values:** `isEmpty` and `toText` cope with `undefined`, `null` and malformed values.
 - **Text:** `toText` is `''` when empty. `renderText` and `renderMarkdown` read well, and markdown escapes hostile input.
