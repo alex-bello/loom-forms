@@ -8,6 +8,7 @@ import { ErrorSummary } from '../ErrorSummary';
 import { formLayoutComponents } from '../formLayout';
 import { LoadStatus, NotFound } from '../Status';
 import { useLoad } from '../useLoad';
+import { WizardReview } from '../WizardReview';
 
 /** `/new/:formId`: fill in the latest version of a request form and file it as a ticket. */
 export function FillRequest() {
@@ -78,7 +79,14 @@ function RequestForm({ definition }: { definition: FormDef }) {
         </div>
       )}
       <div ref={formArea}>
-        <Form definition={definition} onSubmit={submit} submitLabel="Submit request" components={formLayoutComponents} />
+        <Form
+          definition={definition}
+          onSubmit={submit}
+          submitLabel="Submit request"
+          components={formLayoutComponents}
+          // A wizard ends on a review of the answers, with an Edit button per step.
+          review={definition.layout === 'wizard' ? (context) => <WizardReview definition={definition} context={context} /> : undefined}
+        />
       </div>
     </>
   );
