@@ -147,6 +147,7 @@ The wizard (`layout: "wizard"`) is styled by `@loom-forms/react/styles.css` and 
 - **Light and dark:** every colour comes from the properties above, so the wizard follows `color-scheme` and `data-lf-theme` like the rest of the form (see [Light and dark](#light-and-dark)).
 - **Forced colors:** the step circles get `ButtonText` borders and the current step's circle is `Highlight` with `HighlightText`; completed steps are `LinkText` (`GrayText` when disabled); Back gets a `ButtonText` border (`GrayText` when disabled); the failure message gets a dashed border; and the focus ring on the heading is `Highlight`. Next is the submit button, so it gets the submit button's border.
 - **Right to left:** the circle's margin is `margin-inline-end`, so the indicator and the nav mirror.
+- **Review state:** with `<Form review>`, the default `Steps` renders the review as `.lf-step.lf-review`, so it looks like a step and needs no styles of its own; style the content you return from `review` yourself. A custom `Steps` that ignores `StepsProps.review` renders no review heading (and no `children`) in the review state, so the review is empty and focus has nowhere to go: render `title` under `headingId`, and `children`, when `review` is `true`. The library does not warn about it. While `review` is true, `StepsProps.step` is `undefined` and `StepsProps.index` is 0, so don't show a "Step N of M" count then.
 - **Builder:** a step's outline row is bold like a section's (`.lf-builder-item[data-kind="step"]`). The layout selector uses the builder's normal form styles.
 
 ## Class names and data attributes
@@ -177,6 +178,8 @@ These are stable, and you can style against them.
 | `.lf-steps` | The wizard's current step and its live region (the live region is `.lf-announcer`) |
 | `.lf-step` | The current step's `<section>`, with `data-step` (its ID) and, when the step sets `columns` above 1, `data-columns`. Its `.lf-section-body` is the grid (`--lf-columns`); it collapses to one column below 30rem like a section |
 | `.lf-step-title` | Its heading (an `h3`, focused after a step change) |
+| `.lf-review` | With `<Form review>`, the review state's `<section>` (also `.lf-step`, with `data-review`). Its heading is `.lf-step-title` |
+| `.lf-review-body` | What `review` returned, under the review heading |
 | `.lf-step-indicator` | The step indicator's `<ol>` (only when more than one step is visible) |
 | `.lf-step-indicator-item` | One step in it, with `data-state` (`completed`, `current` or `upcoming`). Its number is drawn with a CSS counter |
 | `.lf-step-indicator-button`, `.lf-step-indicator-label` | A completed step (a button that jumps back) and any other step (plain text) |

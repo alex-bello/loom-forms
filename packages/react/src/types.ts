@@ -145,13 +145,14 @@ export interface SectionProps {
 
 /** Edit mode, wizard layout: the current step, with the live region that announces step changes. */
 export interface StepsProps {
-  /** The current step, or `undefined` when no step is visible (then render only the live region). */
+  /** The current step, or `undefined` when no step is visible (then render only the live region) or in the review state (see `review`). */
   step: StepDef | undefined;
+  /** The step's title, or in the review state the `reviewTitle` message. */
   title: string | undefined;
   description: string | undefined;
-  /** Put this id on the step heading; it takes focus (`tabIndex={-1}`) after a step change. */
+  /** Put this id on the step heading (or, in the review state, the review heading); it takes focus (`tabIndex={-1}`) after a step change. */
   headingId: string;
-  /** 1-based position of the step among the visible steps. */
+  /** 1-based position of the step among the visible steps; 0 when `step` is `undefined` (no visible step, or `review` is true). */
   index: number;
   /** How many steps are visible. */
   count: number;
@@ -159,8 +160,14 @@ export interface StepsProps {
   announcement: string;
   /** The step's `columns`, 1–4 (default 1). Children carry their own `span`. */
   columns: number;
-  /** The step's visible fields, sections and groups. */
+  /** The step's visible fields, sections and groups, or in the review state what `<Form review>` returned. */
   children: ReactNode;
+  /**
+   * True in the review state (`<Form review>`, after the last visible step): `step` is `undefined`, and the
+   * heading (`title`, with `headingId`) and `children` are the review. A component that ignores it renders no
+   * review heading. Absent outside the review state.
+   */
+  review?: boolean;
 }
 
 /** One visible step in the wizard's step indicator. */

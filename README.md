@@ -183,6 +183,36 @@ The playground ([apps/playground/src/wizard-form.json](apps/playground/src/wizar
 - **Changing an earlier answer** updates which steps are visible at once: the indicator, the "N of M" count and which step is last all follow. If the current step becomes hidden, the wizard moves to the next visible step, else the previous one. If no step is visible, only Submit shows.
 - After a step change, focus moves to the new step's heading and a polite live region announces "Step 2 of 4: Title"; see [docs/accessibility.md](docs/accessibility.md#wizard).
 
+### Review before submitting
+
+A wizard can end on a review of the answers, with an Edit button per step. Pass `review` to `<Form>`: it renders what the user sees in the review state, and Loom keeps the navigation, focus and announcements.
+
+```tsx
+<Form
+  definition={def}
+  onSubmit={save}
+  review={({ values, editProps }) => (
+    <>
+      <h4>About you</h4>
+      <p>Name: {String(values.name ?? '')}</p>
+      <button {...editProps('about')}>Edit About you</button>
+      <h4>Contact</h4>
+      <p>Email: {String(values.email ?? '')}</p>
+      <button {...editProps('contact')}>Edit Contact</button>
+    </>
+  )}
+/>
+```
+
+- **With `review`**, the last visible step shows Next instead of Submit. A valid Next there (with `onStepComplete` and the upload check, as on any step) shows the review: the `reviewTitle` heading ("Review your answers"), what `review` returned, Back and the form's Submit. Back goes to the last visible step. Without `review` a wizard ends on its last step as before, and in a standard layout `review` is ignored. With no visible step only Submit shows, as before.
+- **The context** (type `WizardReviewContext`) has `values`, the visible values only, as `onSubmit` would receive them (a hidden step's values are absent); `editProps(stepId)`, the props for that step's Edit button (`{ id, type: 'button', onClick, disabled }`, type `ReviewEditProps`), to spread on a `<button>`; and `disabled`, true while an upload, `onStepComplete` or a submit is running or the form is disabled.
+- **Edit** shows the step with its values, focuses its heading and announces it, as Back does. A jump from the review through the step indicator is an Edit too. The edited step counts as completed again only once its own Next passes (its checks and `onStepComplete`). A valid Next there goes to the first visible step not completed yet, in order (such as a step the change revealed), and otherwise back to the review; steps already completed are skipped. Invalid input keeps the user on the step with its errors. If the user leaves the edited step by Back, a valid Next on the earlier step brings them back to it before the review. Edit does nothing for a hidden step, or while `disabled` is true.
+- **The review shows only once every visible step is completed.** Whatever the path, a valid Next that would show the review first goes to the first visible step not completed, in order: for example a step revealed by an answer on the last step after Back from the review. The live region then says why ("Step 2 of 4: Title. Complete this step before the review", `reviewIncompleteAnnouncement`). A completed step that becomes hidden is no longer completed, so if it shows again it is visited again, and so is a completed step in which an answer elsewhere showed or hid a field, so its `onStepComplete` sees the fields it now has. This includes a change made during the step's own `onStepComplete` (a new `definition`, say): the step is compared with the fields its Next checked, so it shows again before the review whatever the timing. A change while the review is shown leaves the review for that step.
+- **Submit from the review** checks the whole form. If a step has an error, the wizard shows the first such step with focus on the error, and a valid Next there returns to the review.
+- **Inside the form:** the review renders inside the `<form>`, so give any button you add there `type="button"` (spreading `editProps` does this for Edit), or it submits the form.
+- **Don't memoize** `editProps`, or the context it comes from: a new context comes with each render, and an old one can carry a stale `disabled`.
+- **Focus:** entering the review focuses its heading. Coming back after an Edit, focus goes to the Edit button of the step that was edited (by the `id` from `editProps`), or the review heading if that button is not rendered or is disabled. The review has no item in the step indicator, and nothing is stored: to roll back, remove `review`.
+
 ### Step callbacks
 
 ```tsx
@@ -205,11 +235,11 @@ Like `Section`, the wizard's layout is replaceable through `components` (see [Us
 
 | Component | Renders | Notes |
 | --- | --- | --- |
-| `Steps` | The current step (`step`, `title`, `description`, `children`) and the live region | Put `headingId` on the heading with `tabIndex={-1}`: it takes focus after a step change. Keep an element with `role="status"` mounted and render `announcement` in it. `step` is `undefined` when no step is visible. |
+| `Steps` | The current step (`step`, `title`, `description`, `children`) and the live region | Put `headingId` on the heading with `tabIndex={-1}`: it takes focus after a step change. Keep an element with `role="status"` mounted and render `announcement` in it. `step` is `undefined` when no step is visible, and in the review state, where `review` is `true` and `title` and `children` are the review's heading and content. |
 | `StepIndicator` | The list of visible steps (`items`, `label`, `disabled`) | Each item has `state` (`completed`, `current` or `upcoming`) and an `onSelect` only for a completed step. It is rendered only when more than one step is visible. |
 | `StepNav` | Back, Next and Submit (`isFirst`, `isLast`, `onBack`, `backLabel`, `nextLabel`, `isSubmitting`, `disabled`, `submit`) | Next must be a `type="submit"` button, so Enter in a field works; render `submit` when `isLast`. |
 
-In a standard layout, steps render through `Section` (edit) and `DisplaySection` (display), and in display mode a wizard renders through `DisplaySection` too. Types: `StepsProps`, `StepIndicatorProps`, `StepIndicatorItem` and `StepNavProps`. The accessibility contract is in [docs/accessibility.md](docs/accessibility.md#wizard), the new messages (`next`, `back`, `stepsLabel`, `stepCompleteFailed`, `stepAnnouncement`) in [docs/i18n.md](docs/i18n.md#wizard-messages), and the styles in [docs/theming.md](docs/theming.md#wizard).
+In a standard layout, steps render through `Section` (edit) and `DisplaySection` (display), and in display mode a wizard renders through `DisplaySection` too. Types: `StepsProps`, `StepIndicatorProps`, `StepIndicatorItem` and `StepNavProps`. The accessibility contract is in [docs/accessibility.md](docs/accessibility.md#wizard), the new messages (`next`, `back`, `stepsLabel`, `stepCompleteFailed`, `stepAnnouncement`, `reviewTitle`, `reviewAnnouncement`) in [docs/i18n.md](docs/i18n.md#wizard-messages), and the styles in [docs/theming.md](docs/theming.md#wizard).
 
 ### In the builder
 

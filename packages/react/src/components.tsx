@@ -181,14 +181,23 @@ function DefaultSection({ section, title, description, columns, span, children }
  * The wizard's current step: a region named by its heading (an `h3`, under the
  * form title's `h2`), which takes focus after a step change, and the polite
  * live region that announces "Step N of M: Title". The live region stays
- * mounted so changes to it are announced.
+ * mounted so changes to it are announced. In the review state (`review`, no
+ * `step`) the same kind of region holds the review heading and the app's review.
  */
-function DefaultSteps({ step, title, description, headingId, announcement, columns, children }: StepsProps) {
+function DefaultSteps({ step, title, description, headingId, announcement, columns, children, review }: StepsProps) {
   return (
     <div className="lf-steps">
       <div role="status" className="lf-announcer" style={visuallyHidden}>
         {announcement}
       </div>
+      {!step && review && (
+        <section className="lf-step lf-review" data-review="" aria-labelledby={headingId}>
+          <h3 id={headingId} className="lf-step-title" tabIndex={-1}>
+            {title}
+          </h3>
+          <div className="lf-review-body">{children}</div>
+        </section>
+      )}
       {step && (
         <section className="lf-step" data-step={step.id} data-columns={columns > 1 ? columns : undefined} aria-labelledby={headingId}>
           <h3 id={headingId} className="lf-step-title" tabIndex={-1}>

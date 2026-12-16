@@ -1,7 +1,7 @@
 // Re-export the framework-agnostic API so most apps need only this package.
 export * from '@loom-forms/core';
 
-export { Form, type DisplayFormProps, type EditFormProps, type FormProps } from './Form';
+export { Form, type DisplayFormProps, type EditFormProps, type FormProps, type ReviewEditProps, type WizardReviewContext } from './Form';
 export { LoomFormsProvider, useLoomFormsContext, type LoomFormsProviderProps } from './context';
 export { defaultFormMessages, useFormMessages, type FormMessages } from './messages';
 export { defaultComponents } from './components';

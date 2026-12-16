@@ -50,6 +50,27 @@ interface CommonFormProps {
   messages?: MessageOverrides<FormMessages>;
 }
 
+/** The props for a review's Edit button for one step: spread them on a `<button>`. */
+export interface ReviewEditProps {
+  /** A stable ID: focus returns to this button when the user comes back to the review from that step. */
+  id: string;
+  type: 'button';
+  /** Shows the step with its values, focuses its heading and announces it. Does nothing for a hidden step or while `disabled`. */
+  onClick(): void;
+  /** True while an upload, `onStepComplete` or a submit is running, or the form is disabled. */
+  disabled: boolean;
+}
+
+/** What `<Form review>` is given to render a wizard's review state. */
+export interface WizardReviewContext {
+  /** The values `onSubmit` would receive: visible fields only (see `getSubmittedValues`). */
+  values: FormValues;
+  /** The props for the Edit button of a step, by step ID. */
+  editProps(stepId: string): ReviewEditProps;
+  /** True while an upload, `onStepComplete` or a submit is running, or the form is disabled: Edit does nothing then. */
+  disabled: boolean;
+}
+
 /** An editable form. `mode` defaults to `"edit"`. */
 export interface EditFormProps extends CommonFormProps {
   mode?: 'edit';
@@ -79,6 +100,16 @@ export interface EditFormProps extends CommonFormProps {
    * them inside the callback.
    */
   onStepComplete?(stepId: string, values: FormValues): void | Promise<void>;
+  /**
+   * Wizard only: adds a review state after the last visible step. The last step
+   * then shows Next, and a valid Next shows what this returns, under a review
+   * heading (`messages.reviewTitle`), with Back and the form's Submit. Give each
+   * step an Edit button with `editProps(stepId)`: it opens the step, and a valid
+   * Next there returns to the review (visiting first any step not completed yet,
+   * such as one the change revealed). Ignored in a standard layout; without it a
+   * wizard ends on its last step as before.
+   */
+  review?(context: WizardReviewContext): ReactNode;
   /** The submit button's label; defaults to `messages.submit` ("Submit"). */
   submitLabel?: string;
   /** Disables every field and the submit button. */
@@ -106,6 +137,7 @@ export interface DisplayFormProps extends CommonFormProps {
   onChange?: never;
   onSubmit?: never;
   onStepComplete?: never;
+  review?: never;
   submitLabel?: never;
   disabled?: never;
   upload?: never;
@@ -291,34 +323,90 @@ type PendingFocus =
  * ones completed (Next passed). The current step is kept by ID and resolved on
  * every render, so one that becomes hidden gives way to the nearest visible
  * step (the next, else the previous) without any effect. With no visible step
- * `current` is `undefined` and only Submit shows.
+ * `current` is `undefined` and only Submit shows. With `<Form review>` there is
+ * also a review state after the last step, where `current` is `undefined` too.
  */
-function useWizard(definition: FormDef, visibility: FormVisibility) {
+function useWizard(definition: FormDef, visibility: FormVisibility, hasReview: boolean, holdReview: boolean) {
   const enabled = definition.layout === 'wizard';
   const [currentId, setCurrentId] = useState<string | undefined>(undefined);
+  const [inReview, setInReview] = useState(false);
   const [completed, setCompleted] = useState<ReadonlySet<string>>(() => new Set());
   const all = useMemo(() => (enabled ? definition.fields.filter(isStep) : []), [enabled, definition]);
   // A visible step with nothing visible in it (no field, no group) has nothing to show, so it is skipped like a hidden one.
   const isShown = (step: StepDef) =>
     visibility.step(step.id) && locateFields(step).some(({ field, repeat }) => (repeat ? visibility.repeat(repeat.id) : visibility.field(field.id)));
   const steps = all.filter(isShown);
-  let current = steps.find((step) => step.id === currentId);
-  if (!current && steps.length > 0) {
+  /** Which fields (and groups) of a step are visible: its sorted visible paths. Recorded when its Next validates it. */
+  const signatureOf = (step: StepDef) =>
+    [...new Set(locateFields(step).flatMap(({ field, repeat }) => (repeat ? (visibility.repeat(repeat.id) ? [repeat.id] : []) : visibility.field(field.id) ? [field.id] : [])))]
+      .sort()
+      .join('\n');
+  const latestSignatureOf = useRef(signatureOf);
+  latestSignatureOf.current = signatureOf;
+  const signatures = useRef(new Map<string, string>());
+  // With a review, a completed step is completed no more when it becomes hidden, or when the fields visible in it change (an
+  // edit elsewhere revealed one), so it is visited again before the review. Without a review nothing is pruned.
+  let nowCompleted = completed;
+  if (enabled && hasReview) {
+    const stillCompleted = (id: string) => {
+      const step = steps.find((candidate) => candidate.id === id);
+      return step !== undefined && signatures.current.get(id) === signatureOf(step);
+    };
+    if ([...completed].some((id) => !stillCompleted(id))) {
+      nowCompleted = new Set([...completed].filter(stillCompleted));
+      // A render-time update: React renders again at once, before committing, and the next pass finds nothing to prune.
+      setCompleted(nowCompleted);
+    }
+  }
+  // The review state shows only while every visible step is completed. If one is not (a render after the review was
+  // asked for found the visible fields of a step changed, for example by `onStepComplete`), that step shows instead, and
+  // `EditForm` moves focus to it and announces it. With no visible step only Submit shows.
+  // While `holdReview` (a submit from the review is in flight) the review stays, and this waits for the submit to settle.
+  const reviewBlocked = enabled && hasReview && inReview && !holdReview ? steps.find((step) => !nowCompleted.has(step.id)) : undefined;
+  const reviewing = enabled && hasReview && inReview && steps.length > 0 && !reviewBlocked;
+  let current = reviewing ? undefined : (reviewBlocked ?? steps.find((step) => step.id === currentId));
+  if (!current && !reviewing && steps.length > 0) {
     const at = all.findIndex((step) => step.id === currentId);
     current = at < 0 ? steps[0] : (all.slice(at + 1).find(isShown) ?? all.slice(0, at).reverse().find(isShown));
   }
   const index = current ? steps.indexOf(current) : -1;
   return {
     enabled,
+    /** The form has a review state (`<Form review>`), so the last visible step shows Next. */
+    hasReview: enabled && hasReview,
+    /** The review state is shown: `current` is `undefined`. */
+    reviewing,
+    /** The review was asked for but this visible step is not completed, so it shows (as `current`) instead. */
+    reviewBlocked,
+    /** A step's visible paths in this render: give it to `complete`. */
+    signatureOf,
+    /** A step's visible paths in the latest render. */
+    latestSignatureOf: (step: StepDef) => latestSignatureOf.current(step),
     steps,
     current,
     /** 0-based position of the current step among the visible ones, or -1. */
     index,
     isFirst: index <= 0,
     isLast: index === -1 || index === steps.length - 1,
-    completed,
-    goTo: (step: StepDef) => setCurrentId(step.id),
-    complete: (step: StepDef) => setCompleted((previous) => (previous.has(step.id) ? previous : new Set(previous).add(step.id))),
+    completed: nowCompleted,
+    goTo: (step: StepDef) => {
+      setInReview(false);
+      setCurrentId(step.id);
+    },
+    goToReview: () => setInReview(true),
+    /** Marks a step completed; with a review, `signature` is its visible paths as its Next validated them (from `signatureOf`). */
+    complete: (step: StepDef, signature: string | undefined) => {
+      if (signature !== undefined) signatures.current.set(step.id, signature);
+      setCompleted((previous) => (previous.has(step.id) ? previous : new Set(previous).add(step.id)));
+    },
+    /** The step is open for an edit from the review: it counts as completed again only once its own Next passes. */
+    uncomplete: (step: StepDef) =>
+      setCompleted((previous) => {
+        if (!previous.has(step.id)) return previous;
+        const rest = new Set(previous);
+        rest.delete(step.id);
+        return rest;
+      }),
   };
 }
 
@@ -330,6 +418,7 @@ function EditForm({
   onChange,
   onSubmit,
   onStepComplete,
+  review,
   submitLabel,
   disabled: formDisabled = false,
   upload,
@@ -342,7 +431,7 @@ function EditForm({
   const state = useFormState(definition, registry, initialValues, onChange, messages);
   // Hidden fields and sections are not rendered; field values stay in state (D15).
   const visibility = useMemo(() => getFormVisibility(definition, state.values, registry), [definition, state.values, registry]);
-  const wizard = useWizard(definition, visibility);
+  const wizard = useWizard(definition, visibility, review !== undefined, state.isSubmitting);
   // `onStepComplete` is running (`stepBusy` disables the buttons; the ref stops a second Next before that render), or it failed on this step.
   const [stepBusy, setStepBusy] = useState(false);
   const stepRunning = useRef(false);
@@ -353,7 +442,15 @@ function EditForm({
   const disabled = formDisabled || stepBusy;
   const latestSteps = useRef(wizard.steps);
   latestSteps.current = wizard.steps;
+  const latestCompleted = useRef(wizard.completed);
+  latestCompleted.current = wizard.completed;
+  // The user left the review for a step (Edit, the indicator, or a submit that found an error): a valid Next goes back to it.
+  const returnToReview = useRef(false);
+  // The step the user left the review for: focus returns to its Edit button.
+  const editedStep = useRef<string | undefined>(undefined);
   const stepHeadingId = (step: StepDef) => `${idPrefix}-step-${step.id}-heading`;
+  const reviewHeadingId = `${idPrefix}-review-heading`;
+  const reviewEditId = (stepId: string) => `${idPrefix}-review-edit-${stepId}`;
   const controlId = (field: FieldDef, scope: ItemScope | undefined) =>
     scope ? `${idPrefix}-${scope.repeat.id}-${scope.key}-${field.id}` : `${idPrefix}-${field.id}`;
   const itemIds = (repeat: RepeatDef, key: string) => {
@@ -369,6 +466,16 @@ function EditForm({
   // the same words twice in a row are still announced.
   const [announcement, setAnnouncement] = useState('');
   const announce = (text: string) => setAnnouncement((previous) => (previous === text ? `${text} ` : text));
+  // The live region's text as last committed, to compare this render's `liveText` against.
+  const committedLiveText = useRef('');
+  // A blocked review shows its step in this render, so say now what the effect below is about to announce (the live region
+  // never reads the review's text), alternating the trailing no-break space against the committed text, as `announce` does,
+  // so the same message twice in a row is announced again.
+  const blockedText = wizard.reviewBlocked
+    ? messages.reviewIncompleteAnnouncement(wizard.index + 1, wizard.steps.length, wizard.reviewBlocked.title)
+    : undefined;
+  const liveText =
+    blockedText === undefined ? announcement : committedLiveText.current === blockedText ? `${blockedText} ` : blockedText;
 
   /** The first visible control of an item, for focus after Add (a field is visible only inside visible sections). */
   const firstControlId = (repeat: RepeatDef, index: number, key: string): string | undefined => {
@@ -377,6 +484,17 @@ function EditForm({
   };
 
   const pendingFocus = useRef<PendingFocus | null>(null);
+  // The review was asked for, but a render found a visible step not completed (its fields changed after its Next was
+  // validated, before React rendered): leave the review for that step. Before the focus effect below, which then focuses it.
+  useLayoutEffect(() => {
+    committedLiveText.current = liveText;
+    const blocked = wizard.reviewBlocked;
+    if (!blocked) return;
+    returnToReview.current = true;
+    showStep(blocked, true);
+    // Keep what this render already put in the live region, so the hop changes it only once.
+    setAnnouncement(liveText);
+  });
   useLayoutEffect(() => {
     const pending = pendingFocus.current;
     if (!pending) return;
@@ -411,13 +529,34 @@ function EditForm({
     target?.focus();
   });
 
-  /** Shows a step and moves focus to its heading, announcing "Step N of M: Title". */
-  function showStep(step: StepDef) {
+  /** Shows the review state. Focus goes to the Edit button of the step just edited (`edited`), else the review heading. */
+  function showReview(edited: string | undefined) {
     setStepFailed(false);
-    const position = wizard.steps.indexOf(step);
-    wizard.goTo(step);
-    pendingFocus.current = { kind: 'element', id: stepHeadingId(step), fallback: '' };
-    announce(messages.stepAnnouncement(position + 1, wizard.steps.length, step.title));
+    returnToReview.current = false;
+    editedStep.current = undefined;
+    wizard.goToReview();
+    pendingFocus.current = edited
+      ? { kind: 'element', id: reviewEditId(edited), fallback: reviewHeadingId }
+      : { kind: 'element', id: reviewHeadingId, fallback: '' };
+    announce(messages.reviewAnnouncement);
+  }
+
+  /**
+   * Shows a step and moves focus to its heading, announcing "Step N of M: Title", or with `beforeReview` (a Next on the way
+   * to the review that found this step not completed) why the review did not show.
+   */
+  function showStep(step: StepDef, beforeReview = false) {
+    setStepFailed(false);
+    // The latest visible steps: after `onStepComplete` they may differ from those of the render where Next started.
+    const steps = latestSteps.current;
+    // By ID: a step object from an older render (or definition) is not in the latest list. A step no longer visible is not shown.
+    const position = steps.findIndex((candidate) => candidate.id === step.id);
+    if (position < 0) return;
+    const latest = steps[position]!;
+    wizard.goTo(latest);
+    pendingFocus.current = { kind: 'element', id: stepHeadingId(latest), fallback: '' };
+    const announcement = beforeReview ? messages.reviewIncompleteAnnouncement : messages.stepAnnouncement;
+    announce(announcement(position + 1, steps.length, latest.title));
   }
 
   /** Next: validates the current step's values (and its groups), then advances, or stays and focuses the first error. */
@@ -435,7 +574,8 @@ function EditForm({
       focusPath(firstInvalid);
       return;
     }
-    let next = wizard.steps[wizard.index + 1]!;
+    // With a review: the visible fields this Next validated, recorded before the callback can change them.
+    const signature = wizard.hasReview ? wizard.signatureOf(step) : undefined;
     if (onStepComplete) {
       stepRunning.current = true;
       setStepBusy(true);
@@ -456,9 +596,28 @@ function EditForm({
     const steps = latestSteps.current;
     const at = steps.findIndex((candidate) => candidate.id === step.id);
     if (at < 0) return;
-    next = steps[at + 1] ?? next;
-    wizard.complete(step);
-    showStep(next);
+    wizard.complete(step, signature);
+    if (wizard.hasReview) {
+      // The review shows only once every visible step is completed: the first one that is not (in order) comes first, such as a
+      // step an edit revealed or one opened by Edit and left by Back. Coming from the review, completed steps are skipped;
+      // otherwise the next step follows as usual.
+      // This step counts only if its visible fields are still those its Next validated (the callback may have changed them).
+      const completed = new Set(latestCompleted.current);
+      // `steps[at]`, not `step`: a new `definition` brings new step objects.
+      if (wizard.latestSignatureOf(steps[at]!) === signature) completed.add(step.id);
+      else completed.delete(step.id);
+      const incomplete = steps.find((candidate) => !completed.has(candidate.id));
+      const following = returnToReview.current ? incomplete : (steps[at + 1] ?? incomplete);
+      if (following) {
+        // A gap found on the way to the review (coming from it, or from the last step): once it is filled, go on to the review.
+        const beforeReview = returnToReview.current || !steps[at + 1];
+        returnToReview.current = beforeReview;
+        showStep(following, beforeReview);
+      } else showReview(editedStep.current);
+      return;
+    }
+    // Every following step may have been hidden (or replaced) while the callback ran: then stay on this step, as it is now.
+    showStep(steps[at + 1] ?? steps[at]!);
   }
 
   /** A file still uploading is not part of the values yet: tells the user to wait, focuses the topmost uploading field and returns true. */
@@ -480,20 +639,41 @@ function EditForm({
     return wizard.steps.find((step) => step.id === stepId);
   }
 
-  /** The indicator's jump back to a completed step: no validation, values kept. */
+  /** The indicator's jump back to a completed step: no validation, values kept. From the review it is an Edit. */
   function goBackTo(step: StepDef) {
+    if (wizard.reviewing) {
+      editStep(step.id);
+      return;
+    }
     if (!state.isSubmitting && !stepRunning.current && !disabled) showStep(step);
   }
 
   function goBack() {
-    if (!state.isSubmitting && !stepRunning.current && wizard.index > 0) showStep(wizard.steps[wizard.index - 1]!);
+    if (state.isSubmitting || stepRunning.current) return;
+    // From the review, Back is the last visible step, and a valid Next there comes straight back.
+    if (wizard.reviewing) showStep(wizard.steps[wizard.steps.length - 1]!);
+    else if (wizard.index > 0) showStep(wizard.steps[wizard.index - 1]!);
+  }
+
+  /** True while Edit does nothing: an upload, `onStepComplete` or a submit is running, or the form is disabled. */
+  const reviewBusy = disabled || state.isSubmitting || uploads.size > 0;
+
+  /** A review's Edit: shows a visible step with its values; a valid Next there returns to the review. */
+  function editStep(stepId: string) {
+    if (state.isSubmitting || stepRunning.current || disabled || uploads.size > 0) return;
+    const step = wizard.steps.find((candidate) => candidate.id === stepId);
+    if (!step) return;
+    returnToReview.current = true;
+    editedStep.current = step.id;
+    wizard.uncomplete(step);
+    showStep(step);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state.isSubmitting || stepRunning.current) return;
-    // In a wizard a submit from any step but the last (Next, or Enter in a field) is Next.
-    if (wizard.enabled && wizard.current && !wizard.isLast) {
+    // In a wizard a submit from any step but the last (Next, or Enter in a field) is Next; with a review, from the last step too.
+    if (wizard.enabled && wizard.current && (!wizard.isLast || wizard.hasReview)) {
       await goNext(wizard.current);
       return;
     }
@@ -505,6 +685,12 @@ function EditForm({
     if (firstInvalid !== undefined) {
       const step = wizard.enabled ? stepOfPath(firstInvalid) : undefined;
       if (step && step !== wizard.current) {
+        // From the review, fixing the step and pressing Next comes back to it.
+        if (wizard.reviewing) {
+          returnToReview.current = true;
+          editedStep.current = step.id;
+          wizard.uncomplete(step);
+        }
         // The control is not in the DOM yet: show its step, then focus it after that render.
         const position = wizard.steps.indexOf(step);
         wizard.goTo(step);
@@ -687,8 +873,16 @@ function EditForm({
     </SubmitButton>
   );
   if (wizard.enabled) {
-    const { current } = wizard;
+    const { current, reviewing } = wizard;
     const stepColumns = current?.columns ?? 1;
+    const reviewContext: WizardReviewContext | undefined =
+      reviewing && review
+        ? {
+            values: getSubmittedValues(definition, state.values, registry),
+            editProps: (stepId) => ({ id: reviewEditId(stepId), type: 'button', onClick: () => editStep(stepId), disabled: reviewBusy }),
+            disabled: reviewBusy,
+          }
+        : undefined;
     return (
       <FormMessagesProvider messages={messages}>
         <UploadProvider upload={upload} onError={onUploadError} tracker={uploads}>
@@ -696,7 +890,8 @@ function EditForm({
             {wizard.steps.length > 1 && (
               <StepIndicator
                 items={wizard.steps.map((step, position) => {
-                  const isCompleted = position < wizard.index && wizard.completed.has(step.id);
+                  // In the review every completed step is behind the user.
+                  const isCompleted = (reviewing || position < wizard.index) && wizard.completed.has(step.id);
                   return {
                     step,
                     state: position === wizard.index ? 'current' : isCompleted ? 'completed' : 'upcoming',
@@ -709,15 +904,16 @@ function EditForm({
             )}
             <Steps
               step={current}
-              title={current?.title}
+              title={reviewing ? messages.reviewTitle : current?.title}
               description={current?.description}
-              headingId={current ? stepHeadingId(current) : ''}
+              headingId={reviewing ? reviewHeadingId : current ? stepHeadingId(current) : ''}
               index={wizard.index + 1}
               count={wizard.steps.length}
-              announcement={announcement}
+              announcement={liveText}
               columns={stepColumns}
+              {...(reviewing && { review: true })}
             >
-              {current && renderItems(current.fields, stepColumns, 2, undefined)}
+              {current ? renderItems(current.fields, stepColumns, 2, undefined) : reviewContext && review?.(reviewContext)}
             </Steps>
             {stepFailed && (
               <div id={stepErrorId} className="lf-step-error" role="alert" tabIndex={-1}>
@@ -725,8 +921,8 @@ function EditForm({
               </div>
             )}
             <StepNav
-              isFirst={wizard.isFirst}
-              isLast={wizard.isLast}
+              isFirst={reviewing ? false : wizard.isFirst}
+              isLast={reviewing || (wizard.isLast && !(wizard.hasReview && current))}
               onBack={goBack}
               backLabel={messages.back}
               nextLabel={messages.next}

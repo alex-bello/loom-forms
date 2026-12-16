@@ -22,6 +22,15 @@ export interface FormMessages extends CoreMessages {
   stepCompleteFailed: string;
   /** Announced (and not shown) after a wizard changes step: `step` and `total` count visible steps, from 1. */
   stepAnnouncement(step: number, total: number, title: string): string;
+  /** The heading of a wizard's review state (`<Form review>`), shown after the last visible step. */
+  reviewTitle: string;
+  /** Announced (and not shown) when a wizard enters its review state. */
+  reviewAnnouncement: string;
+  /**
+   * Announced (and not shown), in place of `stepAnnouncement`, when a Next on the way to the review shows a step that is
+   * not completed instead (one an answer revealed, or one opened by Edit and left): says why the review did not show.
+   */
+  reviewIncompleteAnnouncement(step: number, total: number, title: string): string;
   /** Shown in the read-only view for unanswered fields. `<Form emptyText>` wins over it. */
   emptyValue: string;
   /** The empty first option of a dropdown without its own `placeholder`. */
@@ -96,6 +105,9 @@ export const defaultFormMessages: FormMessages = {
   stepsLabel: 'Steps',
   stepCompleteFailed: 'This step could not be completed. Please try again.',
   stepAnnouncement: (step, total, title) => `Step ${step} of ${total}: ${title}`,
+  reviewTitle: 'Review your answers',
+  reviewAnnouncement: 'Review your answers before you submit',
+  reviewIncompleteAnnouncement: (step, total, title) => `Step ${step} of ${total}: ${title}. Complete this step before the review`,
   emptyValue: '—',
   selectPlaceholder: 'Select…',
   notSet: 'Not set',
