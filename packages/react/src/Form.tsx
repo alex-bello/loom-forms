@@ -344,25 +344,51 @@ function useWizard(definition: FormDef, visibility: FormVisibility, hasReview: b
   const latestSignatureOf = useRef(signatureOf);
   latestSignatureOf.current = signatureOf;
   const signatures = useRef(new Map<string, string>());
-  // With a review, a completed step is completed no more when it becomes hidden, or when the fields visible in it change (an
-  // edit elsewhere revealed one), so it is visited again before the review. Without a review nothing is pruned.
+  // After a successful submit from the review: the steps that were not done then, by their signatures then (see `accept`).
+  const [accepted, setAccepted] = useState<ReadonlyMap<string, string>>(() => new Map());
+  // A submit from the review succeeded: the first render after it (no longer held) records `accepted`.
+  const [acceptPending, setAcceptPending] = useState(false);
+  // With a review, a completed step that becomes hidden is completed no more, so it is visited again if it shows again.
+  // Without a review nothing is pruned.
   let nowCompleted = completed;
+  if (enabled && hasReview && [...completed].some((id) => !steps.some((step) => step.id === id))) {
+    nowCompleted = new Set([...completed].filter((id) => steps.some((step) => step.id === id)));
+    // A render-time update: React renders again at once, before committing, and the next pass finds nothing to prune.
+    setCompleted(nowCompleted);
+  }
+  // A completed step is done only while its visible fields are those its Next validated: an edit elsewhere that revealed one
+  // sends the user back to it before the review. This is compared only when routing (Next and the review gate), so `completed`
+  // keeps the step, which counts as done again if its fields change back (and its indicator button stays).
+  const isCompletedAsValidated = (step: StepDef) =>
+    nowCompleted.has(step.id) && (!hasReview || signatures.current.get(step.id) === signatureOf(step));
+  // Acceptance is resolved here, at render time, so it sees every change rendered by the time the submit settled (a new
+  // `definition` set just before `onSubmit` resolved, say), and an accepted step whose fields change again is accepted no more.
+  // Render-time updates, as for `completed` above: the next pass finds nothing to change.
+  let nowAccepted = accepted;
   if (enabled && hasReview) {
-    const stillCompleted = (id: string) => {
-      const step = steps.find((candidate) => candidate.id === id);
-      return step !== undefined && signatures.current.get(id) === signatureOf(step);
-    };
-    if ([...completed].some((id) => !stillCompleted(id))) {
-      nowCompleted = new Set([...completed].filter(stillCompleted));
-      // A render-time update: React renders again at once, before committing, and the next pass finds nothing to prune.
-      setCompleted(nowCompleted);
+    if (acceptPending && !holdReview) {
+      nowAccepted = new Map(steps.filter((step) => !isCompletedAsValidated(step)).map((step) => [step.id, signatureOf(step)]));
+      setAccepted(nowAccepted);
+      setAcceptPending(false);
+    } else {
+      const stillAccepted = ([id, signature]: [string, string]) => {
+        const step = steps.find((candidate) => candidate.id === id);
+        return step !== undefined && signatureOf(step) === signature;
+      };
+      if ([...accepted].some((entry) => !stillAccepted(entry))) {
+        nowAccepted = new Map([...accepted].filter(stillAccepted));
+        setAccepted(nowAccepted);
+      }
     }
   }
-  // The review state shows only while every visible step is completed. If one is not (a render after the review was
-  // asked for found the visible fields of a step changed, for example by `onStepComplete`), that step shows instead, and
-  // `EditForm` moves focus to it and announces it. With no visible step only Submit shows.
+  const isDone = (step: StepDef) => isCompletedAsValidated(step) || nowAccepted.get(step.id) === signatureOf(step);
+  const latestIsDone = useRef(isDone);
+  latestIsDone.current = isDone;
+  // The review state shows only while every visible step is done. If one is not (a render after the review was asked for
+  // found the visible fields of a step changed, for example by `onStepComplete`), that step shows instead, and `EditForm`
+  // moves focus to it and announces it. With no visible step only Submit shows.
   // While `holdReview` (a submit from the review is in flight) the review stays, and this waits for the submit to settle.
-  const reviewBlocked = enabled && hasReview && inReview && !holdReview ? steps.find((step) => !nowCompleted.has(step.id)) : undefined;
+  const reviewBlocked = enabled && hasReview && inReview && !holdReview ? steps.find((step) => !isDone(step)) : undefined;
   const reviewing = enabled && hasReview && inReview && steps.length > 0 && !reviewBlocked;
   let current = reviewing ? undefined : (reviewBlocked ?? steps.find((step) => step.id === currentId));
   if (!current && !reviewing && steps.length > 0) {
@@ -382,6 +408,11 @@ function useWizard(definition: FormDef, visibility: FormVisibility, hasReview: b
     signatureOf,
     /** A step's visible paths in the latest render. */
     latestSignatureOf: (step: StepDef) => latestSignatureOf.current(step),
+    /**
+     * Whether a step counts as done for routing, in the latest render: completed, and with a review its visible fields are
+     * still those its Next validated.
+     */
+    latestIsDone: (step: StepDef) => latestIsDone.current(step),
     steps,
     current,
     /** 0-based position of the current step among the visible ones, or -1. */
@@ -391,9 +422,22 @@ function useWizard(definition: FormDef, visibility: FormVisibility, hasReview: b
     completed: nowCompleted,
     goTo: (step: StepDef) => {
       setInReview(false);
+      setAccepted((previous) => (previous.size === 0 ? previous : new Map()));
+      setAcceptPending(false);
       setCurrentId(step.id);
     },
     goToReview: () => setInReview(true),
+    /**
+     * A submit from the review succeeded: the steps not done in the first render after it (their fields changed, or they were
+     * shown, while it was in flight) do not send the user back from the review, as long as their visible fields stay as they
+     * are then. Leaving the review, or a later change to those fields, ends this. Never called after a failed submit.
+     */
+    accept: () => setAcceptPending(true),
+    /** A submit from the review starts: nothing accepted by an earlier one carries over to its outcome. */
+    clearAccepted: () => {
+      setAccepted((previous) => (previous.size === 0 ? previous : new Map()));
+      setAcceptPending(false);
+    },
     /** Marks a step completed; with a review, `signature` is its visible paths as its Next validated them (from `signatureOf`). */
     complete: (step: StepDef, signature: string | undefined) => {
       if (signature !== undefined) signatures.current.set(step.id, signature);
@@ -442,8 +486,6 @@ function EditForm({
   const disabled = formDisabled || stepBusy;
   const latestSteps = useRef(wizard.steps);
   latestSteps.current = wizard.steps;
-  const latestCompleted = useRef(wizard.completed);
-  latestCompleted.current = wizard.completed;
   // The user left the review for a step (Edit, the indicator, or a submit that found an error): a valid Next goes back to it.
   const returnToReview = useRef(false);
   // The step the user left the review for: focus returns to its Edit button.
@@ -491,9 +533,9 @@ function EditForm({
     const blocked = wizard.reviewBlocked;
     if (!blocked) return;
     returnToReview.current = true;
-    showStep(blocked, true);
-    // Keep what this render already put in the live region, so the hop changes it only once.
-    setAnnouncement(liveText);
+    // Keep what this render already put in the live region, so the hop changes it only once. Only if the step showed: set
+    // otherwise, the announcement would render again, find the review still blocked and set it again, without end.
+    if (showStep(blocked, true)) setAnnouncement(liveText);
   });
   useLayoutEffect(() => {
     const pending = pendingFocus.current;
@@ -543,20 +585,22 @@ function EditForm({
 
   /**
    * Shows a step and moves focus to its heading, announcing "Step N of M: Title", or with `beforeReview` (a Next on the way
-   * to the review that found this step not completed) why the review did not show.
+   * to the review that found this step not completed) why the review did not show. Returns whether it showed the step: a step
+   * no longer visible is not shown, and then nothing changes.
    */
-  function showStep(step: StepDef, beforeReview = false) {
-    setStepFailed(false);
+  function showStep(step: StepDef, beforeReview = false): boolean {
     // The latest visible steps: after `onStepComplete` they may differ from those of the render where Next started.
     const steps = latestSteps.current;
     // By ID: a step object from an older render (or definition) is not in the latest list. A step no longer visible is not shown.
     const position = steps.findIndex((candidate) => candidate.id === step.id);
-    if (position < 0) return;
+    if (position < 0) return false;
+    setStepFailed(false);
     const latest = steps[position]!;
     wizard.goTo(latest);
     pendingFocus.current = { kind: 'element', id: stepHeadingId(latest), fallback: '' };
     const announcement = beforeReview ? messages.reviewIncompleteAnnouncement : messages.stepAnnouncement;
     announce(announcement(position + 1, steps.length, latest.title));
+    return true;
   }
 
   /** Next: validates the current step's values (and its groups), then advances, or stays and focuses the first error. */
@@ -598,15 +642,13 @@ function EditForm({
     if (at < 0) return;
     wizard.complete(step, signature);
     if (wizard.hasReview) {
-      // The review shows only once every visible step is completed: the first one that is not (in order) comes first, such as a
-      // step an edit revealed or one opened by Edit and left by Back. Coming from the review, completed steps are skipped;
-      // otherwise the next step follows as usual.
+      // The review shows only once every visible step is done: the first one that is not (in order) comes first, such as a
+      // step an edit revealed, one in which an edit revealed a field, or one opened by Edit and left by Back. Coming from the
+      // review, done steps are skipped; otherwise the next step follows as usual.
       // This step counts only if its visible fields are still those its Next validated (the callback may have changed them).
-      const completed = new Set(latestCompleted.current);
       // `steps[at]`, not `step`: a new `definition` brings new step objects.
-      if (wizard.latestSignatureOf(steps[at]!) === signature) completed.add(step.id);
-      else completed.delete(step.id);
-      const incomplete = steps.find((candidate) => !completed.has(candidate.id));
+      const thisDone = wizard.latestSignatureOf(steps[at]!) === signature;
+      const incomplete = steps.find((candidate) => (candidate.id === step.id ? !thisDone : !wizard.latestIsDone(candidate)));
       const following = returnToReview.current ? incomplete : (steps[at + 1] ?? incomplete);
       if (following) {
         // A gap found on the way to the review (coming from it, or from the last step): once it is filled, go on to the review.
@@ -616,7 +658,7 @@ function EditForm({
       } else showReview(editedStep.current);
       return;
     }
-    // Every following step may have been hidden (or replaced) while the callback ran: then stay on this step, as it is now.
+    // Every following step may have been hidden (or removed) while the callback ran: then stay on this step, as it is now.
     showStep(steps[at + 1] ?? steps[at]!);
   }
 
@@ -702,9 +744,14 @@ function EditForm({
       return;
     }
     if (!onSubmit) return;
+    const fromReview = wizard.reviewing;
+    wizard.clearAccepted();
     state.setSubmitting(true);
     try {
       await onSubmit(getSubmittedValues(definition, values, registry));
+      // The review was held while the submit was in flight. Once it succeeded, a step whose fields changed meanwhile does not
+      // send the user from the review to that step; after a failed submit it does.
+      if (fromReview) wizard.accept();
     } finally {
       state.setSubmitting(false);
     }

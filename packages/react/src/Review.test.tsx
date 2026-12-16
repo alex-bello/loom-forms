@@ -2,13 +2,13 @@ import type { FileRef, FormDef, FormValues, StepDef } from '@loom-forms/core';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, useRef, useState, type ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { defaultComponents } from './components';
 import { Form, type WizardReviewContext } from './Form';
 import { defaultFormMessages } from './messages';
 import { axeViolations } from './test/axe';
 import { pseudo, untranslated } from './test/pseudo';
-import type { StepsProps, UploadFunction } from './types';
+import type { FormRootProps, StepsProps, UploadFunction } from './types';
 
 // "Your pets" shows only for pet owners, so an edit of "About you" can reveal it.
 const wizard: FormDef = {
@@ -436,6 +436,77 @@ describe('wizard review state', () => {
     expect(onStepComplete).toHaveBeenLastCalledWith('contact', expect.objectContaining({ phone: '555 0100' }));
   });
 
+  describe('a completed step whose visible fields change and change back', () => {
+    // "Phone" in About you shows only when the user asks for a call, in Contact: an answer on a later step changes an earlier one.
+    const callLater: FormDef = {
+      id: 'call-later',
+      version: 1,
+      layout: 'wizard',
+      fields: [
+        {
+          kind: 'step',
+          id: 'about',
+          title: 'About you',
+          fields: [
+            { id: 'name', type: 'text', label: 'Name', required: true },
+            { id: 'phone', type: 'text', label: 'Phone', required: true, showIf: { field: 'wantsCall', equals: true } },
+          ],
+        },
+        {
+          kind: 'step',
+          id: 'contact',
+          title: 'Contact',
+          fields: [
+            { id: 'email', type: 'text', label: 'Email', required: true },
+            { id: 'wantsCall', type: 'checkbox', label: 'Call me' },
+          ],
+        },
+      ],
+    };
+    const indicator = () => screen.getByRole('list', { name: 'Steps' });
+
+    it.each([false, true])('keeps its indicator button and counts as completed again (StrictMode: %s)', async (strict) => {
+      const u = user();
+      const onStepComplete = vi.fn();
+      renderIn(strict, <Form definition={callLater} review={() => <p>Your answers</p>} onStepComplete={onStepComplete} />);
+      await u.type(screen.getByLabelText(/Name/), 'Ada');
+      await u.click(button('Next'));
+      await u.type(screen.getByLabelText(/Email/), 'ada@example.com');
+      await u.click(button('Next'));
+      expect(reviewHeading()).toHaveFocus();
+      await u.click(button('Back'));
+      expect(heading('Contact')).toHaveFocus();
+      onStepComplete.mockClear();
+      // Asking for a call reveals Phone in About you, and taking it back hides it again: About you stays a button throughout.
+      await u.click(screen.getByLabelText('Call me'));
+      expect(within(indicator()).getByRole('button', { name: 'About you' })).toBeInTheDocument();
+      await u.click(screen.getByLabelText('Call me'));
+      expect(within(indicator()).getByRole('button', { name: 'About you' })).toBeInTheDocument();
+      // Its fields are those its Next validated again, so the review shows without visiting it.
+      await u.click(button('Next'));
+      expect(reviewHeading()).toHaveFocus();
+      expect(status()).toBe('Review your answers before you submit');
+      expect(onStepComplete.mock.calls.map(([stepId]) => stepId)).toEqual(['contact']);
+    });
+
+    it.each([false, true])('is still visited before the review while its fields differ (StrictMode: %s)', async (strict) => {
+      const u = user();
+      renderIn(strict, <Form definition={callLater} review={() => <p>Your answers</p>} />);
+      await u.type(screen.getByLabelText(/Name/), 'Ada');
+      await u.click(button('Next'));
+      await u.type(screen.getByLabelText(/Email/), 'ada@example.com');
+      await u.click(screen.getByLabelText('Call me'));
+      // The indicator still offers the jump back, but Next goes to About you, which now has Phone, before the review.
+      expect(within(indicator()).getByRole('button', { name: 'About you' })).toBeInTheDocument();
+      await u.click(button('Next'));
+      expect(heading('About you')).toHaveFocus();
+      expect(status()).toBe('Step 1 of 2: About you. Complete this step before the review');
+      await u.type(screen.getByLabelText(/Phone/), '555 0100');
+      await u.click(button('Next'));
+      expect(reviewHeading()).toHaveFocus();
+    });
+  });
+
   describe('a callback that changes the fields of its own step', () => {
     const base: FormDef = {
       id: 'own',
@@ -581,7 +652,9 @@ describe('wizard review state', () => {
       render(<Harness />);
       const region = screen.getAllByRole('status')[0]!;
       const texts: string[] = [];
-      new MutationObserver(() => texts.push(region.textContent!)).observe(region, { childList: true, subtree: true, characterData: true });
+      const observer = new MutationObserver(() => texts.push(region.textContent!));
+      observer.observe(region, { childList: true, subtree: true, characterData: true });
+      onTestFinished(() => observer.disconnect());
       await u.type(screen.getByLabelText(/Name/), 'Ada');
       await u.click(button('Next'));
       await waitFor(() => expect(heading('Contact')).toHaveFocus());
@@ -605,7 +678,7 @@ describe('wizard review state', () => {
     }
   });
 
-  it('waits for a submit in flight before leaving the review for a step a new definition changed', async () => {
+  describe('a submit in flight from the review while a new definition changes a step', () => {
     const base: FormDef = {
       id: 'held',
       version: 1,
@@ -630,25 +703,127 @@ describe('wizard review state', () => {
         },
       ],
     };
-    const submit = pending();
-    const ui = (definition: FormDef) => <Form definition={definition} review={() => <p>Your answers</p>} onSubmit={() => submit.promise} />;
-    const u = user();
-    const { rerender } = render(ui(base));
-    await u.type(screen.getByLabelText(/Name/), 'Ada');
-    await u.click(button('Next'));
-    await u.type(screen.getByLabelText(/Email/), 'ada@example.com');
-    await u.click(button('Next'));
-    await u.click(button('Submit'));
-    const focused = document.activeElement;
-    const before = status();
-    rerender(ui(withPhone));
-    // While the submit is pending the review stays: no focus move, no announcement.
-    expect(reviewHeading()).toBeInTheDocument();
-    expect(document.activeElement).toBe(focused);
-    expect(status()).toBe(before);
-    await act(async () => submit.resolve());
-    expect(heading('Contact')).toHaveFocus();
-    expect(status()).toBe('Step 2 of 2: Contact. Complete this step before the review');
+    /** An app's `Root` that catches a rejected submit, as an app's own error handling would, so the test sees no unhandled rejection. */
+    const failures: unknown[] = [];
+    const CatchingRoot = (props: FormRootProps) => (
+      <defaultComponents.Root
+        {...props}
+        onSubmit={(event) => {
+          void Promise.resolve(props.onSubmit(event) as unknown).catch((error: unknown) => failures.push(error));
+        }}
+      />
+    );
+
+    /** Goes to the review, submits, and swaps in `withPhone` while the submit is pending; checks that the review is held. */
+    async function submitAndChange(submit: Promise<void>) {
+      const ui = (definition: FormDef) => (
+        <Form definition={definition} review={() => <p>Your answers</p>} onSubmit={() => submit} components={{ Root: CatchingRoot }} />
+      );
+      const u = user();
+      const { rerender } = render(ui(base));
+      await u.type(screen.getByLabelText(/Name/), 'Ada');
+      await u.click(button('Next'));
+      await u.type(screen.getByLabelText(/Email/), 'ada@example.com');
+      await u.click(button('Next'));
+      await u.click(button('Submit'));
+      const focused = document.activeElement;
+      // The raw text, trailing no-break space included, and every change to it: a change that only alternates that space counts.
+      const region = screen.getAllByRole('status')[0]!;
+      const before = region.textContent;
+      let mutations = 0;
+      const observer = new MutationObserver((records) => (mutations += records.length));
+      observer.observe(region, { childList: true, subtree: true, characterData: true });
+      onTestFinished(() => observer.disconnect());
+      rerender(ui(withPhone));
+      // While the submit is pending the review stays: no focus move, no announcement.
+      expect(reviewHeading()).toBeInTheDocument();
+      expect(document.activeElement).toBe(focused);
+      await Promise.resolve();
+      expect(region.textContent).toBe(before);
+      expect(mutations).toBe(0);
+      return { region, focused, before, mutations: () => mutations, change: (definition: FormDef) => rerender(ui(definition)) };
+    }
+
+    it('stays on the review after the submit succeeds, without moving focus or announcing', async () => {
+      const submit = pending();
+      const held = await submitAndChange(submit.promise);
+      await act(async () => submit.resolve());
+      expect(reviewHeading()).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Contact' })).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(held.focused);
+      expect(held.region.textContent).toBe(held.before);
+      expect(held.mutations()).toBe(0);
+      // Leaving the review ends this: Contact, which now has Phone, comes before the review again.
+      await user().click(button('Back'));
+      expect(heading('Contact')).toHaveFocus();
+      await user().click(button('Next'));
+      expect(screen.getByText('This field is required')).toBeInTheDocument();
+    });
+
+    it('stays on the review when onSubmit changes the definition just before it resolves', async () => {
+      // The app swaps in the new definition from `onSubmit` itself and resolves at once, so the submit settles before React
+      // renders that change. After an await: set synchronously in the submit event, React would render it before settling.
+      function Harness() {
+        const [definition, setDefinition] = useState(base);
+        return (
+          <Form
+            definition={definition}
+            review={() => <p>Your answers</p>}
+            onSubmit={async () => {
+              await Promise.resolve();
+              setDefinition(withPhone);
+            }}
+          />
+        );
+      }
+      const u = user();
+      render(<Harness />);
+      await u.type(screen.getByLabelText(/Name/), 'Ada');
+      await u.click(button('Next'));
+      await u.type(screen.getByLabelText(/Email/), 'ada@example.com');
+      await u.click(button('Next'));
+      expect(reviewHeading()).toHaveFocus();
+      const region = screen.getAllByRole('status')[0]!;
+      const before = region.textContent;
+      let mutations = 0;
+      const observer = new MutationObserver((records) => (mutations += records.length));
+      observer.observe(region, { childList: true, subtree: true, characterData: true });
+      onTestFinished(() => observer.disconnect());
+      await act(async () => button('Submit').click());
+      expect(reviewHeading()).toHaveFocus();
+      expect(screen.queryByRole('heading', { name: 'Contact' })).not.toBeInTheDocument();
+      expect(region.textContent).toBe(before);
+      expect(mutations).toBe(0);
+    });
+
+    it('leaves the review for an accepted step once its fields change away and back again', async () => {
+      const submit = pending();
+      const held = await submitAndChange(submit.promise);
+      await act(async () => submit.resolve());
+      expect(reviewHeading()).toBeInTheDocument();
+      // Back to the fields Contact's Next checked: completed as validated, so the review stays.
+      held.change(base);
+      expect(reviewHeading()).toBeInTheDocument();
+      // Phone again: the acceptance ended when the fields changed, so the review is blocked and Contact shows.
+      held.change(withPhone);
+      expect(screen.queryByRole('heading', { name: 'Review your answers' })).not.toBeInTheDocument();
+      expect(heading('Contact')).toHaveFocus();
+      expect(status()).toBe('Step 2 of 2: Contact. Complete this step before the review');
+    });
+
+    it('leaves the review for the changed step after the submit fails', async () => {
+      failures.length = 0;
+      let reject!: (error: Error) => void;
+      const submit = new Promise<void>((_, rej) => {
+        reject = rej;
+      });
+      const held = await submitAndChange(submit);
+      await act(async () => reject(new Error('Server unavailable')));
+      expect(failures).toEqual([new Error('Server unavailable')]);
+      expect(heading('Contact')).toHaveFocus();
+      expect(held.region.textContent!.trim()).toBe('Step 2 of 2: Contact. Complete this step before the review');
+      expect(held.mutations()).toBeGreaterThan(0);
+    });
   });
 
   it.each([false, true])('announces the step position and count after the callback changed the steps (review: %s)', async (withReview) => {
