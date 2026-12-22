@@ -247,13 +247,17 @@ describe('repeating groups in the read-only view', () => {
     expect(screen.queryByText('Ada')).toBeNull();
   });
 
-  it('shows a section whose only repeating group has no items, with the empty text', () => {
+  it('shows a section whose only repeating group has no items or no value, with the empty text', () => {
     const def: FormDef = {
       id: 'household',
       version: 1,
       fields: [{ kind: 'section', id: 'family', title: 'Family', fields: [{ kind: 'repeat', id: 'children', title: 'Children', fields: [{ id: 'name', type: 'text', label: 'Name' }] }] }],
     };
-    render(<Form mode="display" definition={def} values={{ children: [] }} emptyText="none" />);
+    const { unmount } = render(<Form mode="display" definition={def} values={{ children: [] }} emptyText="none" />);
+    expect(within(within(screen.getByRole('group', { name: 'Family' })).getByRole('group', { name: 'Children' })).getByText('none')).toBeInTheDocument();
+    unmount();
+    // Answers stored before the group was added have no value for it: the same.
+    render(<Form mode="display" definition={def} values={{}} emptyText="none" />);
     expect(within(within(screen.getByRole('group', { name: 'Family' })).getByRole('group', { name: 'Children' })).getByText('none')).toBeInTheDocument();
   });
 
