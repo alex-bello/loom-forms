@@ -228,6 +228,79 @@ describe('repeating groups in the edit form', () => {
 });
 
 describe('repeating groups in the read-only view', () => {
+  it('leaves out a section whose only repeating group is hidden by its own showIf', () => {
+    const def: FormDef = {
+      id: 'household',
+      version: 1,
+      fields: [
+        { id: 'show', type: 'checkbox', label: 'Show children' },
+        {
+          kind: 'section',
+          id: 'family',
+          title: 'Family',
+          fields: [{ kind: 'repeat', id: 'children', title: 'Children', showIf: { field: 'show', equals: true }, fields: [{ id: 'name', type: 'text', label: 'Name' }] }],
+        },
+      ],
+    };
+    render(<Form mode="display" definition={def} values={{ show: false, children: [{ name: 'Ada' }] }} />);
+    expect(screen.queryByRole('group', { name: 'Family' })).toBeNull();
+    expect(screen.queryByText('Ada')).toBeNull();
+  });
+
+  it('shows a section whose only repeating group has no items, with the empty text', () => {
+    const def: FormDef = {
+      id: 'household',
+      version: 1,
+      fields: [{ kind: 'section', id: 'family', title: 'Family', fields: [{ kind: 'repeat', id: 'children', title: 'Children', fields: [{ id: 'name', type: 'text', label: 'Name' }] }] }],
+    };
+    render(<Form mode="display" definition={def} values={{ children: [] }} emptyText="none" />);
+    expect(within(within(screen.getByRole('group', { name: 'Family' })).getByRole('group', { name: 'Children' })).getByText('none')).toBeInTheDocument();
+  });
+
+  it('shows both levels when a section holds only a nested section with a repeating group', async () => {
+    const def: FormDef = {
+      id: 'household',
+      version: 1,
+      fields: [
+        {
+          kind: 'section',
+          id: 'outer',
+          title: 'Household',
+          fields: [{ kind: 'section', id: 'inner', title: 'Family', fields: [{ kind: 'repeat', id: 'children', title: 'Children', itemLabel: 'Child', fields: [{ id: 'name', type: 'text', label: 'Name' }] }] }],
+        },
+      ],
+    };
+    const { container } = render(<Form mode="display" definition={def} values={{ children: [{ name: 'Ada' }] }} />);
+    const inner = within(screen.getByRole('group', { name: 'Household' })).getByRole('group', { name: 'Family' });
+    expect(within(inner).getByText('Ada')).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('shows a section whose only content is a repeating group, and hides it with the section', () => {
+    const inSection: FormDef = {
+      id: 'household',
+      version: 1,
+      fields: [
+        { id: 'show', type: 'checkbox', label: 'Show family' },
+        {
+          kind: 'section',
+          id: 'family',
+          title: 'Family',
+          showIf: { field: 'show', equals: true },
+          fields: [{ kind: 'repeat', id: 'children', title: 'Children', itemLabel: 'Child', fields: [{ id: 'name', type: 'text', label: 'Name' }] }],
+        },
+      ],
+    };
+    const { unmount } = render(<Form mode="display" definition={inSection} values={{ show: true, children: [{ name: 'Ada' }] }} />);
+    const family = screen.getByRole('group', { name: 'Family' });
+    expect(within(family).getByRole('group', { name: 'Children' })).toBeInTheDocument();
+    expect(within(family).getByText('Ada')).toBeInTheDocument();
+    unmount();
+    render(<Form mode="display" definition={inSection} values={{ show: false, children: [{ name: 'Ada' }] }} />);
+    expect(screen.queryByRole('group', { name: 'Family' })).toBeNull();
+    expect(screen.queryByText('Ada')).toBeNull();
+  });
+
   const values = { email: 'a@example.com', children: [{ name: 'Ada', age: 7, school: 'Elm' }, { name: 'Bo', age: null }] };
 
   it('shows each item under its heading, with empty values and per-item conditions', async () => {

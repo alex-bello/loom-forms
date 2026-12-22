@@ -11,6 +11,7 @@ import type {
   FormRootProps,
   RepeatItemProps,
   RepeatProps,
+  ReviewStepProps,
   SectionProps,
   StepIndicatorProps,
   StepNavProps,
@@ -428,6 +429,40 @@ function DefaultDisplayField({ field, label, empty, span, children }: DisplayFie
   );
 }
 
+/**
+ * A step on the built-in review page: a group named by its heading (an `h4`, under the review's `h3`), with the step's
+ * Edit button beside it. The button shows `messages.reviewEdit` ("Edit") and is named by `editLabel` ("Edit Your
+ * details"), so each Edit button has its own name. Then the step's description and its answers in a column grid.
+ */
+function DefaultReviewStep({ step, title, description, columns, span, depth, editProps, editLabel, children }: ReviewStepProps) {
+  const messages = useFormMessages();
+  const Heading = headingTag(depth);
+  const headingId = useId();
+  return (
+    <section
+      className="lf-display-section lf-review-step"
+      data-step={step.id}
+      style={spanStyle(span)}
+      role="group"
+      aria-labelledby={headingId}
+    >
+      <div className="lf-review-step-header">
+        <Heading id={headingId} className="lf-section-title lf-review-step-title">
+          {title}
+        </Heading>
+        <button {...editProps} className="lf-review-edit">
+          <span aria-hidden="true">{messages.reviewEdit}</span>
+          <span style={visuallyHidden}>{editLabel}</span>
+        </button>
+      </div>
+      {description && <p className="lf-section-description">{description}</p>}
+      <div className="lf-review-step-body" data-columns={columns > 1 ? columns : undefined} style={gridStyle(columns)}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export const defaultComponents: FormComponents = {
   Root: DefaultRoot,
   FieldWrapper: DefaultFieldWrapper,
@@ -445,4 +480,5 @@ export const defaultComponents: FormComponents = {
   RepeatItem: DefaultRepeatItem,
   DisplayRepeat: DefaultDisplayRepeat,
   DisplayRepeatItem: DefaultDisplayRepeatItem,
+  ReviewStep: DefaultReviewStep,
 };

@@ -38,6 +38,7 @@ export {
   type ReactFieldRegistry,
   type RepeatItemProps,
   type RepeatProps,
+  type ReviewStepProps,
   type SectionProps,
   type StepIndicatorItem,
   type StepIndicatorProps,

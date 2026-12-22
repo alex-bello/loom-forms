@@ -329,6 +329,63 @@
 .lf-step-back:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /*
+ * The built-in review page (a wizard definition with `review: true`): a read-only
+ * view inside the form, one group per step, with the step's Edit button beside
+ * its heading. The view takes the form's custom properties, so a theme set on
+ * the form reaches it (only on the built-in page: `.lf-review-page`, not a view
+ * an app renders from its own `review`). The header is a flex row, so it mirrors in right-to-left
+ * pages; the button stays at the end of the row.
+ */
+.lf-review-page .lf-display {
+  --lf-gap: inherit;
+  --lf-radius: inherit;
+  --lf-border: inherit;
+  --lf-text: inherit;
+  --lf-muted: inherit;
+  --lf-accent: inherit;
+  --lf-on-accent: inherit;
+  --lf-danger: inherit;
+  --lf-surface: inherit;
+}
+/* A size container, so a step's answers collapse below 30rem whatever `Steps` wraps the review in. */
+.lf-review-step { gap: 0.75rem; padding-block-start: 0.75rem; border-block-start: 1px solid var(--lf-border); container-type: inline-size; }
+.lf-review-step-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.lf-review-step .lf-review-step-title { margin: 0; font-size: 1rem; font-weight: 600; }
+.lf-review-step-body { display: grid; gap: 0.5rem; }
+.lf-review-step-body[data-columns] {
+  container-type: inline-size;
+  grid-template-columns: repeat(var(--lf-columns, 1), minmax(0, 1fr));
+  column-gap: var(--lf-gap);
+}
+.lf-review-step-body[data-columns] > * { grid-column: 1 / -1; min-width: 0; }
+.lf-review-step-body[data-columns] > .lf-display-section:not(.lf-display-repeat) { grid-column: span var(--lf-span, 1); }
+/* Below 30rem a step's answers are one column, like a display section's. */
+@container (max-width: 30rem) {
+  .lf-review-step-body[data-columns] { grid-template-columns: minmax(0, 1fr); }
+  .lf-review-step-body[data-columns] > * { grid-column: auto !important; }
+}
+.lf-review-edit {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 1rem;
+  font: inherit;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+  color: var(--lf-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.lf-review-edit:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 1px; }
+.lf-review-edit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/*
  * Forced colors (Windows High Contrast and similar): the system replaces the
  * colours above, so anything drawn only with a background or colour gets a
  * border or outline in a system colour instead.
@@ -357,6 +414,10 @@
   .lf-step-indicator-button:focus-visible { outline-color: Highlight; }
   .lf-step-back:disabled { color: GrayText; border-color: GrayText; }
   .lf-steps .lf-step-title:focus-visible { outline-color: Highlight; }
+  .lf-review-step { border-color: CanvasText; }
+  .lf-review-edit { border-color: ButtonText; color: ButtonText; }
+  .lf-review-edit:disabled { color: GrayText; border-color: GrayText; }
+  .lf-review-edit:focus-visible { outline-color: Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {

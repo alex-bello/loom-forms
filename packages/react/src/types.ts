@@ -222,6 +222,43 @@ export interface DisplaySectionProps {
   children: ReactNode;
 }
 
+/** The props for a review's Edit button for one step: spread them on a `<button>`. */
+export interface ReviewEditProps {
+  /** A stable ID: focus returns to this button when the user comes back to the review from that step. */
+  id: string;
+  type: 'button';
+  /** Shows the step with its values, focuses its heading and announces it. Does nothing for a hidden step or while `disabled`. */
+  onClick(): void;
+  /** True while an upload, `onStepComplete` or a submit is running, or the form is disabled. */
+  disabled: boolean;
+}
+
+/**
+ * Edit mode, wizard layout: one visible step on the built-in review page (a
+ * definition with `review: true` and no `<Form review>`). The page is a read-only
+ * view of the answers; each step goes through this component, and the sections and
+ * groups inside it through the display components, one heading level lower.
+ */
+export interface ReviewStepProps {
+  step: StepDef;
+  /** The step's title, or its ID when the title is empty. */
+  title: string;
+  /** The step's description, if it has one. */
+  description?: string;
+  /** The step's `columns`, 1–4 (default 1), for its children. */
+  columns: number;
+  /** As `DisplaySectionProps.span`: columns to span in the review (always the full width). */
+  span: number;
+  /** Nesting level: 2 for a step, under the review heading (an `h3`), so the default heading is an `h4`. */
+  depth: number;
+  /** Spread on the step's Edit button: its `id` is where focus returns after an edit. */
+  editProps: ReviewEditProps;
+  /** The Edit button's accessible name (`messages.editStep(title)`, "Edit Your details"). Its visible text is `messages.reviewEdit`. */
+  editLabel: string;
+  /** The step's answers: `DisplayList`s, `DisplaySection`s and `DisplayRepeat`s. */
+  children: ReactNode;
+}
+
 /**
  * Edit mode: a repeating group, with its items, its own error and the Add
  * button. The default is a `<fieldset>` whose `<legend>` is the title.
@@ -400,6 +437,8 @@ export interface FormComponents {
   DisplayRepeat: ComponentType<DisplayRepeatProps>;
   /** Display mode: one item of a repeating group with its heading. */
   DisplayRepeatItem: ComponentType<DisplayRepeatItemProps>;
+  /** Edit mode, wizard layout: one step on the built-in review page, with its Edit button. */
+  ReviewStep: ComponentType<ReviewStepProps>;
 }
 
 /**

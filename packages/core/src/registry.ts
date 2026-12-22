@@ -229,6 +229,7 @@ export function resolveFieldProps(fieldType: AnyFieldTypeCore | undefined, field
  * A step anywhere but the top level, and any top-level item that is not a
  * step when `layout` is `"wizard"`, are errors, as is a step `showIf` that
  * reads a field in the same or a later step (see `checkConditions`).
+ * `review: true` without `layout: "wizard"` is an error too.
  *
  * `def` must have passed `parseFormDef`: field IDs are read as value paths here,
  * and an ID the schema refuses can throw.
@@ -321,6 +322,13 @@ export function checkDefinition(def: FormDef, registry: FieldRegistry): Definiti
     issues.push({
       path: 'columns',
       message: 'A wizard form has no form-level columns; set `columns` on a step instead',
+      severity: 'error',
+    });
+  }
+  if (def.review === true && def.layout !== 'wizard') {
+    issues.push({
+      path: 'review',
+      message: '`review` needs `layout: "wizard"`; a standard form has no review state',
       severity: 'error',
     });
   }

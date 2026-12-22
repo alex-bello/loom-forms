@@ -31,6 +31,15 @@ export interface FormMessages extends CoreMessages {
    * not completed instead (one an answer revealed, or one opened by Edit and left): says why the review did not show.
    */
   reviewIncompleteAnnouncement(step: number, total: number, title: string): string;
+  /** The visible text of a step's Edit button on the built-in review page (`review: true` in the definition). */
+  reviewEdit: string;
+  /** The accessible name of a step's Edit button on the built-in review page; `title` is the step's title (its ID when that is empty). */
+  editStep(title: string): string;
+  /**
+   * Shown on the built-in review page for unanswered fields. Unless it is given, it is the `emptyValue` in effect, so
+   * an app that overrides `emptyValue` gets the same wording in the review.
+   */
+  reviewEmptyValue: string;
   /** Shown in the read-only view for unanswered fields. `<Form emptyText>` wins over it. */
   emptyValue: string;
   /** The empty first option of a dropdown without its own `placeholder`. */
@@ -108,6 +117,9 @@ export const defaultFormMessages: FormMessages = {
   reviewTitle: 'Review your answers',
   reviewAnnouncement: 'Review your answers before you submit',
   reviewIncompleteAnnouncement: (step, total, title) => `Step ${step} of ${total}: ${title}. Complete this step before the review`,
+  reviewEdit: 'Edit',
+  editStep: (title) => `Edit ${title}`,
+  reviewEmptyValue: '—',
   emptyValue: '—',
   selectPlaceholder: 'Select…',
   notSet: 'Not set',
@@ -152,8 +164,10 @@ export function useResolvedMessages(own?: MessageOverrides<FormMessages>): FormM
     // An app that replaces the generic file-name message but not the specific ones would otherwise show
     // our English text for them: leave them out so the field falls back to the app's own message.
     const given = (key: string) => (providers as Record<string, unknown> | undefined)?.[key] ?? (own as Record<string, unknown> | undefined)?.[key];
-    if (given('fileNameNotAllowed') === undefined) return merged;
-    const trimmed: FormMessages = { ...merged };
+    // The review's empty text follows `emptyValue` unless it is given itself.
+    const resolved: FormMessages = given('reviewEmptyValue') === undefined ? { ...merged, reviewEmptyValue: merged.emptyValue } : merged;
+    if (given('fileNameNotAllowed') === undefined) return resolved;
+    const trimmed: FormMessages = { ...resolved };
     for (const key of SPECIFIC_FILE_NAME_KEYS) if (given(key) === undefined) delete trimmed[key];
     return trimmed;
   }, [providers, own]);

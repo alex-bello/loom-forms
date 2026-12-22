@@ -343,6 +343,15 @@ export const formDefSchema = z
      * (`checkDefinition` reports it).
      */
     columns: z.number().int().min(1).max(4).optional(),
+    /**
+     * Wizard only: `true` adds a review page after the last visible step, where
+     * the user checks the answers, can edit a step, and submits. The renderer
+     * shows a built-in page unless the app gives its own. Not allowed without
+     * `layout: "wizard"` (`checkDefinition` reports it); `false` is the same as
+     * leaving it out. A definition that uses it needs a version of the library
+     * that knows it (the schema is strict).
+     */
+    review: z.boolean().optional(),
     /** Fields and sections, in display order. Use `formFields(def)` for the flat list of fields. */
     fields: z.array(formItemSchema),
     /**

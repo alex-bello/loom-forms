@@ -4,6 +4,7 @@
   "title": "Workshop sign-up",
   "description": "Three short steps; the guest step only appears if you are bringing someone.",
   "layout": "wizard",
+  "review": true,
   "fields": [
     {
       "kind": "step",

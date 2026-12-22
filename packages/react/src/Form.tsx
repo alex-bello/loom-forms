@@ -25,13 +25,22 @@ import {
   type FormDef,
   type FormValues,
 } from '@loom-forms/core';
-import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { defaultComponents, visuallyHidden } from './components';
 import { useLoomFormsContext } from './context';
 import { defaultRegistry } from './fields/builtins';
 import type { MessageOverrides } from '@loom-forms/core';
 import { FormMessagesProvider, useResolvedMessages, type FormMessages } from './messages';
-import type { FormComponents, ReactFieldRegistry, UploadErrorHandler, UploadFunction } from './types';
+import type {
+  DisplayRepeatItemProps,
+  DisplayRepeatProps,
+  DisplaySectionProps,
+  FormComponents,
+  ReactFieldRegistry,
+  ReviewEditProps,
+  UploadErrorHandler,
+  UploadFunction,
+} from './types';
 import { UploadProvider, type UploadTracker } from './upload';
 import { useFormState, type FormState } from './useFormState';
 
@@ -50,16 +59,7 @@ interface CommonFormProps {
   messages?: MessageOverrides<FormMessages>;
 }
 
-/** The props for a review's Edit button for one step: spread them on a `<button>`. */
-export interface ReviewEditProps {
-  /** A stable ID: focus returns to this button when the user comes back to the review from that step. */
-  id: string;
-  type: 'button';
-  /** Shows the step with its values, focuses its heading and announces it. Does nothing for a hidden step or while `disabled`. */
-  onClick(): void;
-  /** True while an upload, `onStepComplete` or a submit is running, or the form is disabled. */
-  disabled: boolean;
-}
+export type { ReviewEditProps } from './types';
 
 /** What `<Form review>` is given to render a wizard's review state. */
 export interface WizardReviewContext {
@@ -106,8 +106,10 @@ export interface EditFormProps extends CommonFormProps {
    * heading (`messages.reviewTitle`), with Back and the form's Submit. Give each
    * step an Edit button with `editProps(stepId)`: it opens the step, and a valid
    * Next there returns to the review (visiting first any step not completed yet,
-   * such as one the change revealed). Ignored in a standard layout; without it a
-   * wizard ends on its last step as before.
+   * such as one the change revealed). Ignored in a standard layout. It wins over
+   * the definition's `review: true`, which without it shows a built-in review page
+   * (each step through `components.ReviewStep`). With neither, a wizard ends on its
+   * last step as before.
    */
   review?(context: WizardReviewContext): ReactNode;
   /** The submit button's label; defaults to `messages.submit` ("Submit"). */
@@ -195,9 +197,13 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
   const { registry, components } = useFormConfig(registryProp, componentsProp);
   const messages = useResolvedMessages(ownMessages);
   const { DisplayRoot, DisplayList, DisplayField, DisplaySection, DisplayRepeat, DisplayRepeatItem } = components;
-  // Hidden fields have no entry, so they and sections without entries are skipped.
-  const entries = new Map(getTextEntries(definition, values, registry, { messages }).map((entry) => [entry.path, entry]));
-  const visibility = getFormVisibility(definition, values, registry);
+  // Hidden fields have no entry, so they are skipped, and so are sections with neither an entry nor a visible repeating group.
+  // Memoised, so a re-render with the same values (the built-in review on a busy or announcement change) does no new work.
+  const entries = useMemo(
+    () => new Map(getTextEntries(definition, values, registry, { messages }).map((entry) => [entry.path, entry])),
+    [definition, values, registry, messages],
+  );
+  const visibility = useMemo(() => getFormVisibility(definition, values, registry), [definition, values, registry]);
   // A wizard has no form-level columns (`checkDefinition` reports it); each step lays out by its own `columns`.
   const formColumns = definition.layout === 'wizard' ? 1 : clampColumns(definition.columns);
 
@@ -281,7 +287,9 @@ function DisplayForm({ definition, values, emptyText, registry: registryProp, co
         if (entry) run.push(entry);
         continue;
       }
-      if (!formFields(item).some((field) => entries.has(pathOf(field.id, scope)))) continue;
+      // A section is shown when it has an answer to show, or (outside an item) a visible repeating group, which shows even with no items.
+      const hasAnswer = formFields(item).some((field) => entries.has(pathOf(field.id, scope)));
+      if (!hasAnswer && (scope || !formRepeats(item).some(({ repeat }) => visibility.repeat(repeat.id)))) continue;
       flush();
       const sectionColumns = item.columns ?? 1;
       out.push(
@@ -323,8 +331,9 @@ type PendingFocus =
  * ones completed (Next passed). The current step is kept by ID and resolved on
  * every render, so one that becomes hidden gives way to the nearest visible
  * step (the next, else the previous) without any effect. With no visible step
- * `current` is `undefined` and only Submit shows. With `<Form review>` there is
- * also a review state after the last step, where `current` is `undefined` too.
+ * `current` is `undefined` and only Submit shows. With a review (`<Form review>`
+ * or the definition's `review: true`) there is also a review state after the
+ * last step, where `current` is `undefined` too.
  */
 function useWizard(definition: FormDef, visibility: FormVisibility, hasReview: boolean, holdReview: boolean) {
   const enabled = definition.layout === 'wizard';
@@ -398,7 +407,7 @@ function useWizard(definition: FormDef, visibility: FormVisibility, hasReview: b
   const index = current ? steps.indexOf(current) : -1;
   return {
     enabled,
-    /** The form has a review state (`<Form review>`), so the last visible step shows Next. */
+    /** The form has a review state (`<Form review>`, or the definition's `review: true`), so the last visible step shows Next. */
     hasReview: enabled && hasReview,
     /** The review state is shown: `current` is `undefined`. */
     reviewing,
@@ -475,7 +484,9 @@ function EditForm({
   const state = useFormState(definition, registry, initialValues, onChange, messages);
   // Hidden fields and sections are not rendered; field values stay in state (D15).
   const visibility = useMemo(() => getFormVisibility(definition, state.values, registry), [definition, state.values, registry]);
-  const wizard = useWizard(definition, visibility, review !== undefined, state.isSubmitting);
+  // A review state: the app's (`review`), else the built-in page when the definition asks for one.
+  const hasReview = review !== undefined || definition.review === true;
+  const wizard = useWizard(definition, visibility, hasReview, state.isSubmitting);
   // `onStepComplete` is running (`stepBusy` disables the buttons; the ref stops a second Next before that render), or it failed on this step.
   const [stepBusy, setStepBusy] = useState(false);
   const stepRunning = useRef(false);
@@ -699,6 +710,11 @@ function EditForm({
 
   /** True while Edit does nothing: an upload, `onStepComplete` or a submit is running, or the form is disabled. */
   const reviewBusy = disabled || state.isSubmitting || uploads.size > 0;
+  // The review's values, kept while they don't change, so the built-in page doesn't redo its work on every render.
+  const reviewValues = useMemo(
+    () => (wizard.reviewing ? getSubmittedValues(definition, state.values, registry) : undefined),
+    [wizard.reviewing, definition, state.values, registry],
+  );
 
   /** A review's Edit: shows a visible step with its values; a valid Next there returns to the review. */
   function editStep(stepId: string) {
@@ -923,9 +939,9 @@ function EditForm({
     const { current, reviewing } = wizard;
     const stepColumns = current?.columns ?? 1;
     const reviewContext: WizardReviewContext | undefined =
-      reviewing && review
+      reviewing && reviewValues
         ? {
-            values: getSubmittedValues(definition, state.values, registry),
+            values: reviewValues,
             editProps: (stepId) => ({ id: reviewEditId(stepId), type: 'button', onClick: () => editStep(stepId), disabled: reviewBusy }),
             disabled: reviewBusy,
           }
@@ -960,7 +976,14 @@ function EditForm({
               columns={stepColumns}
               {...(reviewing && { review: true })}
             >
-              {current ? renderItems(current.fields, stepColumns, 2, undefined) : reviewContext && review?.(reviewContext)}
+              {current
+                ? renderItems(current.fields, stepColumns, 2, undefined)
+                : reviewContext &&
+                  (review ? (
+                    review(reviewContext)
+                  ) : (
+                    <DefaultReview definition={definition} registry={registry} components={components} messages={messages} context={reviewContext} />
+                  ))}
             </Steps>
             {stepFailed && (
               <div id={stepErrorId} className="lf-step-error" role="alert" tabIndex={-1}>
@@ -996,6 +1019,91 @@ function EditForm({
       </Root>
       </UploadProvider>
     </FormMessagesProvider>
+  );
+}
+
+/** What the built-in review's display components need from the edit form. */
+interface ReviewScope {
+  components: FormComponents;
+  messages: FormMessages;
+  editProps(stepId: string): ReviewEditProps;
+}
+
+const ReviewScopeContext = createContext<ReviewScope | undefined>(undefined);
+
+/** A section of the built-in review: a step goes through `ReviewStep`, anything else to the app's `DisplaySection`, one level deeper. */
+function ReviewDisplaySection(props: DisplaySectionProps) {
+  const { components, messages, editProps } = useContext(ReviewScopeContext)!;
+  const { section, description, columns, span, depth, children } = props;
+  if (section.kind !== 'step') return <components.DisplaySection {...props} depth={depth + 1} />;
+  const title = section.title || section.id;
+  return (
+    <components.ReviewStep
+      step={section}
+      title={title}
+      description={description}
+      columns={columns}
+      span={span}
+      depth={depth + 1}
+      editProps={editProps(section.id)}
+      editLabel={messages.editStep(title)}
+    >
+      {children}
+    </components.ReviewStep>
+  );
+}
+
+/** A repeating group on the built-in review, one level deeper (under its step's heading). */
+function ReviewDisplayRepeat(props: DisplayRepeatProps) {
+  const { components } = useContext(ReviewScopeContext)!;
+  return <components.DisplayRepeat {...props} depth={props.depth + 1} />;
+}
+
+/** An item of a repeating group on the built-in review, one level deeper. */
+function ReviewDisplayRepeatItem(props: DisplayRepeatItemProps) {
+  const { components } = useContext(ReviewScopeContext)!;
+  return <components.DisplayRepeatItem {...props} depth={props.depth + 1} headingLevel={props.headingLevel + 1} />;
+}
+
+interface DefaultReviewProps {
+  definition: FormDef;
+  registry: ReactFieldRegistry;
+  components: FormComponents;
+  messages: FormMessages;
+  context: WizardReviewContext;
+}
+
+/**
+ * The built-in review page (the definition's `review: true`, no `<Form review>`): a read-only view of the answers in
+ * the app's display components, without the form's title and description (the form already shows them, and the
+ * review has its own heading), with each visible step through `ReviewStep`.
+ */
+function DefaultReview({ definition, registry, components, messages, context }: DefaultReviewProps) {
+  const reviewDefinition = useMemo(() => {
+    const { title, description, ...body } = definition;
+    return body;
+  }, [definition]);
+  const reviewComponents: FormComponents = {
+    ...components,
+    DisplaySection: ReviewDisplaySection,
+    DisplayRepeat: ReviewDisplayRepeat,
+    DisplayRepeatItem: ReviewDisplayRepeatItem,
+  };
+  // `.lf-review-page` marks the built-in page, so its styles (the inherited theme) don't reach a view an app renders from `review`.
+  return (
+    <ReviewScopeContext.Provider value={{ components, messages, editProps: context.editProps }}>
+      <div className="lf-review-page">
+        <Form
+          mode="display"
+          definition={reviewDefinition}
+          values={context.values}
+          emptyText={messages.reviewEmptyValue}
+          registry={registry}
+          components={reviewComponents}
+          messages={messages}
+        />
+      </div>
+    </ReviewScopeContext.Provider>
   );
 }
 
