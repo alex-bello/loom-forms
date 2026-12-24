@@ -20,4 +20,5 @@ if (files.length === 0) {
   process.exit(1);
 }
 const result = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
+if (result.error) console.error(`Could not run node --test: ${result.error.message}`);
 process.exit(result.status ?? 1);

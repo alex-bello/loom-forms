@@ -18,7 +18,7 @@ The three packages share one version number and are always released together. `@
    On npm, a scope is a user or organisation name, so `@loom-forms` also has to be created (or owned) as an organisation at npmjs.com before anything can be published under it. If the scope or a name is taken, rename the packages: the names appear in the manifests, imports, documentation and `check:packages`, and a find-and-replace of `@loom-forms/` covers them.
 3. **Public URL.** The repository's public home is `https://github.com/alex-bello/loom-forms`. Each manifest's `homepage`, `bugs` and `repository` (with its `directory`) point there, and the links in the package READMEs and changelogs are absolute URLs to it (`…/blob/main/docs/…`), because the registry's page can't follow a relative link out of the package. `check:packages` enforces both, with the rules in `scripts/packages/package-links.mjs`:
    - `homepage`, `bugs` (a string) and `repository` must have exactly the expected values, in any key order, and no other manifest field may hold a URL;
-   - a packaged Markdown file may link only to anchors, files in its own tarball (such as `LICENSE`), and `https:` or `mailto:` URLs. A URL on the host of one of this checkout's git remotes other than GitHub (such as a private mirror), or on a subdomain of it, fails, because readers can't open it; the hosts come from `git remote` at run time, after `insteadOf` rewrites and including push URLs, so no private host name is written into the repository. If git can't be read, `check:packages` warns and skips that rule. The check reads Markdown links, images, reference definitions, autolinks (`<https://…>`), bare `http(s)://` and `www.` URLs, and HTML `href`, `src` and `srcset`, and skips code and HTML comments. A link in a 4-space indented code block is still checked.
+   - a packaged Markdown file may link only to anchors, files in its own tarball (such as `LICENSE`), and `https:` or `mailto:` URLs. A URL on the host of one of this checkout's git remotes other than GitHub (such as a private mirror), or on a subdomain of it, fails, because readers can't open it; the hosts come from `git remote` at run time, after `insteadOf` rewrites and including push URLs, so no private host name is written into the repository. If git can't be read, `check:packages` warns and skips that rule. The check renders each file with micromark and its GitHub-flavoured extension, the CommonMark and GFM rules GitHub and the registry follow, and reads every `href`, `src` and `srcset` of the result: links, images, autolinks, bare URLs and raw HTML tags, but not code. GFM renders a bare `www.` link as `http://`, so write `https://www.…`, and put example URLs in code spans.
 
    The links follow `main`, not the released version: an older version's page on the registry links to the current docs. So don't rename or move a doc in `docs/`, or a heading that a package README links to, without updating those links; `check:packages` doesn't open the URLs, so it won't notice. If the repository moves, change `PUBLIC_REPOSITORY` in `package-links.mjs`, then replace `https://github.com/alex-bello/loom-forms` in `packages/*/README.md`, `packages/*/CHANGELOG.md` and `packages/*/package.json`: `check:packages` fails until all of them match.
 4. **Author:** add an `author` field to the manifests only if you want one published.
@@ -40,7 +40,7 @@ The three packages share one version number and are always released together. `@
    pnpm run validate
    ```
 
-   This includes `check:packages`, which packs each package, checks its files and published manifest, runs `publint` and `attw` on the tarballs, and installs them in throwaway projects (Node without React, React 18 and React 19). It fails if the versions differ.
+   This includes `check:packages`, which packs each package, checks its files and published manifest, runs `publint` and `attw` on the tarballs, and installs them in throwaway projects (Node without React, React 18 and React 19). It fails if the versions differ. The output must have no `warning:` line: one means a rule was skipped, such as the private-host rule when git can't list the remotes.
 6. **Dry run:**
 
    ```bash
@@ -49,11 +49,14 @@ The three packages share one version number and are always released together. `@
 
    Each package is built (`prepack`) and packed in dependency order, and `[WARN] Skip publishing … (dry run)` is printed for each. pnpm refuses to publish from a branch other than `main` or with uncommitted changes; on a feature branch, `--no-git-checks` allows a dry run.
 7. **Commit and tag** the release on `main`: a commit such as "Release 0.2.0" with the manifests and changelogs, and a tag `v0.2.0`.
-8. **Push to the public repository:** before the first release, create `alex-bello/loom-forms` on GitHub as a public repository. Then push `main` and the tag there. `origin` is the private host, so name GitHub in the command (or add it once as a remote, for example `git remote add github https://github.com/alex-bello/loom-forms.git`; `check:packages` never treats GitHub as private):
+8. **Push to the public repository:** before the first release, create `alex-bello/loom-forms` on GitHub as an empty public repository (no README, licence or `.gitignore`, so the first push is a fast-forward). Then check that the history you are about to make public names no private host, and push `main` and the tag there. A public commit can't be taken back, so never force-push to fix it: rewrite the commits before pushing them. `origin` is the private host, so name GitHub in the command (or add it once as a remote, for example `git remote add github https://github.com/alex-bello/loom-forms.git`; the checks never treat GitHub as private):
 
    ```bash
+   node scripts/check-history.mjs main v0.2.0
    git push https://github.com/alex-bello/loom-forms.git main v0.2.0
    ```
+
+   `check-history.mjs` (also `pnpm run check:history`, which checks `main`) fails if a commit message (such as a `Reviewed-on:` trailer from a squash merge), an author or committer, the tag's message or a file in any commit names the host of one of this checkout's other git remotes. It names the commit and the field, never the host.
 
    Check it is public: open one of the package README links, such as `https://github.com/alex-bello/loom-forms/blob/main/docs/i18n.md`, in a private browser window. If it doesn't open, every link and the `homepage`, `bugs` and `repository` of the published version lead nowhere, and a published version's metadata can't be changed.
 9. **Publish:**
@@ -67,7 +70,7 @@ The three packages share one version number and are always released together. `@
 
 ## If something goes wrong
 
-- **The publish fails after the tag is public (step 8):** if no package went out, fix the problem, delete the tag on GitHub and locally (`git push https://github.com/alex-bello/loom-forms.git :refs/tags/v0.2.0`, `git tag -d v0.2.0`), and tag the fixed commit again. If some packages went out, see the next point.
+- **The publish (step 9) fails after the tag is public (step 8):** first check what went out: `npm view @loom-forms/core@0.2.0 version` (and the same for `react` and `builder`) prints the version only if it was published. If none was and the fix needs no new commit (a login, two-factor code or a missing `@loom-forms` organisation), run step 9 again. If none was and the fix needs a commit, make it on top of the release commit (which stays on the public `main`), then delete the tag on GitHub and locally (`git push https://github.com/alex-bello/loom-forms.git :refs/tags/v0.2.0`, `git tag -d v0.2.0`, and `git push origin :refs/tags/v0.2.0` if you pushed it there too) and tag the fixed commit again. If some packages went out, see the next point.
 - **A publish fails part-way:** run the same `pnpm -r publish` again. pnpm skips versions that are already on the registry and publishes the rest.
 - **A published version is broken:** publish a fixed patch version, and mark the broken one with `npm deprecate @loom-forms/react@0.2.0 "Use 0.2.1"`, which warns anyone who installs it. Unpublishing is restricted on npm (generally to the first 72 hours), and a version number can never be reused once published.
 

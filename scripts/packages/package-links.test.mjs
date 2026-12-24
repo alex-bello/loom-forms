@@ -89,7 +89,10 @@ test('an HTML comment block runs to its end, across blank lines', () => {
 });
 
 test('autolinks and bare URLs are checked like other links', () => {
-  assert.deepEqual(markdownLinkTargets('<https://priv.example/x>, https://priv.example/y. See www.priv.example.'), ['https://priv.example/x', 'https://priv.example/y', 'https://www.priv.example']);
+  assert.deepEqual(markdownLinkTargets('<https://priv.example/x>, https://priv.example/y. See www.priv.example.'), ['https://priv.example/x', 'https://priv.example/y', 'http://www.priv.example']);
+  // GFM renders a bare www. link as http://, so it fails like any http: link: write https://www.… instead.
+  assert.match(markdownLinkProblems('See www.example.com.', 'README.md', files).join(''), /only https: and mailto:/);
+  assert.deepEqual(markdownLinkProblems('See https://www.example.com.', 'README.md', files), []);
   assert.equal(markdownLinkProblems('<http://example.com/x>', 'README.md', files).length, 1);
   assert.equal(markdownLinkProblems('Plain http://example.com/x in text.', 'README.md', files).length, 1);
   assert.equal(markdownLinkProblems('<HTTP://EXAMPLE.COM/x>', 'README.md', files).length, 1);
@@ -108,6 +111,37 @@ test('subdomains and fully qualified names of a private host fail too', () => {
     assert.equal(markdownLinkProblems(`[a](${url})`, 'README.md', files, options).length, 1, url);
   }
   assert.deepEqual(markdownLinkProblems('[a](https://notpriv.example/x)', 'README.md', files, options), []);
+});
+
+test('CommonMark containers, escapes and comments decide what is a link (pass-2 review cases)', () => {
+  // G3-1: an unclosed comment or fence inside a list item ends with the item.
+  assert.deepEqual(markdownLinkTargets('- a\n\n  <!-- unclosed\n\n[c](../lc.md)'), ['../lc.md']);
+  assert.deepEqual(markdownLinkTargets('- a\n\n  ```\n  code\n\n[c](../lf.md)'), ['../lf.md']);
+  // G3-2: a backtick or <!-- inside a raw HTML tag, after a backslash or inside a link target opens nothing.
+  assert.deepEqual(markdownLinkTargets('<a title="`" href="../ba.md">x</a> and `y`'), ['../ba.md']);
+  assert.deepEqual(markdownLinkTargets('<a title="<!--" href="../ca.md">x</a> -->'), ['../ca.md']);
+  assert.deepEqual(markdownLinkTargets('\\` [x](../eb.md) `'), ['../eb.md']);
+  assert.deepEqual(markdownLinkTargets('[a](../x.md#<!--) and [b](../y.md#-->)'), ['../x.md#%3C!--', '../y.md#--%3E']);
+  // G3-3: <!--> and <!---> are complete comments.
+  assert.deepEqual(markdownLinkTargets('<!-->\n\n[b](../ecb.md)'), ['../ecb.md']);
+  assert.deepEqual(markdownLinkTargets('x <!---> [b](../eci.md)'), ['../eci.md']);
+  // G3-4: a bare URL right after _ is a link.
+  assert.deepEqual(markdownLinkTargets('_https://ub.example/x_'), ['https://ub.example/x']);
+  // G3-5: a backtick fence whose info string has a backtick is not a fence.
+  assert.deepEqual(markdownLinkTargets('```a`b\n[a](../notfence.md)'), ['../notfence.md']);
+  // G3-6: reference labels with an escaped ] or over two lines.
+  assert.deepEqual(markdownLinkTargets('[a\\]b]\n\n[a\\]b]: ../../docs/x.md'), ['../../docs/x.md']);
+  assert.deepEqual(markdownLinkTargets('[foo\nbar]\n\n[foo\nbar]: ../../docs/y.md'), ['../../docs/y.md']);
+});
+
+test('an unclosed comment block hides no tag from the check', () => {
+  // A comment block that never closes runs to the end of the text, so Markdown after it is not rendered as links;
+  // a raw tag after it still reaches the page, and is checked.
+  assert.deepEqual(markdownLinkTargets('<!-- never closed\n\n[a](../x.md) <a href="../y.md">y</a>'), ['../y.md']);
+});
+
+test('entities in HTML attributes are decoded', () => {
+  assert.deepEqual(markdownLinkTargets('<a href="../a&amp;b.md">x</a> <img src="&#x2e;&#46;/c.png">'), ['../a&b.md', '../c.png']);
 });
 
 test('links inside code are not links', () => {

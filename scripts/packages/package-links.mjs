@@ -3,16 +3,18 @@
  * and the links in its Markdown files. Used by check-packages.mjs on each
  * tarball, and tested in package-links.test.mjs.
  *
- * Markdown links are found with patterns, not a full parser, in CommonMark's
- * order: fenced code and HTML comment blocks first, then, one paragraph at a
- * time, code spans and inline comments as they come. What is read: inline
- * links and images, reference definitions (not footnotes), autolinks
- * (`<https://…>`), bare `http(s)://` and `www.` URLs (which GitHub-flavoured
- * Markdown turns into links), and the `href`, `src` and `srcset` attributes
- * of HTML tags. Known limits, which can only report a problem that isn't
- * there, never miss one: a link in a 4-space indented code block is still
- * checked, and so is one inside an HTML block that Markdown wouldn't render.
+ * Markdown is rendered with micromark and its GitHub-flavoured extension
+ * (the same CommonMark and GFM rules GitHub and the npm registry follow), with
+ * raw HTML kept, and the links are read from the HTML: every `href`, `src`
+ * and `srcset` of a tag outside a complete HTML comment. So inline and
+ * reference links, images, autolinks, bare `https://` and `www.` URLs and
+ * raw HTML tags are all checked, and code is not. Text after a comment that
+ * never closes is still checked, which can only report a problem that a
+ * reader wouldn't see, never miss one.
  */
+import { micromark } from 'micromark';
+import { gfm, gfmHtml } from 'micromark-extension-gfm';
+import { spawnSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -58,80 +60,40 @@ export function manifestUrlProblems(manifest, name) {
   return problems;
 }
 
-/**
- * One paragraph with its code spans and complete inline HTML comments
- * removed, scanned left to right as CommonMark does: a run of backticks opens
- * a code span only if a run of the same length closes it, and `<!--` is a
- * comment only if `-->` follows; otherwise both are plain text.
- */
-function withoutInlineCode(paragraph) {
-  let out = '';
-  let i = 0;
-  while (i < paragraph.length) {
-    if (paragraph[i] === '`') {
-      let end = i;
-      while (paragraph[end] === '`') end++;
-      const run = end - i;
-      const close = new RegExp(`(?<!\`)\`{${run}}(?!\`)`, 'g');
-      close.lastIndex = end;
-      const match = close.exec(paragraph);
-      if (match) {
-        out += ' ';
-        i = match.index + run;
-      } else {
-        out += paragraph.slice(i, end);
-        i = end;
-      }
-    } else if (paragraph.startsWith('<!--', i) && paragraph.indexOf('-->', i + 4) !== -1) {
-      out += ' ';
-      i = paragraph.indexOf('-->', i + 4) + 3;
-    } else {
-      out += paragraph[i++];
-    }
-  }
-  return out;
-}
-
-/**
- * The text with fenced code, HTML comment blocks, code spans and inline
- * comments removed. An HTML comment block starts a line and runs to `-->` or
- * the end of the text; a code span or inline comment never crosses a blank
- * line (also a blank `>` line in a blockquote).
- */
-function withoutCode(markdown) {
-  return markdown
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, '')
-    .replace(/^ {0,3}<!--[\s\S]*?(?:-->|(?![\s\S]))/gm, '')
-    .split(/\n[ \t>]*\n/)
-    .map(withoutInlineCode)
-    .join('\n\n');
-}
-
-/** An HTML open tag, as CommonMark defines one; group 1 is its attributes. */
+/** An HTML open tag; group 1 is its attributes. */
 const HTML_TAG = /<[a-z][a-z0-9-]*((?:\s+[a-z_:][a-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/gi;
 const HTML_ATTRIBUTE = /\s+([a-z_:][a-z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gi;
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** An HTML attribute value with its character references decoded. */
+function decodeEntities(value) {
+  return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (reference, name) => {
+    if (name[0] !== '#') return ENTITIES[name.toLowerCase()] ?? reference;
+    const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : reference;
+  });
+}
+
+/** The HTML a Markdown text renders to, as GitHub and the registry render it (raw HTML kept, nothing sanitized). */
+export function renderMarkdown(markdown) {
+  return micromark(markdown, { allowDangerousHtml: true, allowDangerousProtocol: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] });
+}
 
 /**
- * Link targets in a Markdown text: inline links and images, reference
- * definitions (not footnotes), autolinks, bare URLs, and HTML `href`, `src`
- * and `srcset` attributes. A bare `www.` URL is returned as `https://www.…`.
+ * Link targets in a Markdown text, in order: the `href`, `src` and `srcset`
+ * URLs of its rendered HTML, outside complete HTML comments. Footnote and
+ * other in-page links come back as `#…`.
  */
 export function markdownLinkTargets(markdown) {
-  const text = withoutCode(markdown);
+  const html = renderMarkdown(markdown).replace(/<!--(?:-?>|[\s\S]*?-->)/g, ' ');
   const targets = [];
-  for (const match of text.matchAll(/\]\(\s*(<[^>\n]*>|[^)\s]+)/g)) targets.push(match[1].replace(/^<|>$/g, ''));
-  for (const match of text.matchAll(/^ {0,3}\[(?!\^)[^\]\n]+\]:\s*(<[^>\n]*>|\S+)/gm)) targets.push(match[1].replace(/^<|>$/g, ''));
-  for (const match of text.matchAll(/<([a-z][a-z0-9+.-]{1,31}:[^\s<>]*)>/gi)) targets.push(match[1]);
-  for (const match of text.matchAll(/(?<![\w/.:@-])(?:(?:https?|ftp):\/\/|www\.)[^\s<>"'`()\[\]]+/gi)) {
-    const url = match[0].replace(/[.,;:!?*_~]+$/, '');
-    targets.push(/^www\./i.test(url) ? `https://${url}` : url);
-  }
-  for (const [, attributes] of text.matchAll(HTML_TAG)) {
+  for (const [, attributes] of html.matchAll(HTML_TAG)) {
     for (const [, name, double, single, bare] of attributes.matchAll(HTML_ATTRIBUTE)) {
-      const value = double ?? single ?? bare;
-      if (value === undefined) continue;
+      const raw = double ?? single ?? bare;
+      if (raw === undefined) continue;
+      const value = decodeEntities(raw).trim();
       const attribute = name.toLowerCase();
-      if (attribute === 'href' || attribute === 'src') targets.push(value.trim());
+      if (attribute === 'href' || attribute === 'src') targets.push(value);
       else if (attribute === 'srcset') targets.push(...value.split(',').map((candidate) => candidate.trim().split(/\s+/)[0]).filter(Boolean));
     }
   }
@@ -219,4 +181,28 @@ export function privateRemoteHosts(remoteUrls) {
     }
   }
   return [...hosts];
+}
+
+/**
+ * The private hosts of the git checkout at `cwd`: `privateRemoteHosts` of
+ * every remote's fetch and push URLs, after `insteadOf` rewrites. If git
+ * can't be read, `warn` gets a message naming the cause (never a URL) and
+ * the result is empty or partial.
+ */
+export function gitRemoteHosts(cwd, { warn = () => {} } = {}) {
+  const git = (args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const names = git(['remote']);
+  if (names.error || names.status !== 0) {
+    warn(`could not list the git remotes (${names.error?.code ?? `git exited with ${names.status}`})`);
+    return [];
+  }
+  const urls = [];
+  for (const name of names.stdout.split('\n').filter(Boolean)) {
+    for (const args of [['remote', 'get-url', '--all', name], ['remote', 'get-url', '--all', '--push', name]]) {
+      const result = git(args);
+      if (result.status === 0) urls.push(...result.stdout.split('\n').filter(Boolean));
+      else warn(`could not read a URL of the git remote "${name}"`);
+    }
+  }
+  return privateRemoteHosts(urls);
 }

@@ -21,7 +21,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { manifestUrlProblems, markdownLinkProblems, privateRemoteHosts } from './package-links.mjs';
+import { gitRemoteHosts, manifestUrlProblems, markdownLinkProblems } from './package-links.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const fixtures = join(repo, 'scripts/packages/consumer');
@@ -30,30 +30,8 @@ const keep = process.argv.includes('--keep');
 const work = mkdtempSync(join(tmpdir(), 'loom-forms-packages-'));
 const failures = [];
 
-/**
- * Hosts of this checkout's git remotes other than the public one (fetch and
- * push URLs, after `insteadOf` rewrites): a packaged link to them would not
- * open for readers. If git can't be read, the rule is skipped with a warning.
- */
-const forbiddenHosts = remoteHosts();
-
-function remoteHosts() {
-  const git = (args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  const names = git(['remote']);
-  if (names.error || names.status !== 0) {
-    console.warn(`warning: could not list the git remotes (${names.error?.code ?? `git exited with ${names.status}`}), so links to a private git host are not checked`);
-    return [];
-  }
-  const urls = [];
-  for (const name of names.stdout.split('\n').filter(Boolean)) {
-    for (const args of [['remote', 'get-url', '--all', name], ['remote', 'get-url', '--all', '--push', name]]) {
-      const result = git(args);
-      if (result.status === 0) urls.push(...result.stdout.split('\n').filter(Boolean));
-      else console.warn(`warning: could not read a URL of the git remote "${name}", so links to its host may not be checked`);
-    }
-  }
-  return privateRemoteHosts(urls);
-}
+/** Hosts of this checkout's private git remotes: a packaged link to them would not open for readers. */
+const forbiddenHosts = gitRemoteHosts(repo, { warn: (message) => console.warn(`warning: ${message}, so links to a private git host are not checked`) });
 
 /** pnpm and Node settings inherited from `pnpm run` would point the consumers back at this workspace. */
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(npm|pnpm)_/i.test(key) && key !== 'NODE_OPTIONS'));

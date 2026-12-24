@@ -2,6 +2,9 @@
   "name": "loom-forms-monorepo",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.1"
+  },
   "packageManager": "pnpm@11.24.0",
   "scripts": {
     "dev": "pnpm --filter playground dev",
@@ -11,6 +14,7 @@
     "typecheck": "pnpm -r typecheck",
     "sdlc:validate-config": "node scripts/sdlc/validate-config.mjs",
     "check:packages": "node scripts/packages/check-packages.mjs",
+    "check:history": "node scripts/check-history.mjs",
     "validate": "pnpm run sdlc:validate-config -- .sdlc.yml && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:packages"
   },
   "devDependencies": {
@@ -23,6 +27,8 @@
     "@vitejs/plugin-react": "^6.3.0",
     "axe-core": "^4.14.1",
     "jsdom": "^31.0.1",
+    "micromark": "^4.0.3",
+    "micromark-extension-gfm": "^3.0.0",
     "publint": "^0.3.25",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
