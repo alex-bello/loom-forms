@@ -1,25 +1,122 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { historyProblems } from './history.mjs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { objectsNamingHost, parseCatFileBatch } from './history.mjs';
 
-const hosts = ['git.private.example'];
+const script = join(dirname(fileURLToPath(import.meta.url)), 'check-history.mjs');
+const HOST = 'git.priv.example';
 
-test('a private host in a message, email or tag message is found, in any case, subdomains included', () => {
-  const commits = [
-    { hash: 'a'.repeat(40), fields: { message: 'Fix it\n\nReviewed-on: https://Git.Private.Example/alex/x/pulls/9', 'author email': 'me@example.com' } },
-    { hash: 'b'.repeat(40), fields: { message: 'Clean', 'committer email': 'ci@ci.git.private.example' } },
-    { hash: 'tag v0.2.0', fields: { 'tag message': 'Release, see git.private.example' } },
-  ];
-  assert.deepEqual(historyProblems(commits, hosts), [
-    'aaaaaaaaaa: its message contains a private host',
-    'bbbbbbbbbb: its committer email contains a private host',
-    'tag v0.2.0: its tag message contains a private host',
-  ]);
+test('cat-file --batch output is split into objects, binary content included', () => {
+  const blob = Buffer.from([0x00, 0x0a, 0x41]);
+  const output = Buffer.concat([Buffer.from(`aaa blob ${blob.length}\n`), blob, Buffer.from('\nbbb missing\nccc commit 2\nhi\n')]);
+  assert.deepEqual(
+    parseCatFileBatch(output).map(({ oid, type, content }) => [oid, type, [...content]]),
+    [['aaa', 'blob', [0, 10, 65]], ['ccc', 'commit', [104, 105]]],
+  );
+  assert.throws(() => parseCatFileBatch(Buffer.from('aaa blob 10\nshort')), /expected form/);
 });
 
-test('clean commits and similar host names pass, and the host is never named', () => {
-  const commits = [{ hash: 'c'.repeat(40), fields: { message: 'See https://github.com/alex-bello/loom-forms and private.example.org', 'author name': 'Alex' } }];
-  assert.deepEqual(historyProblems(commits, hosts), []);
-  const problems = historyProblems([{ hash: 'd'.repeat(40), fields: { message: 'git.private.example' } }], hosts);
-  assert.ok(problems.every((problem) => !problem.includes('private.example')));
+test('an object names a host in any case, subdomains included, but not a similar name', () => {
+  const objects = [
+    { oid: '1', content: Buffer.from('Reviewed-on: https://GIT.PRIV.EXAMPLE/x') },
+    { oid: '2', content: Buffer.from('ci@ci.git.priv.example') },
+    { oid: '3', content: Buffer.from('priv.example.org and github.com') },
+  ];
+  assert.deepEqual(objectsNamingHost(objects, [`${HOST}.`]).map(({ oid }) => oid), ['1', '2']);
+});
+
+// The git side, on a throwaway repository whose origin is a made-up private host.
+let repo;
+const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' };
+const git = (...args) => {
+  const result = spawnSync('git', args, { cwd: repo, env, encoding: 'utf8' });
+  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+  return result.stdout.trim();
+};
+const commitFile = (path, content, message) => {
+  writeFileSync(join(repo, path), content);
+  git('add', '--', path);
+  git('commit', '-q', '-m', message);
+};
+const check = (...refs) => {
+  const result = spawnSync(process.execPath, [script, '--repo', repo, ...refs], { env, encoding: 'utf8' });
+  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+};
+
+before(() => {
+  repo = mkdtempSync(join(tmpdir(), 'loom-forms-history-'));
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', `https://user:token@${HOST}/alex/loom-forms.git`);
+  commitFile('README.md', 'Clean\n', 'Start');
+});
+after(() => rmSync(repo, { recursive: true, force: true }));
+
+test('a clean history passes, and a bad ref exits 2 naming it', () => {
+  assert.equal(check('main').status, 0);
+  const bad = check('no-such-ref');
+  assert.equal(bad.status, 2);
+  assert.match(bad.output, /no-such-ref is not a commit/);
+});
+
+test('a host after a \\x1f byte in a message is found', () => {
+  git('switch', '-q', '-c', 'separator', 'main');
+  writeFileSync(join(repo, 'a.txt'), 'a\n');
+  git('add', 'a.txt');
+  git('commit', '-q', '-m', `Squash\x1f\n\nReviewed-on: https://${HOST.toUpperCase()}/alex/loom-forms/pulls/1`);
+  const result = check('separator');
+  assert.equal(result.status, 1);
+  assert.match(result.output, /commit [0-9a-f]{10}: its message/);
+});
+
+test('a host in a binary file or a file name is found, and named by commit', () => {
+  git('switch', '-q', '-c', 'binary', 'main');
+  commitFile('logo.bin', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(`https://${HOST}/x`), Buffer.from([0])]), 'Add a logo');
+  const binary = check('binary');
+  assert.equal(binary.status, 1);
+  assert.match(binary.output, /file content [0-9a-f]{10} \(added or removed in commit [0-9a-f]+\)/);
+
+  git('switch', '-q', '-c', 'filename', 'main');
+  commitFile(`notes-${HOST}.txt`, 'clean\n', 'Add notes');
+  const name = check('filename');
+  assert.equal(name.status, 1);
+  assert.match(name.output, /a file or directory name in tree/);
+});
+
+test('a host added only while resolving a merge is found', () => {
+  git('switch', '-q', '-c', 'side', 'main');
+  commitFile('side.txt', 'side\n', 'Side');
+  git('switch', '-q', '-c', 'merged', 'main');
+  commitFile('main.txt', 'main\n', 'Main');
+  git('merge', '-q', '--no-ff', '--no-commit', 'side');
+  writeFileSync(join(repo, 'evil.txt'), `see ${HOST}\n`);
+  git('add', 'evil.txt');
+  git('commit', '-q', '-m', 'Merge side');
+  const result = check('merged');
+  assert.equal(result.status, 1);
+  assert.match(result.output, /file content [0-9a-f]{10}/);
+});
+
+test("an annotated tag's message is checked when the tag is given, and the host is never printed", () => {
+  git('switch', '-q', 'main');
+  git('tag', '-a', 'v0.2.0', '-m', `Release, built on ${HOST}`);
+  assert.equal(check('main').status, 0);
+  const result = check('main', 'v0.2.0');
+  assert.equal(result.status, 1);
+  assert.match(result.output, /tag object [0-9a-f]{10}/);
+  for (const ref of ['separator', 'binary', 'filename', 'merged']) {
+    const { output } = check(ref);
+    assert.ok(!output.toLowerCase().includes('priv.example') && !output.includes('token'), ref);
+  }
+});
+
+test('a checkout with no private remote passes, saying there is nothing to look for', () => {
+  git('remote', 'set-url', 'origin', 'https://github.com/alex-bello/loom-forms.git');
+  const result = check('separator');
+  assert.equal(result.status, 0);
+  assert.match(result.output, /no private git remote/);
+  git('remote', 'set-url', 'origin', `https://${HOST}/alex/loom-forms.git`);
 });

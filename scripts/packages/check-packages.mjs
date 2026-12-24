@@ -21,7 +21,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gitRemoteHosts, manifestUrlProblems, markdownLinkProblems } from './package-links.mjs';
+import { gitRemoteHosts, manifestUrlProblems, markdownLinkProblems, textHostProblems } from './package-links.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const fixtures = join(repo, 'scripts/packages/consumer');
@@ -98,9 +98,15 @@ for (const name of PACKAGES) {
     check(!text.includes('src/'), 'the published manifest refers to src/', problems);
     check(!text.includes('workspace:'), 'the published manifest has a workspace: dependency', problems);
     problems.push(...manifestUrlProblems(manifest, name));
-    for (const file of files.filter((path) => path.endsWith('.md'))) {
-      const markdown = run('tar', ['-xzOf', tarballs[name], `package/${file}`], repo, { quiet: true });
-      problems.push(...markdownLinkProblems(markdown, file, files, { forbiddenHosts }));
+    // Every file, binary or not, is read from an unpacked copy: links are checked in Markdown, and a private host's
+    // name must not appear anywhere, also as plain text (a comment, an unused definition, a bundle or a source map).
+    const unpacked = join(work, 'unpacked', name);
+    mkdirSync(unpacked, { recursive: true });
+    run('tar', ['-xzf', tarballs[name], '-C', unpacked], repo, { quiet: true });
+    for (const file of files) {
+      const content = readFileSync(join(unpacked, 'package', file));
+      if (file.endsWith('.md')) problems.push(...markdownLinkProblems(content.toString('utf8'), file, files, { forbiddenHosts }));
+      problems.push(...textHostProblems(file, content, forbiddenHosts));
     }
     check(!('publishConfig' in manifest) || !manifest.publishConfig.exports, 'publishConfig.exports was not applied', problems);
     check(manifest.version === version, `version ${manifest.version} differs from core's ${version}; the packages share one version`, problems);

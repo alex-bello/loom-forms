@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { expectedMetadata, manifestUrlProblems, markdownLinkProblems, markdownLinkTargets, privateRemoteHosts, PUBLIC_REPOSITORY } from './package-links.mjs';
+import { expectedMetadata, manifestUrlProblems, markdownLinkProblems, markdownLinkTargets, privateRemoteHosts, PUBLIC_REPOSITORY, srcsetUrls, textHostProblems } from './package-links.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const files = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'dist/index.js'];
@@ -142,6 +142,30 @@ test('an unclosed comment block hides no tag from the check', () => {
 
 test('entities in HTML attributes are decoded', () => {
   assert.deepEqual(markdownLinkTargets('<a href="../a&amp;b.md">x</a> <img src="&#x2e;&#46;/c.png">'), ['../a&b.md', '../c.png']);
+});
+
+test('HTML is read as a browser reads it: every entity, loose attributes, and --!> comments (pass-3 review cases)', () => {
+  const options = { forbiddenHosts: ['priv.example'] };
+  for (const href of ['https:&sol;&sol;priv.example/x', 'https:&#47&#47priv.example/x', 'https://priv&period;example/x']) {
+    assert.equal(markdownLinkProblems(`<div>\n<a href="${href}">x</a>\n</div>`, 'README.md', files, options).length, 1, href);
+  }
+  for (const tag of ['<a href="../x.md" 1bad>', "<a href=../x.md title=it's>", '<a href="../x.md" @click="y">', '<a href="../x.md"title="t">']) {
+    assert.deepEqual(markdownLinkTargets(`<div>\n${tag}y</a>\n</div>`), ['../x.md'], tag);
+  }
+  assert.deepEqual(markdownLinkTargets('<div>\n<!-- a --!>\n<a href="../x.md">y</a>\n<!-- b -->\n</div>'), ['../x.md']);
+  assert.deepEqual(markdownLinkTargets('<template><a href="../t.md">t</a></template>'), ['../t.md']);
+});
+
+test('srcset is split by the HTML candidate rules, so a data: URL stays whole', () => {
+  assert.deepEqual(srcsetUrls('data:image/png;base64,AAA= 1x, b.png 2x,c.png, d.png (w),'), ['data:image/png;base64,AAA=', 'b.png', 'c.png', 'd.png']);
+  assert.deepEqual(srcsetUrls('  a.png,,  ,b.png 100w'), ['a.png', 'b.png']);
+});
+
+test('a private host in any packaged file text is found, binary included, and never named', () => {
+  const hosts = ['priv.example'];
+  assert.deepEqual(textHostProblems('README.md', '<!-- see https://PRIV.example/x -->', hosts), ['README.md contains the name of a private git host']);
+  assert.equal(textHostProblems('dist/index.js.map', Buffer.from([0, 0xff, ...Buffer.from('ci.priv.example')]), hosts).length, 1);
+  assert.deepEqual(textHostProblems('dist/index.js', 'const host = "github.com";', hosts), []);
 });
 
 test('links inside code are not links', () => {

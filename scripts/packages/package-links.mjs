@@ -1,19 +1,21 @@
 /**
  * Rules for the links a published package carries: the URLs in its manifest
- * and the links in its Markdown files. Used by check-packages.mjs on each
+ * and the links in its Markdown files, plus a plain-text check that no
+ * packaged file names a private host. Used by check-packages.mjs on each
  * tarball, and tested in package-links.test.mjs.
  *
  * Markdown is rendered with micromark and its GitHub-flavoured extension
- * (the same CommonMark and GFM rules GitHub and the npm registry follow), with
- * raw HTML kept, and the links are read from the HTML: every `href`, `src`
- * and `srcset` of a tag outside a complete HTML comment. So inline and
- * reference links, images, autolinks, bare `https://` and `www.` URLs and
- * raw HTML tags are all checked, and code is not. Text after a comment that
- * never closes is still checked, which can only report a problem that a
- * reader wouldn't see, never miss one.
+ * (the CommonMark and GFM rules GitHub and the npm registry follow), with
+ * raw HTML kept. The HTML is then parsed with parse5, the HTML standard's
+ * parser (the one browsers follow, so its entities, comments and attribute
+ * rules are a browser's), and the links are the `href`, `src` and `srcset`
+ * of every element. So inline and reference links, images, autolinks, bare
+ * URLs and raw HTML tags are all checked; code and complete comments are not
+ * links. A comment that never closes is read as HTML too, so it hides nothing.
  */
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
+import { parse } from 'parse5';
 import { spawnSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -60,44 +62,82 @@ export function manifestUrlProblems(manifest, name) {
   return problems;
 }
 
-/** An HTML open tag; group 1 is its attributes. */
-const HTML_TAG = /<[a-z][a-z0-9-]*((?:\s+[a-z_:][a-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/gi;
-const HTML_ATTRIBUTE = /\s+([a-z_:][a-z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gi;
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-/** An HTML attribute value with its character references decoded. */
-function decodeEntities(value) {
-  return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (reference, name) => {
-    if (name[0] !== '#') return ENTITIES[name.toLowerCase()] ?? reference;
-    const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : reference;
-  });
-}
-
 /** The HTML a Markdown text renders to, as GitHub and the registry render it (raw HTML kept, nothing sanitized). */
 export function renderMarkdown(markdown) {
   return micromark(markdown, { allowDangerousHtml: true, allowDangerousProtocol: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] });
 }
 
 /**
- * Link targets in a Markdown text, in order: the `href`, `src` and `srcset`
- * URLs of its rendered HTML, outside complete HTML comments. Footnote and
- * other in-page links come back as `#…`.
+ * The URLs of a `srcset` value, by the HTML standard's candidate rules: a
+ * URL runs to the next whitespace (a comma inside it, as in a `data:` URL,
+ * is kept unless it ends the URL), and its descriptors run to the next comma
+ * outside parentheses.
+ */
+export function srcsetUrls(value) {
+  const urls = [];
+  let i = 0;
+  while (i < value.length) {
+    while (i < value.length && /[\s,]/.test(value[i])) i++;
+    if (i >= value.length) break;
+    let end = i;
+    while (end < value.length && !/\s/.test(value[end])) end++;
+    let url = value.slice(i, end);
+    i = end;
+    if (url.endsWith(',')) {
+      url = url.replace(/,+$/, '');
+    } else {
+      let depth = 0;
+      while (i < value.length && (value[i] !== ',' || depth > 0)) {
+        if (value[i] === '(') depth++;
+        else if (value[i] === ')') depth = Math.max(0, depth - 1);
+        i++;
+      }
+    }
+    if (url) urls.push(url);
+  }
+  return urls;
+}
+
+/**
+ * Link targets in a Markdown text, in document order: the `href`, `src` and
+ * `srcset` URLs of every element of its rendered HTML, as a browser parses
+ * it. Footnote and other in-page links come back as `#…`.
  */
 export function markdownLinkTargets(markdown) {
-  const html = renderMarkdown(markdown).replace(/<!--(?:-?>|[\s\S]*?-->)/g, ' ');
   const targets = [];
-  for (const [, attributes] of html.matchAll(HTML_TAG)) {
-    for (const [, name, double, single, bare] of attributes.matchAll(HTML_ATTRIBUTE)) {
-      const raw = double ?? single ?? bare;
-      if (raw === undefined) continue;
-      const value = decodeEntities(raw).trim();
-      const attribute = name.toLowerCase();
-      if (attribute === 'href' || attribute === 'src') targets.push(value);
-      else if (attribute === 'srcset') targets.push(...value.split(',').map((candidate) => candidate.trim().split(/\s+/)[0]).filter(Boolean));
-    }
-  }
+  const walk = (html) => {
+    const visit = (node) => {
+      // A comment that never closes runs to the end of the text and hides everything after it; how a renderer treats
+      // that varies, so the check reads what it hides as HTML too, rather than miss a link a reader might see.
+      if (node.nodeName === '#comment') {
+        const { startOffset, endOffset } = node.sourceCodeLocation ?? {};
+        if (endOffset >= html.length && !/--!?>$/.test(html.slice(startOffset, endOffset))) walk(node.data);
+        return;
+      }
+      for (const { name, value } of node.attrs ?? []) {
+        const attribute = name.toLowerCase();
+        if (attribute === 'href' || attribute === 'src') targets.push(value.trim());
+        else if (attribute === 'srcset') targets.push(...srcsetUrls(value));
+      }
+      for (const child of node.childNodes ?? []) visit(child);
+      if (node.content) visit(node.content);
+    };
+    visit(parse(html, { sourceCodeLocationInfo: true }));
+  };
+  walk(renderMarkdown(markdown));
   return [...new Set(targets)];
+}
+
+/**
+ * Problems for a packaged file whose raw text (any encoding read as Latin-1,
+ * so a host in a binary file is found too) names one of `hosts`, a
+ * subdomain included, in any letter case: a link check alone would miss one
+ * in a comment, an unused reference definition, a source map or a bundle.
+ * The message names the file, never the host.
+ */
+export function textHostProblems(file, content, hosts) {
+  const text = (typeof content === 'string' ? content : Buffer.from(content).toString('latin1')).toLowerCase();
+  return hosts.some((host) => text.includes(normalHost(host))) ? [`${file} contains the name of a private git host`] : [];
 }
 
 /** Whether `host` is one of `forbidden` or a subdomain of one. Hosts are lower case, without a trailing dot. */

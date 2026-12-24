@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.1"
+    "node": ">=22.12"
   },
   "packageManager": "pnpm@11.24.0",
   "scripts": {
@@ -29,6 +29,7 @@
     "jsdom": "^31.0.1",
     "micromark": "^4.0.3",
     "micromark-extension-gfm": "^3.0.0",
+    "parse5": "^8.1.1",
     "publint": "^0.3.25",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
