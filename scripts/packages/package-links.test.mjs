@@ -58,7 +58,8 @@ test('only https: and mailto: links pass, and never to a private host', () => {
   assert.equal(markdownLinkProblems('[a](http://example.com/)', 'README.md', files).length, 1);
   assert.equal(markdownLinkProblems('[a](file:///etc/passwd)', 'README.md', files).length, 1);
   const options = { forbiddenHosts: ['Git.Private.Example'] };
-  assert.match(markdownLinkProblems('[a](https://git.private.example/alex/x)', 'README.md', files, options).join(''), /git\.private\.example, which is not public/);
+  const problems = markdownLinkProblems('[a](https://git.private.example/alex/x)', 'README.md', files, options);
+  assert.deepEqual(problems, [`README.md links to a URL on a private git host, which readers can't open: use ${PUBLIC_REPOSITORY} instead`]);
   assert.deepEqual(markdownLinkProblems(`[a](${PUBLIC_REPOSITORY}/issues)`, 'README.md', files, options), []);
 });
 
@@ -166,6 +167,31 @@ test('a private host in any packaged file text is found, binary included, and ne
   assert.deepEqual(textHostProblems('README.md', '<!-- see https://PRIV.example/x -->', hosts), ['README.md contains the name of a private git host']);
   assert.equal(textHostProblems('dist/index.js.map', Buffer.from([0, 0xff, ...Buffer.from('ci.priv.example')]), hosts).length, 1);
   assert.deepEqual(textHostProblems('dist/index.js', 'const host = "github.com";', hosts), []);
+  assert.equal(textHostProblems('notes.txt', Buffer.from('see ci.priv.example', 'utf16le'), hosts).length, 1);
+  assert.deepEqual(textHostProblems('dist/priv.example.js', 'clean', hosts), ['a packaged file name contains the name of a private git host']);
+});
+
+test('no message names a private host, whatever rule the link or field breaks (pass-4 review, R5-1)', () => {
+  const options = { forbiddenHosts: ['priv.example'] };
+  const markdown = ['[a](http://priv.example/x)', '[b](ftp://ci.priv.example/x)', '[c](https://[priv.example/x)', '[d](../priv.example/x.md)', '[e](https://x.example/priv%2Eexample)'].join(' ');
+  const problems = markdownLinkProblems(markdown, 'README.md', files, options);
+  assert.equal(problems.length, 4);
+  assert.ok(problems.every((problem) => !problem.toLowerCase().includes('priv.example')), problems.join('\n'));
+  assert.match(problems.join('\n'), /a URL on a private git host: only https:/);
+  const manifest = { ...expectedMetadata('core'), homepage: 'https://priv.example/x', repository: { ...expectedMetadata('core').repository, url: 'git+https://PRIV.example/x.git' } };
+  const manifestProblems = manifestUrlProblems(manifest, 'core', options);
+  assert.deepEqual(manifestProblems, [
+    `homepage is a value naming a private git host, not "${expectedMetadata('core').homepage}"`,
+    `repository.url is a value naming a private git host, not "${expectedMetadata('core').repository.url}"`,
+  ]);
+});
+
+test('deeply nested unclosed comments neither overflow the stack nor hide a tag', () => {
+  assert.deepEqual(markdownLinkTargets(`${'x\n\n<!--\n'.repeat(3000)}<a href="../deep.md">d</a>`), ['../deep.md']);
+});
+
+test('links inside <noscript> are read too', () => {
+  assert.deepEqual(markdownLinkTargets('<noscript><a href="../n.md">n</a></noscript>'), ['../n.md']);
 });
 
 test('links inside code are not links', () => {

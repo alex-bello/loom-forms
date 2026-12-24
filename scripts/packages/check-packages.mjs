@@ -31,7 +31,7 @@ const work = mkdtempSync(join(tmpdir(), 'loom-forms-packages-'));
 const failures = [];
 
 /** Hosts of this checkout's private git remotes: a packaged link to them would not open for readers. */
-const forbiddenHosts = gitRemoteHosts(repo, { warn: (message) => console.warn(`warning: ${message}, so links to a private git host are not checked`) });
+const forbiddenHosts = gitRemoteHosts(repo, { warn: (message) => console.warn(`warning: ${message}, so the private-host checks are skipped`) });
 
 /** pnpm and Node settings inherited from `pnpm run` would point the consumers back at this workspace. */
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(npm|pnpm)_/i.test(key) && key !== 'NODE_OPTIONS'));
@@ -97,7 +97,7 @@ for (const name of PACKAGES) {
     check(!/"source"\s*:/.test(JSON.stringify(manifest.exports)), 'published exports still have the "source" condition', problems);
     check(!text.includes('src/'), 'the published manifest refers to src/', problems);
     check(!text.includes('workspace:'), 'the published manifest has a workspace: dependency', problems);
-    problems.push(...manifestUrlProblems(manifest, name));
+    problems.push(...manifestUrlProblems(manifest, name, { forbiddenHosts }));
     // Every file, binary or not, is read from an unpacked copy: links are checked in Markdown, and a private host's
     // name must not appear anywhere, also as plain text (a comment, an unused definition, a bundle or a source map).
     const unpacked = join(work, 'unpacked', name);

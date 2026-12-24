@@ -16,6 +16,7 @@
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import { parse } from 'parse5';
+import { namesHost, normalHost } from '../host-names.mjs';
 import { spawnSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -39,21 +40,22 @@ export function expectedMetadata(name) {
  * Problems with the URLs in a published manifest: `homepage`, `bugs` (a
  * string) and `repository` must have exactly the values of
  * `expectedMetadata(name)`, in any key order, and no other field may contain
- * a URL.
+ * a URL. A value that names one of `forbiddenHosts` is never shown.
  */
-export function manifestUrlProblems(manifest, name) {
+export function manifestUrlProblems(manifest, name, { forbiddenHosts = [] } = {}) {
   const problems = [];
   const expected = expectedMetadata(name);
+  const show = (value) => (namesHost(JSON.stringify(value) ?? '', forbiddenHosts) ? 'a value naming a private git host' : JSON.stringify(value));
   for (const field of ['homepage', 'bugs']) {
-    if (manifest[field] !== expected[field]) problems.push(`${field} is ${JSON.stringify(manifest[field])}, not ${JSON.stringify(expected[field])}`);
+    if (manifest[field] !== expected[field]) problems.push(`${field} is ${show(manifest[field])}, not ${JSON.stringify(expected[field])}`);
   }
   const repository = manifest.repository;
   if (typeof repository !== 'object' || repository === null || Array.isArray(repository)) {
-    problems.push(`repository is ${JSON.stringify(repository)}, not ${JSON.stringify(expected.repository)}`);
+    problems.push(`repository is ${show(repository)}, not ${JSON.stringify(expected.repository)}`);
   } else if (!isDeepStrictEqual(repository, expected.repository)) {
     for (const key of new Set([...Object.keys(expected.repository), ...Object.keys(repository)])) {
       if (repository[key] !== expected.repository[key]) {
-        problems.push(`repository.${key} is ${JSON.stringify(repository[key])}, not ${JSON.stringify(expected.repository[key])}`);
+        problems.push(`repository.${key} is ${show(repository[key])}, not ${JSON.stringify(expected.repository[key])}`);
       }
     }
   }
@@ -105,39 +107,45 @@ export function srcsetUrls(value) {
  */
 export function markdownLinkTargets(markdown) {
   const targets = [];
-  const walk = (html) => {
-    const visit = (node) => {
+  // An explicit work list, not recursion, so deeply nested input can't exhaust the stack.
+  const documents = [renderMarkdown(markdown)];
+  while (documents.length) {
+    const html = documents.pop();
+    const nodes = [parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: false })];
+    while (nodes.length) {
+      const node = nodes.pop();
       // A comment that never closes runs to the end of the text and hides everything after it; how a renderer treats
       // that varies, so the check reads what it hides as HTML too, rather than miss a link a reader might see.
       if (node.nodeName === '#comment') {
         const { startOffset, endOffset } = node.sourceCodeLocation ?? {};
-        if (endOffset >= html.length && !/--!?>$/.test(html.slice(startOffset, endOffset))) walk(node.data);
-        return;
+        if (endOffset >= html.length && !/--!?>$/.test(html.slice(startOffset, endOffset))) documents.push(node.data);
+        continue;
       }
       for (const { name, value } of node.attrs ?? []) {
         const attribute = name.toLowerCase();
         if (attribute === 'href' || attribute === 'src') targets.push(value.trim());
         else if (attribute === 'srcset') targets.push(...srcsetUrls(value));
       }
-      for (const child of node.childNodes ?? []) visit(child);
-      if (node.content) visit(node.content);
-    };
-    visit(parse(html, { sourceCodeLocationInfo: true }));
-  };
-  walk(renderMarkdown(markdown));
+      if (node.content) nodes.push(node.content);
+      // Children are pushed in reverse, so they are visited in document order.
+      for (const child of [...(node.childNodes ?? [])].reverse()) nodes.push(child);
+    }
+  }
   return [...new Set(targets)];
 }
 
 /**
- * Problems for a packaged file whose raw text (any encoding read as Latin-1,
- * so a host in a binary file is found too) names one of `hosts`, a
- * subdomain included, in any letter case: a link check alone would miss one
- * in a comment, an unused reference definition, a source map or a bundle.
- * The message names the file, never the host.
+ * Problems for a packaged file whose name or raw content (see `namesHost`:
+ * binary and UTF-16 content included) names one of `hosts`, a subdomain
+ * included, in any letter case: a link check alone would miss one in a
+ * comment, an unused reference definition, a source map or a bundle. The
+ * message names the file (unless its name is the problem), never the host.
  */
 export function textHostProblems(file, content, hosts) {
-  const text = (typeof content === 'string' ? content : Buffer.from(content).toString('latin1')).toLowerCase();
-  return hosts.some((host) => text.includes(normalHost(host))) ? [`${file} contains the name of a private git host`] : [];
+  const problems = [];
+  if (namesHost(file, hosts)) problems.push('a packaged file name contains the name of a private git host');
+  else if (namesHost(content, hosts)) problems.push(`${file} contains the name of a private git host`);
+  return problems;
 }
 
 /** Whether `host` is one of `forbidden` or a subdomain of one. Hosts are lower case, without a trailing dot. */
@@ -145,8 +153,6 @@ function isForbiddenHost(host, forbidden) {
   return forbidden.some((name) => host === name || host.endsWith(`.${name}`));
 }
 
-/** A host name in lower case, without the trailing dot of a fully qualified name. */
-const normalHost = (host) => host.toLowerCase().replace(/\.$/, '');
 
 /**
  * Problems with the links in a packaged Markdown file, which the registry's
@@ -155,26 +161,35 @@ const normalHost = (host) => host.toLowerCase().replace(/\.$/, '');
  *   `forbiddenHosts` (such as a private git host) or a subdomain of one;
  * - any other link that isn't an anchor must point at a file in the same
  *   tarball (such as `LICENSE`).
- * `file` and `files` are paths inside the package.
+ * `file` and `files` are paths inside the package. A target that names a
+ * forbidden host is never shown in a message.
  */
 export function markdownLinkProblems(markdown, file, files, { forbiddenHosts = [] } = {}) {
   const problems = [];
   const forbidden = forbiddenHosts.map(normalHost);
+  // A target that names a private host is never shown: the output may be pasted somewhere public.
+  const show = (target) => {
+    let decoded = target;
+    try {
+      decoded = decodeURIComponent(target);
+    } catch {}
+    return namesHost(target, forbidden) || namesHost(decoded, forbidden) ? 'a URL on a private git host' : target;
+  };
   for (const target of markdownLinkTargets(markdown)) {
     if (target.startsWith('#')) continue;
     const scheme = target.match(/^[a-z][a-z0-9+.-]*:/i)?.[0].toLowerCase();
     if (scheme) {
       if (!ALLOWED_SCHEMES.has(scheme)) {
-        problems.push(`${file} links to ${target}: only https: and mailto: links work for every reader`);
+        problems.push(`${file} links to ${show(target)}: only https: and mailto: links work for every reader`);
       } else if (scheme === 'https:') {
         let host;
         try {
           host = normalHost(new URL(target).hostname);
         } catch {
-          problems.push(`${file} links to ${target}, which is not a valid URL`);
+          problems.push(`${file} links to ${show(target)}, which is not a valid URL`);
           continue;
         }
-        if (isForbiddenHost(host, forbidden)) problems.push(`${file} links to ${target}, on ${host}, which is not public: use ${PUBLIC_REPOSITORY} instead`);
+        if (isForbiddenHost(host, forbidden)) problems.push(`${file} links to a URL on a private git host, which readers can't open: use ${PUBLIC_REPOSITORY} instead`);
       }
       continue;
     }
@@ -183,12 +198,12 @@ export function markdownLinkProblems(markdown, file, files, { forbiddenHosts = [
     try {
       decoded = decodeURI(path);
     } catch {
-      problems.push(`${file} links to ${target}, which is not a valid URL path`);
+      problems.push(`${file} links to ${show(target)}, which is not a valid URL path`);
       continue;
     }
     const resolved = posix.normalize(posix.join(posix.dirname(file), decoded));
     if (!path || path.startsWith('/') || resolved.startsWith('../') || resolved === '..' || !files.includes(resolved)) {
-      problems.push(`${file} links to ${target}, which is not in the package: use ${PUBLIC_REPOSITORY}/blob/main/… instead`);
+      problems.push(`${file} links to ${show(target)}, which is not in the package: use ${PUBLIC_REPOSITORY}/blob/main/… instead`);
     }
   }
   return problems;
@@ -230,7 +245,7 @@ export function privateRemoteHosts(remoteUrls) {
  * the result is empty or partial.
  */
 export function gitRemoteHosts(cwd, { warn = () => {} } = {}) {
-  const git = (args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const git = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env: gitEnvironment() });
   const names = git(['remote']);
   if (names.error || names.status !== 0) {
     warn(`could not list the git remotes (${names.error?.code ?? `git exited with ${names.status}`})`);
@@ -245,4 +260,15 @@ export function gitRemoteHosts(cwd, { warn = () => {} } = {}) {
     }
   }
   return privateRemoteHosts(urls);
+}
+
+/**
+ * The environment for git commands that must act on a given directory: the
+ * current one without the variables (set inside git hooks, say) that would
+ * point git at another repository, index or object store.
+ */
+export function gitEnvironment(base = process.env) {
+  const env = { ...base };
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[key];
+  return env;
 }
