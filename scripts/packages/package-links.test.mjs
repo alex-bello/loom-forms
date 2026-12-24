@@ -70,6 +70,44 @@ test('HTML links are checked, and links in HTML comments are not links', () => {
 test('private remote hosts come from the git remotes, without the public host', () => {
   const remotes = ['https://git.private.example/alex/loom-forms.git', 'git@Other.Example:alex/loom-forms.git', 'ssh://git@third.example:2222/x.git', `${PUBLIC_REPOSITORY}.git`, 'git@github.com:alex-bello/loom-forms.git'];
   assert.deepEqual(privateRemoteHosts(remotes), ['git.private.example', 'other.example', 'third.example']);
+  assert.deepEqual(privateRemoteHosts(['https://user:token@Priv.Example./x.git', 'git@[::1]:x.git']), ['priv.example']);
+  assert.deepEqual(privateRemoteHosts(['C:/repos/x', 'C:\\repos\\x', '/srv/x.git', './x', 'file:///srv/x.git', 'not a url']), []);
+});
+
+test('a code span or comment opener that never closes does not hide later links', () => {
+  assert.deepEqual(markdownLinkTargets('Use `<!--` to open a comment.\n\n[a](../x.md)'), ['../x.md']);
+  assert.deepEqual(markdownLinkTargets('Text <!-- open\n\n[a](../x.md)'), ['../x.md']);
+  assert.deepEqual(markdownLinkTargets('Text <!-- open, then [a](../x.md) in the same paragraph.'), ['../x.md']);
+  assert.deepEqual(markdownLinkTargets('`` [a](../x.md) `'), ['../x.md']);
+  assert.deepEqual(markdownLinkTargets('> `a\n>\n> [a](../x.md)'), ['../x.md']);
+  assert.deepEqual(markdownLinkTargets('A `code [x](../in.md)` then [y](../out.md).'), ['../out.md']);
+});
+
+test('an HTML comment block runs to its end, across blank lines', () => {
+  assert.deepEqual(markdownLinkTargets('<!-- old notes\n\n[hidden](../h.md)\n-->\n[shown](../s.md)'), ['../s.md']);
+  assert.deepEqual(markdownLinkTargets('Inline <!-- [hidden](../h.md) --> and [shown](../s.md).'), ['../s.md']);
+});
+
+test('autolinks and bare URLs are checked like other links', () => {
+  assert.deepEqual(markdownLinkTargets('<https://priv.example/x>, https://priv.example/y. See www.priv.example.'), ['https://priv.example/x', 'https://priv.example/y', 'https://www.priv.example']);
+  assert.equal(markdownLinkProblems('<http://example.com/x>', 'README.md', files).length, 1);
+  assert.equal(markdownLinkProblems('Plain http://example.com/x in text.', 'README.md', files).length, 1);
+  assert.equal(markdownLinkProblems('<HTTP://EXAMPLE.COM/x>', 'README.md', files).length, 1);
+  const options = { forbiddenHosts: ['priv.example'] };
+  assert.equal(markdownLinkProblems('<https://priv.example/x> and https://priv.example/y', 'README.md', files, options).length, 2);
+});
+
+test('HTML attributes are read one by one, including srcset', () => {
+  assert.deepEqual(markdownLinkTargets('<a title="see href=../q.md" href="LICENSE">x</a>'), ['LICENSE']);
+  assert.deepEqual(markdownLinkTargets('<img alt="" srcset="a.png 1x, ../b.png 2x">'), ['a.png', '../b.png']);
+});
+
+test('subdomains and fully qualified names of a private host fail too', () => {
+  const options = { forbiddenHosts: ['Priv.Example.'] };
+  for (const url of ['https://priv.example/x', 'https://PRIV.example./x', 'https://pages.priv.example/x']) {
+    assert.equal(markdownLinkProblems(`[a](${url})`, 'README.md', files, options).length, 1, url);
+  }
+  assert.deepEqual(markdownLinkProblems('[a](https://notpriv.example/x)', 'README.md', files, options), []);
 });
 
 test('links inside code are not links', () => {
@@ -86,6 +124,8 @@ test('the manifest needs exactly the public homepage, bugs and repository', () =
   assert.deepEqual(manifestUrlProblems({ ...expectedMetadata('react'), repository: { directory, url, type } }, 'react'), []);
   assert.match(manifestUrlProblems({ ...expectedMetadata('react'), repository: `${PUBLIC_REPOSITORY}.git` }, 'react').join(''), /^repository is/);
   assert.match(manifestUrlProblems({ ...expectedMetadata('react'), bugs: { url: `${PUBLIC_REPOSITORY}/issues` } }, 'react').join(''), /^bugs is/);
+  const extraKey = { ...expectedMetadata('react'), repository: { ...expectedMetadata('react').repository, branch: 'main' } };
+  assert.deepEqual(manifestUrlProblems(extraKey, 'react'), ['repository.branch is "main", not undefined']);
   assert.match(manifestUrlProblems({ ...expectedMetadata('core'), funding: 'https://example.com' }, 'core').join('\n'), /outside homepage, bugs and repository/);
 });
 
