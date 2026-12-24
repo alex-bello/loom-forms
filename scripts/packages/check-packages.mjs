@@ -21,7 +21,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { manifestUrlProblems, markdownLinkProblems } from './package-links.mjs';
+import { manifestUrlProblems, markdownLinkProblems, privateRemoteHosts } from './package-links.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const fixtures = join(repo, 'scripts/packages/consumer');
@@ -29,6 +29,14 @@ const PACKAGES = ['core', 'react', 'builder'];
 const keep = process.argv.includes('--keep');
 const work = mkdtempSync(join(tmpdir(), 'loom-forms-packages-'));
 const failures = [];
+
+/** Hosts of this checkout's git remotes other than the public one: a packaged link to them would not open for readers. */
+const forbiddenHosts = privateRemoteHosts(
+  (spawnSync('git', ['config', '--get-regexp', '^remote\\..*\\.url$'], { cwd: repo, encoding: 'utf8' }).stdout ?? '')
+    .split('\n')
+    .map((line) => line.split(' ').slice(1).join(' '))
+    .filter(Boolean),
+);
 
 /** pnpm and Node settings inherited from `pnpm run` would point the consumers back at this workspace. */
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(npm|pnpm)_/i.test(key) && key !== 'NODE_OPTIONS'));
@@ -97,7 +105,7 @@ for (const name of PACKAGES) {
     problems.push(...manifestUrlProblems(manifest, name));
     for (const file of files.filter((path) => path.endsWith('.md'))) {
       const markdown = run('tar', ['-xzOf', tarballs[name], `package/${file}`], repo, { quiet: true });
-      problems.push(...markdownLinkProblems(markdown, file, files));
+      problems.push(...markdownLinkProblems(markdown, file, files, { forbiddenHosts }));
     }
     check(!('publishConfig' in manifest) || !manifest.publishConfig.exports, 'publishConfig.exports was not applied', problems);
     check(manifest.version === version, `version ${manifest.version} differs from core's ${version}; the packages share one version`, problems);

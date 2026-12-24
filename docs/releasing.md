@@ -16,7 +16,11 @@ The three packages share one version number and are always released together. `@
    ```
 
    On npm, a scope is a user or organisation name, so `@loom-forms` also has to be created (or owned) as an organisation at npmjs.com before anything can be published under it. If the scope or a name is taken, rename the packages: the names appear in the manifests, imports, documentation and `check:packages`, and a find-and-replace of `@loom-forms/` covers them.
-3. **Public URL.** The repository's public home is `https://github.com/alex-bello/loom-forms`. Each manifest's `homepage`, `bugs` and `repository` (with its `directory`) point there, and the links in the package READMEs and changelogs are absolute URLs to it (`…/blob/main/docs/…`), because the registry's page can't follow a relative link out of the package. `check:packages` enforces both, with the rules in `scripts/packages/package-links.mjs`: the three fields must have exactly those values, no other manifest field may hold a URL, and a packaged Markdown file may link only to URLs, anchors and files in its own tarball (such as `LICENSE`). If the repository moves, change `PUBLIC_REPOSITORY` there and the links and fields it checks.
+3. **Public URL.** The repository's public home is `https://github.com/alex-bello/loom-forms`. Each manifest's `homepage`, `bugs` and `repository` (with its `directory`) point there, and the links in the package READMEs and changelogs are absolute URLs to it (`…/blob/main/docs/…`), because the registry's page can't follow a relative link out of the package. `check:packages` enforces both, with the rules in `scripts/packages/package-links.mjs`:
+   - `homepage`, `bugs` (a string) and `repository` must have exactly the expected values, in any key order, and no other manifest field may hold a URL;
+   - a packaged Markdown file may link only to anchors, files in its own tarball (such as `LICENSE`), and `https:` or `mailto:` URLs. A URL on the host of one of this checkout's other git remotes (such as a private mirror) fails, because readers can't open it. The check reads Markdown links, images, reference definitions and HTML `href` and `src`, and skips code and HTML comments. A link in a 4-space indented code block is still checked.
+
+   The links follow `main`, not the released version: an older version's page on the registry links to the current docs. So don't rename or move a doc in `docs/`, or a heading that a package README links to, without updating those links; `check:packages` doesn't open the URLs, so it won't notice. If the repository moves, change `PUBLIC_REPOSITORY` in `package-links.mjs`, then replace `https://github.com/alex-bello/loom-forms` in `packages/*/README.md`, `packages/*/CHANGELOG.md` and `packages/*/package.json`: `check:packages` fails until all of them match.
 4. **Author:** add an `author` field to the manifests only if you want one published.
 
 ## Each release
@@ -45,14 +49,15 @@ The three packages share one version number and are always released together. `@
 
    Each package is built (`prepack`) and packed in dependency order, and `[WARN] Skip publishing … (dry run)` is printed for each. pnpm refuses to publish from a branch other than `main` or with uncommitted changes; on a feature branch, `--no-git-checks` allows a dry run.
 7. **Commit and tag** the release on `main`: a commit such as "Release 0.2.0" with the manifests and changelogs, and a tag `v0.2.0`.
-8. **Publish:**
+8. **Push to the public repository:** push `main` and the tag to `https://github.com/alex-bello/loom-forms`, and check it is public: open one of the package README links, such as `https://github.com/alex-bello/loom-forms/blob/main/docs/i18n.md`, in a private browser window. If it doesn't open, every link and the `homepage`, `bugs` and `repository` of the published version lead nowhere, and a published version's metadata can't be changed.
+9. **Publish:**
 
    ```bash
    pnpm -r publish --access public
    ```
 
    `--access public` is needed for the first publish of a scoped package to the public npm registry, which otherwise refuses it as a private package. With two-factor authentication, pnpm asks for a one-time code for each package. Add `--registry <url>` for another registry.
-9. **Check the result:** `pnpm view @loom-forms/react` shows the new version, and installing it in an empty project works.
+10. **Check the result:** `pnpm view @loom-forms/react` shows the new version, and installing it in an empty project works.
 
 ## If something goes wrong
 
@@ -65,7 +70,7 @@ The three packages share one version number and are always released together. `@
 | --- | --- |
 | File list | Source, tests or build files in the tarball; a missing README, licence, changelog, stylesheet or `dist` entry |
 | Published manifest | The development-only `source` export condition, `src/` paths, `workspace:` ranges, a `homepage`, `bugs` or `repository` that isn't the public repository's, any other URL, mismatched versions |
-| Markdown links | A link in a packaged README or changelog to a file outside the package (`../../docs/…`), which doesn't open on the registry's page |
+| Markdown links | A link in a packaged Markdown file to a file outside the package (`../../docs/…`), a URL other than `https:` or `mailto:`, or a URL on a private git remote's host: none of them opens for a reader of the registry's page |
 | `publint --strict` | Export paths that point at missing files, and other manifest mistakes |
 | `attw --profile esm-only` | Types that resolve under bundlers but not under Node's ESM rules (`moduleResolution: node16` or `nodenext`) |
 | Consumer projects | A package that only works inside the workspace: they install the tarballs, type-check a usage file with `skipLibCheck` off, render `<Form>` and `<FormBuilder>` with React 18 and 19, and run core in Node with React absent |

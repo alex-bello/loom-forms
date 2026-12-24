@@ -36,7 +36,7 @@ pnpm add @loom-forms/core                                      # no React: serve
 pnpm install
 pnpm dev         # playground at http://localhost:5173
 pnpm --filter support-desk dev   # sample support desk at http://localhost:5174
-pnpm test        # Vitest, all packages and apps
+pnpm test        # Vitest for all packages and apps, then node:test for scripts/
 pnpm typecheck
 pnpm build       # Vite library builds + tsc declarations
 ```
