@@ -2,7 +2,7 @@
 
 The framework-agnostic part of loom-forms: the JSON schema for form definitions, the field type registry, validation, conditional fields, repeating groups, plain-text and Markdown output, versioned storage and migrations. It has no React dependency, so it also runs on a server or in a script.
 
-Most React apps install [`@loom-forms/react`](../react/README.md) instead, which re-exports everything here.
+Most React apps install [`@loom-forms/react`](https://github.com/alex-bello/loom-forms/blob/main/packages/react/README.md) instead, which re-exports everything here.
 
 ## Install
 
@@ -80,17 +80,17 @@ A definition is JSON:
   NFC fixes only the decomposed-id case. Odd spaces, runs of five or more spaces, stray joiners and repeated selectors are not fixable by NFC: rename the file in the reference or drop it.
 - **Unicode versions.** The rules use `\p{Cf}` and other Unicode property classes, which follow the JavaScript runtime's Unicode version. A character assigned in a newer version can pass one runtime and fail another. The server is authoritative: run `isFileRef` or `fileRefProblem` on every submitted and stored reference there. A newly assigned character can fail the other way round for `\p{Cn}` (#123): an older runtime refuses what a newer one accepted, so a reader on an older table sees a stored reference as no file; a `\p{Cf}` character is the reverse (an older runtime accepts it).
 - **Refusal codes.** `fileNameProblemCode` covers a name only. An `id` or `type` refused for a combining mark or a space other than U+0020 is reported by `fileRefProblem` text, not by a code.
-- **Messages.** In `@loom-forms/react`, `FormMessages` gained required `fileNameNotAllowed` and `fileNameTooLong` keys with the file field (a type-level change for an app that builds a full messages object), and optional `fileNameOddSpace`, `fileNameTooManySpaces` and `fileNameJoiner` (see [Translating built-in text](../../docs/i18n.md)).
+- **Messages.** In `@loom-forms/react`, `FormMessages` gained required `fileNameNotAllowed` and `fileNameTooLong` keys with the file field (a type-level change for an app that builds a full messages object), and optional `fileNameOddSpace`, `fileNameTooManySpaces` and `fileNameJoiner` (see [Translating built-in text](https://github.com/alex-bello/loom-forms/blob/main/docs/i18n.md)).
 
 ## Documentation
 
-The repository's [README](../../README.md) is the guide. These pages cover the rest:
+The repository's [README](https://github.com/alex-bello/loom-forms#readme) is the guide. These pages cover the rest:
 
-- [Cross-field rules and form settings](../../README.md#cross-field-rules-and-form-settings), and [the `file` field](../../README.md#usage) (see "File props")
-- [Custom field types](../../docs/custom-field-types.md), including a values-aware `validate`
-- [Storage HTTP contract](../../docs/storage-http-contract.md)
-- [Translating built-in text](../../docs/i18n.md)
-- [Design](../../docs/form-library-design.md)
+- [Cross-field rules and form settings](https://github.com/alex-bello/loom-forms#cross-field-rules-and-form-settings), and [the `file` field](https://github.com/alex-bello/loom-forms#usage) (see "File props")
+- [Custom field types](https://github.com/alex-bello/loom-forms/blob/main/docs/custom-field-types.md), including a values-aware `validate`
+- [Storage HTTP contract](https://github.com/alex-bello/loom-forms/blob/main/docs/storage-http-contract.md)
+- [Translating built-in text](https://github.com/alex-bello/loom-forms/blob/main/docs/i18n.md)
+- [Design](https://github.com/alex-bello/loom-forms/blob/main/docs/form-library-design.md)
 
 ## Licence
 

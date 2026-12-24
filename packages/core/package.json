@@ -10,6 +10,13 @@
     "validation",
     "zod"
   ],
+  "homepage": "https://github.com/alex-bello/loom-forms/tree/main/packages/core#readme",
+  "bugs": "https://github.com/alex-bello/loom-forms/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alex-bello/loom-forms.git",
+    "directory": "packages/core"
+  },
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

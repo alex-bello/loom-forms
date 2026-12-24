@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "pnpm --filter playground dev",
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && pnpm run test:scripts",
+    "test:scripts": "node --test 'scripts/**/*.test.mjs'",
     "typecheck": "pnpm -r typecheck",
     "sdlc:validate-config": "node scripts/sdlc/validate-config.mjs",
     "check:packages": "node scripts/packages/check-packages.mjs",

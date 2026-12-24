@@ -9,6 +9,13 @@
     "form-renderer",
     "accessibility"
   ],
+  "homepage": "https://github.com/alex-bello/loom-forms/tree/main/packages/react#readme",
+  "bugs": "https://github.com/alex-bello/loom-forms/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alex-bello/loom-forms.git",
+    "directory": "packages/react"
+  },
   "license": "MIT",
   "type": "module",
   "sideEffects": [

@@ -40,12 +40,12 @@ The builder is controlled: `onChange` receives a new definition after every edit
 
 ## Documentation
 
-The repository's [README](../../README.md) is the guide (see "Building forms visually"). These pages cover the rest:
+The repository's [README](https://github.com/alex-bello/loom-forms#readme) is the guide (see "Building forms visually"). These pages cover the rest:
 
-- [Cross-field rules and form settings](../../README.md#cross-field-rules-and-form-settings)
-- [Custom field types](../../docs/custom-field-types.md), including how they appear in the builder
-- [Translations](../../docs/i18n.md)
-- [Accessibility](../../docs/accessibility.md), including the keyboard reference
+- [Cross-field rules and form settings](https://github.com/alex-bello/loom-forms#cross-field-rules-and-form-settings)
+- [Custom field types](https://github.com/alex-bello/loom-forms/blob/main/docs/custom-field-types.md), including how they appear in the builder
+- [Translations](https://github.com/alex-bello/loom-forms/blob/main/docs/i18n.md)
+- [Accessibility](https://github.com/alex-bello/loom-forms/blob/main/docs/accessibility.md), including the keyboard reference
 
 ## Licence
 

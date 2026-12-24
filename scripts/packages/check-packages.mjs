@@ -4,7 +4,8 @@
  *
  * For each package in `packages/`:
  *   1. `pnpm pack` (its `prepack` script builds it first);
- *   2. the tarball's file list and published `package.json`;
+ *   2. the tarball's file list and published `package.json`, and the
+ *      links in its Markdown files and manifest (package-links.mjs);
  *   3. `publint --strict` and `attw --profile esm-only` on the tarball.
  * Then three throwaway consumer projects install the tarballs, never the
  * workspace, and use them:
@@ -20,6 +21,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { manifestUrlProblems, markdownLinkProblems } from './package-links.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const fixtures = join(repo, 'scripts/packages/consumer');
@@ -92,7 +94,11 @@ for (const name of PACKAGES) {
     check(!/"source"\s*:/.test(JSON.stringify(manifest.exports)), 'published exports still have the "source" condition', problems);
     check(!text.includes('src/'), 'the published manifest refers to src/', problems);
     check(!text.includes('workspace:'), 'the published manifest has a workspace: dependency', problems);
-    check(!text.includes('://'), 'the published manifest contains a URL; add repository, homepage or bugs only for a public URL (docs/releasing.md)', problems);
+    problems.push(...manifestUrlProblems(manifest, name));
+    for (const file of files.filter((path) => path.endsWith('.md'))) {
+      const markdown = run('tar', ['-xzOf', tarballs[name], `package/${file}`], repo, { quiet: true });
+      problems.push(...markdownLinkProblems(markdown, file, files));
+    }
     check(!('publishConfig' in manifest) || !manifest.publishConfig.exports, 'publishConfig.exports was not applied', problems);
     check(manifest.version === version, `version ${manifest.version} differs from core's ${version}; the packages share one version`, problems);
     for (const [dependency, range] of Object.entries(manifest.dependencies ?? {})) {

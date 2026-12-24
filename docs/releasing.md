@@ -16,7 +16,7 @@ The three packages share one version number and are always released together. `@
    ```
 
    On npm, a scope is a user or organisation name, so `@loom-forms` also has to be created (or owned) as an organisation at npmjs.com before anything can be published under it. If the scope or a name is taken, rename the packages: the names appear in the manifests, imports, documentation and `check:packages`, and a find-and-replace of `@loom-forms/` covers them.
-3. **Add a public URL, if there is one.** The manifests have no `repository`, `homepage` or `bugs` fields, because the repository is not public. If it gets a public home, add those fields, change the documentation links in the package READMEs (`../../docs/…`) to absolute URLs (relative links don't work on the registry's page), and relax the URL rule in `scripts/packages/check-packages.mjs`, which rejects any URL in a published manifest.
+3. **Public URL.** The repository's public home is `https://github.com/alex-bello/loom-forms`. Each manifest's `homepage`, `bugs` and `repository` (with its `directory`) point there, and the links in the package READMEs and changelogs are absolute URLs to it (`…/blob/main/docs/…`), because the registry's page can't follow a relative link out of the package. `check:packages` enforces both, with the rules in `scripts/packages/package-links.mjs`: the three fields must have exactly those values, no other manifest field may hold a URL, and a packaged Markdown file may link only to URLs, anchors and files in its own tarball (such as `LICENSE`). If the repository moves, change `PUBLIC_REPOSITORY` there and the links and fields it checks.
 4. **Author:** add an `author` field to the manifests only if you want one published.
 
 ## Each release
@@ -64,7 +64,8 @@ The three packages share one version number and are always released together. `@
 | Check | What it rules out |
 | --- | --- |
 | File list | Source, tests or build files in the tarball; a missing README, licence, changelog, stylesheet or `dist` entry |
-| Published manifest | The development-only `source` export condition, `src/` paths, `workspace:` ranges, URLs, mismatched versions |
+| Published manifest | The development-only `source` export condition, `src/` paths, `workspace:` ranges, a `homepage`, `bugs` or `repository` that isn't the public repository's, any other URL, mismatched versions |
+| Markdown links | A link in a packaged README or changelog to a file outside the package (`../../docs/…`), which doesn't open on the registry's page |
 | `publint --strict` | Export paths that point at missing files, and other manifest mistakes |
 | `attw --profile esm-only` | Types that resolve under bundlers but not under Node's ESM rules (`moduleResolution: node16` or `nodenext`) |
 | Consumer projects | A package that only works inside the workspace: they install the tarballs, type-check a usage file with `skipLibCheck` off, render `<Form>` and `<FormBuilder>` with React 18 and 19, and run core in Node with React absent |
