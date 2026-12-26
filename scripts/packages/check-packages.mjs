@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gitRemoteHosts, manifestUrlProblems, markdownLinkProblems, textHostProblems } from './package-links.mjs';
+import { redactConsole } from '../host-names.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const fixtures = join(repo, 'scripts/packages/consumer');
@@ -32,6 +33,7 @@ const failures = [];
 
 /** Hosts of this checkout's private git remotes: a packaged link to them would not open for readers. */
 const forbiddenHosts = gitRemoteHosts(repo, { warn: (message) => console.warn(`warning: ${message}, so the private-host checks are skipped`) });
+redactConsole(forbiddenHosts);
 
 /** pnpm and Node settings inherited from `pnpm run` would point the consumers back at this workspace. */
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(npm|pnpm)_/i.test(key) && key !== 'NODE_OPTIONS'));

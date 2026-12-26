@@ -37,7 +37,9 @@ test('an object names a host in any case, subdomains included, but not a similar
 // The git side, on a throwaway repository whose origin is a made-up private host.
 let repo;
 // gitEnvironment drops GIT_DIR and the like (set inside git hooks), so these git commands can only act on the throwaway repository.
-const env = { ...gitEnvironment(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' };
+const { GIT_NO_REPLACE_OBJECTS: _noReplace, ...cleanEnvironment } = gitEnvironment();
+// Without GIT_NO_REPLACE_OBJECTS, as a user's shell has it, so the script must set it itself.
+const env = { ...cleanEnvironment, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' };
 const git = (...args) => {
   assert.ok(repo, 'the throwaway repository was not created');
   const result = spawnSync('git', args, { cwd: repo, env, encoding: 'utf8' });
@@ -121,6 +123,21 @@ test('a host added only while resolving a merge is found', () => {
   assert.match(result.output, /file content [0-9a-f]{10} \(added or removed in commit [0-9a-f]+\)/);
 });
 
+test('a commit hidden behind a replace ref is still found, since a push sends the original (pass-5 review, G6-2)', () => {
+  git('switch', '-q', '-c', 'replaced', 'main');
+  writeFileSync(join(repo, 'r.txt'), 'r\n');
+  git('add', 'r.txt');
+  git('commit', '-q', '-m', `Add r\n\nReviewed-on: https://${HOST}/alex/loom-forms/pulls/2`);
+  const bad = git('rev-parse', 'HEAD');
+  const clean = git('commit-tree', `${bad}^{tree}`, '-p', `${bad}^`, '-m', 'Add r');
+  git('replace', bad, clean);
+  assert.equal(git('log', '-1', '--format=%s%n%b', bad), 'Add r', 'the replace ref should hide the message from plain git');
+  const result = check('replaced');
+  assert.equal(result.status, 1);
+  assert.match(result.output, /commit [0-9a-f]{10}: its message/);
+  git('replace', '-d', bad);
+});
+
 test("an annotated tag's message is checked when the tag is given, and the host is never printed", () => {
   git('switch', '-q', 'main');
   git('tag', '-a', 'v0.2.0', '-m', `Release, built on ${HOST}`);
@@ -131,7 +148,7 @@ test("an annotated tag's message is checked when the tag is given, and the host 
   // A tag of a tag: both tag objects are read.
   git('tag', '-a', 'v0.2.0-signed', '-m', 'Clean wrapper', 'v0.2.0');
   assert.equal(check('v0.2.0-signed').status, 1);
-  for (const ref of ['separator', 'binary', 'filename', 'subdirectory', 'merged', 'v0.2.0-signed']) {
+  for (const ref of ['separator', 'replaced', 'binary', 'filename', 'subdirectory', 'merged', 'v0.2.0-signed']) {
     const { output } = check(ref);
     assert.ok(!output.toLowerCase().includes('priv.example') && !output.includes('token'), ref);
   }

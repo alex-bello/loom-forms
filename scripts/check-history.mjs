@@ -20,6 +20,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { objectsNamingHost, parseCatFileBatch } from './history.mjs';
 import { gitEnvironment, gitRemoteHosts } from './packages/package-links.mjs';
+import { redactConsole } from './host-names.mjs';
 
 const args = process.argv.slice(2);
 let repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,6 +47,7 @@ const text = (result) => result.stdout.toString('utf8');
 let unreadable = false;
 const hosts = gitRemoteHosts(repo, { warn: (message) => { unreadable = true; console.error(`check:history: ${message}`); } });
 if (unreadable) process.exit(2);
+redactConsole(hosts);
 if (hosts.length === 0) {
   console.log('check:history: no private git remote in this checkout, so there is no host to look for.');
   process.exit(0);

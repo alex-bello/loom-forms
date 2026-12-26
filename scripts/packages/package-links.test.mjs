@@ -192,6 +192,8 @@ test('deeply nested unclosed comments neither overflow the stack nor hide a tag'
 
 test('links inside <noscript> are read too', () => {
   assert.deepEqual(markdownLinkTargets('<noscript><a href="../n.md">n</a></noscript>'), ['../n.md']);
+  // Read with scripting off, this is a comment; a browser with scripts on reads the <noscript> as text and shows the link (pass-5 review, G6-1).
+  assert.deepEqual(markdownLinkTargets('<noscript><!--</noscript><a href="http://evil.test/">x</a>--></noscript>'), ['http://evil.test/']);
 });
 
 test('links inside code are not links', () => {
@@ -222,4 +224,12 @@ test("this repository's packaged README and CHANGELOG files pass", () => {
       assert.deepEqual(markdownLinkProblems(readFileSync(join(repo, 'packages', name, file), 'utf8'), file, files), [], `${name}/${file}`);
     }
   }
+});
+
+test('redact replaces every name of a private host in printed text (pass-5 review, R6-1)', async () => {
+  const { redact } = await import('../host-names.mjs');
+  assert.equal(redact('unexpected file in the tarball: docs/CI.Priv.Example.md', ['priv.example']), 'unexpected file in the tarball: docs/a private git host.md');
+  assert.equal(redact('nothing here', ['priv.example']), 'nothing here');
+  assert.equal(redact('privXexample', ['priv.example']), 'privXexample');
+  assert.equal(redact('priv.example', []), 'priv.example');
 });

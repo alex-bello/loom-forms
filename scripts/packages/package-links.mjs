@@ -107,28 +107,36 @@ export function srcsetUrls(value) {
  */
 export function markdownLinkTargets(markdown) {
   const targets = [];
-  // An explicit work list, not recursion, so deeply nested input can't exhaust the stack.
+  // Explicit work lists, not recursion, so deeply nested input can't exhaust the stack. Each text is parsed twice:
+  // with scripting on (as a browser with scripts on reads <noscript>: raw text) and off (as markup), so a link can hide
+  // from neither reading. Each distinct text is queued once, so the two readings don't double the work at every level.
   const documents = [renderMarkdown(markdown)];
+  const queued = new Set(documents);
   while (documents.length) {
     const html = documents.pop();
-    const nodes = [parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: false })];
-    while (nodes.length) {
-      const node = nodes.pop();
-      // A comment that never closes runs to the end of the text and hides everything after it; how a renderer treats
-      // that varies, so the check reads what it hides as HTML too, rather than miss a link a reader might see.
-      if (node.nodeName === '#comment') {
-        const { startOffset, endOffset } = node.sourceCodeLocation ?? {};
-        if (endOffset >= html.length && !/--!?>$/.test(html.slice(startOffset, endOffset))) documents.push(node.data);
-        continue;
+    for (const scriptingEnabled of [true, false]) {
+      const nodes = [parse(html, { sourceCodeLocationInfo: true, scriptingEnabled })];
+      while (nodes.length) {
+        const node = nodes.pop();
+        // A comment that never closes runs to the end of the text and hides everything after it; how a renderer treats
+        // that varies, so the check reads what it hides as HTML too, rather than miss a link a reader might see.
+        if (node.nodeName === '#comment') {
+          const { startOffset, endOffset } = node.sourceCodeLocation ?? {};
+          if (endOffset >= html.length && !/--!?>$/.test(html.slice(startOffset, endOffset)) && !queued.has(node.data)) {
+            queued.add(node.data);
+            documents.push(node.data);
+          }
+          continue;
+        }
+        for (const { name, value } of node.attrs ?? []) {
+          const attribute = name.toLowerCase();
+          if (attribute === 'href' || attribute === 'src') targets.push(value.trim());
+          else if (attribute === 'srcset') targets.push(...srcsetUrls(value));
+        }
+        if (node.content) nodes.push(node.content);
+        // Children are pushed in reverse, so they are visited in document order.
+        for (const child of [...(node.childNodes ?? [])].reverse()) nodes.push(child);
       }
-      for (const { name, value } of node.attrs ?? []) {
-        const attribute = name.toLowerCase();
-        if (attribute === 'href' || attribute === 'src') targets.push(value.trim());
-        else if (attribute === 'srcset') targets.push(...srcsetUrls(value));
-      }
-      if (node.content) nodes.push(node.content);
-      // Children are pushed in reverse, so they are visited in document order.
-      for (const child of [...(node.childNodes ?? [])].reverse()) nodes.push(child);
     }
   }
   return [...new Set(targets)];
@@ -265,10 +273,13 @@ export function gitRemoteHosts(cwd, { warn = () => {} } = {}) {
 /**
  * The environment for git commands that must act on a given directory: the
  * current one without the variables (set inside git hooks, say) that would
- * point git at another repository, index or object store.
+ * point git at another repository, index or object store, and with replace
+ * refs ignored, so git reads the objects a push would send.
  */
 export function gitEnvironment(base = process.env) {
   const env = { ...base };
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[key];
+  // Replace refs change what git reads but not what `git push` sends, so they must not hide an object from a check.
+  env.GIT_NO_REPLACE_OBJECTS = '1';
+  for (const key of ['GIT_REPLACE_REF_BASE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[key];
   return env;
 }
